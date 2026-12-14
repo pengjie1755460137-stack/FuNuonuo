@@ -1,0 +1,26 @@
+"""Small AppKit bridge for per-window mouse passthrough. No global event taps."""
+import ctypes as c
+
+lib = c.CDLL('/usr/lib/libobjc.A.dylib')
+ptr = c.c_void_p
+lib.sel_registerName.argtypes = [c.c_char_p]
+lib.sel_registerName.restype = ptr
+
+
+def message(name, result, *args):
+    method = c.CFUNCTYPE(result, ptr, ptr, *args)(('objc_msgSend', lib))
+    selector = lib.sel_registerName(name.encode())
+    return lambda receiver, *values: method(receiver, selector, *values)
+
+
+window = message('window', ptr)
+ignore = message('setIgnoresMouseEvents:', None, c.c_bool)
+ignored = message('ignoresMouseEvents', c.c_bool)
+
+
+class MacMouse:
+    def set_ignore(self, widget, value):
+        ignore(window(int(widget.winId())), value)
+
+    def is_ignored(self, widget):
+        return ignored(window(int(widget.winId())))

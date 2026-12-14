@@ -9,4 +9,4 @@ pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name='弗糯糯', console=False)
 coll = COLLECT(exe, a.binaries, a.datas, name='弗糯糯')
 app = BUNDLE(coll, name='弗糯糯.app', bundle_identifier='local.funuonuo.pet',
-             version='0.0.2', info_plist={'CFBundleVersion': '0.0.2'})
+             version='0.0.3', info_plist={'CFBundleVersion': '0.0.3'})

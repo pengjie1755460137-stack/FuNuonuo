@@ -112,3 +112,32 @@ class WindowTests(unittest.TestCase):
             dict(source=SOURCE, sha256=['0'*64]*120)))
         (folder/'000.webp').write_bytes(b'bad')
         self.assertEqual(load_frames(folder), [])
+
+    def test_transparent_and_jitter(self):
+        p = self.pet
+        home = p.pos()
+        QTest.mouseClick(p, Qt.LeftButton, pos=QPoint(3, 3))
+        self.assertEqual(p.feedback.state,'idle')
+        center = p.rect().center()
+        QTest.mousePress(p, Qt.LeftButton, pos=center)
+        QTest.mouseMove(p, center + QPoint(1,1))
+        QTest.mouseRelease(p, Qt.LeftButton, pos=center + QPoint(1,1))
+        self.assertEqual(p.pos(),home)
+        self.assertEqual(p.feedback.state,'tap')
+        QTest.qWait(900)
+        self.assertEqual(p.feedback.state,'idle')
+
+    def test_drag_does_not_click(self):
+        p = self.pet
+        center = p.rect().center()
+        for i in range(2):
+            QTest.mousePress(p, Qt.LeftButton, pos=center)
+            QTest.mouseMove(p,center-QPoint(28,28))
+            self.assertEqual(p.feedback.state,'lift')
+            QTest.qWait(230)
+            self.assertEqual(p.feedback.state,'held')
+            QTest.mouseRelease(p, Qt.LeftButton, pos=center)
+            self.assertEqual(p.feedback.state,'land')
+        QTest.qWait(400)
+        self.assertEqual(p.feedback.state,'idle')
+        self.assertEqual(p.feedback.height,0)
