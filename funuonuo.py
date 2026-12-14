@@ -1,6 +1,12 @@
-"""FuNuonuo v0.0.4 — local, animated desktop companion."""
+"""FuNuonuo v0.0.5 — local, animated desktop companion."""
 from pathlib import Path
 import sys
+import logging
+from runtime import Instance, begin_log
+from settings_panel import Panel, REPO
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import QUrl
+log = logging.getLogger("pet")
 
 from PySide6.QtCore import QPoint, Qt, QStandardPaths
 from PySide6.QtGui import QIcon, QPainter, QPixmap
@@ -10,7 +16,7 @@ from preferences import WindowSettings, available, fit_position, home, restore
 from idle import CACHE, Idle
 from interaction import Feedback, PointerFilter
 
-VERSION = "0.0.4"
+VERSION = "0.0.5"
 PORTRAIT = Path(__file__).resolve().parent / "local/角色基准/01_弗糯糯红衣/正面.png"
 
 
@@ -33,13 +39,55 @@ class Pet(QWidget):
         self.probe = None
         self.offset = None
         self.menu = QMenu(self)
+        self.panel = self.tray = self.login = self.log_dir = None
+        self.menu.addAction("弗糯糯 v"+VERSION).setEnabled(False)
+        self.panel_action = self.menu.addAction("设置…", self.open_panel)
+        self.visibility_action = self.menu.addAction("隐藏桌宠", self.toggle_visible)
+        self.visibility_action.setEnabled(False)
+        self.menu.addSeparator()
         self.settings = WindowSettings(self, settings_path)
-        self.reset_action = self.menu.addAction("回到主屏右下角", self.reset_position)
+        self.reset_action = self.menu.addAction("回到主屏右下角", self.find_pet)
+        self.menu.addSeparator()
+        self.menu.addAction("关于弗糯糯", lambda: self.open_panel(3))
+        self.menu.addAction("项目主页", lambda: QDesktopServices.openUrl(QUrl(REPO)))
+        self.menu.addAction("反馈问题", lambda: QDesktopServices.openUrl(QUrl(REPO+"/issues")))
         self.menu.addSeparator()
         self.quit_action = self.menu.addAction("退出弗糯糯", self.close)
 
+    def open_panel(self, index=0):
+        if self.panel is None:
+            self.panel = Panel(self)
+        self.panel.open_page(int(index))
+
+    def can_hide(self):
+        return bool(self.tray and self.tray.isVisible() and QSystemTrayIcon.isSystemTrayAvailable())
+
+    def sync_visibility(self):
+        self.visibility_action.setText("隐藏桌宠" if self.isVisible() else "显示桌宠")
+        self.visibility_action.setEnabled(self.can_hide() or not self.isVisible())
+        if self.panel:
+            self.panel.sync()
+
+    def reveal(self):
+        self.show()
+        self.settings.recover()
+        self.raise_()
+        log.info("显示桌宠")
+
+    def toggle_visible(self):
+        if not self.isVisible():
+            self.reveal()
+        elif self.can_hide():
+            self.hide()
+            log.info("隐藏桌宠")
+
+    def find_pet(self):
+        self.reveal()
+        self.reset_position()
+
     def showEvent(self, event):
         super().showEvent(event)
+        self.sync_visibility()
         if not self.placed:
             areas = available()
             if areas:
@@ -58,6 +106,7 @@ class Pet(QWidget):
         if self.idle:
             self.idle.stop()
         super().hideEvent(event)
+        self.sync_visibility()
 
     def reset_position(self):
         self.offset = None
@@ -127,15 +176,47 @@ def main():
     app.setApplicationVersion(VERSION)
     folder = Path(QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation))
     checks = {"--verify-a01", "--verify-input", "--verify-settings", "--verify-restart"}
+    checks.add("--verify-manager")
     testing = bool(checks.intersection(sys.argv))
-    settings_path = None if testing else folder / "window.json"
+    manager = "--verify-manager" in sys.argv
+    if manager:
+        folder = folder / "manager-check"
+    app.setQuitOnLastWindowClosed(False)
+    if not testing or manager:
+        try:
+            instance = Instance(folder)
+            if not instance.acquire(lambda: pet.reveal()):
+                return 0
+        except OSError:
+            QMessageBox.warning(None, "无法启动", "请检查弗糯糯配置目录的读写权限。")
+            return 1
+        logged = begin_log(folder / "logs", VERSION)
+        app.aboutToQuit.connect(lambda: log.info("退出"))
+
+    settings_path = None if testing and not manager else folder / "window.json"
     if "--verify-settings" in sys.argv or "--verify-restart" in sys.argv:
         settings_path = folder / "settings-check" / "window.json"
     try:
         pet = Pet(idle_folder=CACHE, settings_path=settings_path)
     except ValueError as error:
+        log.error("正面图加载失败")
         QMessageBox.critical(None, "弗糯糯无法启动", str(error))
         return 1
+    if pet.idle and not pet.idle.frames:
+        log.warning("A01 加载失败，回退静态图")
+    if not testing or manager:
+        if logged:
+            pet.log_dir = folder / "logs"
+        app.aboutToQuit.connect(pet.settings.save)
+        if pet.pointer.mac and getattr(sys, 'frozen', False):
+            from mac_services import Login, on_reopen
+            app.reopen_handler = on_reopen(pet.reveal)
+            try:
+                from runtime import LoginPreference
+                pet.login = LoginPreference(Login(), Path.home() / "Library/LaunchAgents",
+                                            Path(sys.executable).parents[2])
+            except (OSError, AttributeError):
+                log.warning("系统登录项不可用")
     app.setWindowIcon(QIcon(pet.picture))
     if "--verify-a01" in sys.argv:
         from playback_check import Probe
@@ -148,11 +229,18 @@ def main():
         tray = QSystemTrayIcon(QIcon(pet.picture), pet)
         tray.setToolTip("弗糯糯")
         tray.setContextMenu(pet.menu)
+        pet.tray = tray
         tray.show()
+        pet.menu.aboutToShow.connect(pet.sync_visibility)
+    if manager:
+        from manager_check import start as verify_manager
+        verify_manager(pet, folder)
     if "--verify-settings" in sys.argv or "--verify-restart" in sys.argv:
         from settings_check import start
         start(pet, "--verify-restart" in sys.argv, tray)
     pet.show()
+    if not testing and "--settings" in sys.argv:
+        pet.open_panel()
     return app.exec()
 
 

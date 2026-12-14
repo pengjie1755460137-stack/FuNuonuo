@@ -1,5 +1,9 @@
 """Window preferences in logical screen coordinates."""
 import json
+import logging
+from PySide6.QtCore import Signal
+
+log = logging.getLogger("pet")
 from time import time
 
 from PySide6.QtCore import QObject, QPoint, QSaveFile, QIODevice, QTimer, Qt
@@ -37,8 +41,8 @@ def available():
             if s and s.availableGeometry().isValid()]
 
 
-def read_settings(path):
-    default = (100, True, None)
+def load_settings(path):
+    default = (100, True, None, True)
     if path is None:
         return default
     try:
@@ -46,19 +50,30 @@ def read_settings(path):
         scale, top, x, y = (data[key] for key in ("scale", "top", "x", "y"))
         if (type(scale) is int and scale in SCALES and type(top) is bool
                 and all(type(v) is int and abs(v) < 1_000_000 for v in (x, y))):
-            return scale, top, QPoint(x, y)
+            remember = data.get("remember", True)
+            if type(remember) is bool:
+                return scale, top, QPoint(x, y) if remember else None, remember
+    except FileNotFoundError:
+        return default
     except (OSError, ValueError, KeyError, TypeError):
         pass
+    log.warning("窗口设置无法读取，已恢复默认值")
     return default
 
 
+def read_settings(path):
+    return load_settings(path)[:3]
+
+
 class WindowSettings(QObject):
+    changed = Signal()
+
     def __init__(self, pet, path):
         super().__init__(pet)
         self.pet = pet
         self.path = path
         self.base = pet.size()
-        self.scale, self.top, self.saved = read_settings(path)
+        self.scale, self.top, self.saved, self.remember = load_settings(path)
         pet.setFixedSize(self.base * (self.scale/100))
         pet.setWindowFlag(Qt.WindowStaysOnTopHint, self.top)
         self.sizes = pet.menu.addMenu("角色大小")
@@ -108,11 +123,16 @@ class WindowSettings(QObject):
             self.schedule()
         self.last = now
 
+    def set_remember(self, value):
+        self.remember = value
+        self.save()
+
     def save(self):
+        self.changed.emit()
         if self.path is None:
             return
-        p = self.pet.pos()
-        data = dict(scale=self.scale, top=self.top, x=p.x(), y=p.y())
+        p = self.pet.pos() if self.remember else QPoint()
+        data = dict(scale=self.scale, top=self.top, x=p.x(), y=p.y(), remember=self.remember)
         payload = json.dumps(data, indent=2).encode()
         try:
             self.path.parent.mkdir(exist_ok=True, parents=True)
@@ -121,6 +141,8 @@ class WindowSettings(QObject):
                   and f.commit())
         except OSError:
             ok = False
+        if not ok and not self.notice.isVisible():
+            log.warning("无法写入窗口设置")
         self.notice.setVisible(not ok)
 
     def recover(self):
@@ -133,6 +155,7 @@ class WindowSettings(QObject):
             return
         pos = restore(p.pos(), p.size(), areas)
         if p.pos() != pos:
+            log.info("屏幕变化后恢复窗口位置")
             p.move(pos)
             self.save()
         self.apply_level()
@@ -167,7 +190,9 @@ class WindowSettings(QObject):
             self.apply_level()
         else:
             pos = p.pos()
+            visible = p.isVisible()
             p.setWindowFlag(Qt.WindowStaysOnTopHint, enabled)
-            p.show()
+            if visible:
+                p.show()
             p.move(pos)
         self.save()

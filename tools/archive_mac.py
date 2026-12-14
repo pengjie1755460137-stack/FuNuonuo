@@ -27,7 +27,8 @@ def sources(target, version):
         run("git", "archive", "--format=zip", "--output", target, tree)
     else:
         patterns = ("*.py", "README.md", ".gitignore", "requirements*.txt", "requirements*.lock",
-                    "tests/*.py", "tests/*.mjs", "tools/*.py", "tools/*.spec", "tools/*.sh",
+                    "assets/portrait.png", "assets/blink.png", "assets/tap.png", "assets/held.png",
+                    "CHANGELOG.md", "tests/*.py", "tests/*.mjs", "tools/*.py", "tools/*.spec", "tools/*.sh",
                     "tools/*.mjs", "docs/**/*.md")
         with zipfile.ZipFile(target, 'x', compression=zipfile.ZIP_DEFLATED) as z:
             for pattern in patterns:
