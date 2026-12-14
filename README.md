@@ -1,30 +1,25 @@
-<div align="center">
+# 弗糯糯桌宠（FuNuonuo）
 
-# 弗糯糯 · FuNuonuo
+弗糯糯是以《鸣潮》角色弗洛洛为原型制作的非官方 macOS 桌宠。角色待机时会呼吸、眨眼，点击会出现音符，按住可以拖动。
 
-**macOS · Apple Silicon**　/　Python + PySide6　/　v0.0.4 体验版
+[下载 macOS 版 v0.0.4](https://github.com/pengjie1755460137-stack/FuNuonuo/releases/download/v0.0.4/FuNuonuo-v0.0.4-macOS-arm64.zip)　 · 　[全部版本](https://github.com/pengjie1755460137-stack/FuNuonuo/releases)　 · 　[反馈问题](https://github.com/pengjie1755460137-stack/FuNuonuo/issues)
 
-[下载 v0.0.4](https://github.com/pengjie1755460137-stack/FuNuonuo/releases/download/v0.0.4/FuNuonuo-v0.0.4-macOS-arm64.zip)　 · 　[全部版本](https://github.com/pengjie1755460137-stack/FuNuonuo/releases)　 · 　[反馈问题](https://github.com/pengjie1755460137-stack/FuNuonuo/issues)
+当前为 v0.0.4 体验版，仅提供 Apple Silicon Mac 安装包（约 41.1 MB）。应用可离线运行，无需另装 Python。
 
-</div>
+## 本版更新
 
-<!-- 项目介绍由主理人填写 -->
+v0.0.4 新增菜单栏入口、七档缩放（50%–200%）和置顶开关。重新打开应用时，会恢复上次的位置、大小和置顶设置。
 
-## 选择版本
+## 运行截图
 
-每个版本都能单独运行。想让角色安静地待在桌面上，可以选 v0.0.2。需要记住大小和位置，建议选 v0.0.4。
-
-| 版本 | 主题 | 本版变化 | Mac 应用 |
+| 待机 | 眨眼 | 点击 | 拖动 |
 | --- | --- | --- | --- |
-| [v0.0.4](https://github.com/pengjie1755460137-stack/FuNuonuo/releases/tag/v0.0.4) | 窗口与偏好 | 加入七档缩放、置顶开关、菜单栏和重启记忆 | [下载 ZIP · 41.1 MB](https://github.com/pengjie1755460137-stack/FuNuonuo/releases/download/v0.0.4/FuNuonuo-v0.0.4-macOS-arm64.zip) |
-| [v0.0.3](https://github.com/pengjie1755460137-stack/FuNuonuo/releases/tag/v0.0.3) | 基础交互 | 加入点击音符、拖起落地和透明区穿透 | [下载 ZIP · 41.1 MB](https://github.com/pengjie1755460137-stack/FuNuonuo/releases/download/v0.0.3/FuNuonuo-v0.0.3-macOS-arm64.zip) |
-| [v0.0.2](https://github.com/pengjie1755460137-stack/FuNuonuo/releases/tag/v0.0.2) | 自然待机 | 加入呼吸和眨眼，5 秒循环 | [下载 ZIP · 41.0 MB](https://github.com/pengjie1755460137-stack/FuNuonuo/releases/download/v0.0.2/FuNuonuo-v0.0.2-macOS-arm64.zip) |
-| [v0.0.1](https://github.com/pengjie1755460137-stack/FuNuonuo/releases/tag/v0.0.1) | 静态桌宠 | 透明窗口、拖动、复位和退出 | [下载 ZIP · 30.8 MB](https://github.com/pengjie1755460137-stack/FuNuonuo/releases/download/v0.0.1/FuNuonuo-v0.0.1-macOS-arm64.zip) |
+| <img src="assets/portrait.png" width="140" alt="待机"> | <img src="assets/blink.png" width="140" alt="眨眼"> | <img src="assets/tap.png" width="140" alt="点击音符"> | <img src="assets/held.png" width="140" alt="拖动"> |
 
 ## 安装与使用
 
 1. 下载对应版本的 **macOS-arm64.zip**。解压后将「弗糯糯」拖入「应用程序」。安装包已包含运行环境。
-2. 打开应用，默认显示在主屏右下角。应用使用本地临时签名，未经过 Apple 公证。下载后可对照版本页的 SHA-256 核验文件。
+2. 首次打开应用，默认显示在主屏右下角。应用使用本地临时签名，未经过 Apple 公证。下载后可对照版本页的 SHA-256 核验文件。
 3. 切换版本前退出正在运行的应用。需要保留多个版本时，请分目录存放。
 
 | 操作 | v0.0.4 的效果 |
@@ -36,8 +31,29 @@
 
 设置保存在 `~/Library/Application Support/弗糯糯/window.json`。目前在 Apple Silicon Mac 上测试，Windows 与 Linux 暂无安装包。
 
-## 开发
+如果找不到角色，点击菜单栏中的弗糯糯图标，选择「回到主屏右下角」。
 
-[从源码运行](docs/开发指南.md) · [技术路线](docs/技术路线.md) · [版本记录](docs/历史版本.md) · [测试与验收](docs/v0.0.3交互说明.md)
+## 历史版本
 
-应用包包含运行所需的角色图和动画。源码包不含角色原画工程、制作过程文件或本机配置。
+各版本均可单独安装，无需按顺序升级。
+
+| 版本 | 主题 | 本版变化 | Mac 应用 |
+| --- | --- | --- | --- |
+| [v0.0.4](https://github.com/pengjie1755460137-stack/FuNuonuo/releases/tag/v0.0.4) | 窗口与偏好 | 加入七档缩放、置顶开关、菜单栏和重启记忆 | [下载 ZIP · 41.1 MB](https://github.com/pengjie1755460137-stack/FuNuonuo/releases/download/v0.0.4/FuNuonuo-v0.0.4-macOS-arm64.zip) |
+| [v0.0.3](https://github.com/pengjie1755460137-stack/FuNuonuo/releases/tag/v0.0.3) | 基础交互 | 加入点击音符、拖起落地和透明区穿透 | [下载 ZIP · 41.1 MB](https://github.com/pengjie1755460137-stack/FuNuonuo/releases/download/v0.0.3/FuNuonuo-v0.0.3-macOS-arm64.zip) |
+| [v0.0.2](https://github.com/pengjie1755460137-stack/FuNuonuo/releases/tag/v0.0.2) | 自然待机 | 加入呼吸和眨眼，5 秒循环 | [下载 ZIP · 41.0 MB](https://github.com/pengjie1755460137-stack/FuNuonuo/releases/download/v0.0.2/FuNuonuo-v0.0.2-macOS-arm64.zip) |
+| [v0.0.1](https://github.com/pengjie1755460137-stack/FuNuonuo/releases/tag/v0.0.1) | 静态桌宠 | 透明窗口、拖动、复位和退出 | [下载 ZIP · 30.8 MB](https://github.com/pengjie1755460137-stack/FuNuonuo/releases/download/v0.0.1/FuNuonuo-v0.0.1-macOS-arm64.zip) |
+
+v0.0.1 在 Finder 中显示为 0.0.0，归档保留了当时的原包。
+
+## 开发计划
+
+本人第一次做桌宠并且第一次接触发布GitHub项目，没有什么经验很多做的不太好，请见谅。
+
+接下来会先完善桌宠的基础功能，再增加待机动作和互动。每个小版本都会保留独立的应用包和对应源码，方便回退。
+
+项目使用 Python 和 PySide6 开发。应用包内含角色图和动画，源码不包含原始素材工程。
+
+[开发指南](docs/开发指南.md) · [技术路线](docs/技术路线.md) · [版本记录](docs/历史版本.md)
+
+项目灵感来自 [白龙桌宠](https://github.com/Kki1ds/codex-bailong-desktop-pet)。
