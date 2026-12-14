@@ -1,0 +1,16 @@
+local/
+*.moc3
+*.cmo3
+*.psd
+*.model3.json
+*live2dcubismcore*
+.DS_Store
+node_modules/
+.env*
+
+.venv/
+__pycache__/
+build/
+dist/
+
+work/
