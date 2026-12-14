@@ -1,4 +1,5 @@
 import unittest
+import time
 from tempfile import TemporaryDirectory
 from pathlib import Path
 
@@ -91,8 +92,14 @@ class WindowTests(unittest.TestCase):
             self.skipTest('requires private A01 cache')
         pet = Pet(idle_folder=CACHE)
         self.addCleanup(pet.hide)
-        self.assertEqual(len(pet.idle.frames), 120)
+        self.assertFalse(pet.idle.frames)
         pet.show()
+        for _ in range(300):
+            if pet.idle.frames:
+                break
+            self.app.processEvents()
+            time.sleep(.01)
+        self.assertEqual(len(pet.idle.frames), 120)
         self.app.processEvents()
         QTest.qWait(220)
         self.assertTrue(pet.idle.timer.isActive())

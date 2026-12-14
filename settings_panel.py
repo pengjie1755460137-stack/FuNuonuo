@@ -91,7 +91,7 @@ class Panel(QWidget):
         self.tabs = QButtonGroup(self)
         self.tabs.idClicked.connect(self.pages.setCurrentIndex)
         self.pages.currentChanged.connect(lambda i: self.tabs.button(i).setChecked(True))
-        for i, title in enumerate(('常规设置', '窗口设置', '运行与日志', '关于项目')):
+        for i, title in enumerate(('常规设置', '窗口设置', '装扮与动作', '运行与日志', '关于项目')):
             tab = QPushButton(title)
             tab.setObjectName('nav')
             tab.setCheckable(True)
@@ -103,7 +103,7 @@ class Panel(QWidget):
             body.setSpacing(12)
             body.addWidget(label(title, 'heading'))
             body.addSpacing(2)
-            getattr(self, ('general', 'window_page', 'diagnostics', 'about')[i])(body)
+            getattr(self, ('general', 'window_page', 'wardrobe', 'diagnostics', 'about')[i])(body)
             body.addStretch()
             self.pages.addWidget(page)
         nav.addStretch()
@@ -168,6 +168,14 @@ class Panel(QWidget):
         s.set_top(True)
         self.pet.find_pet()
 
+    def wardrobe(self, box):
+        if self.pet.idle:
+            from wardrobe_panel import WardrobePanel
+            self.resources = WardrobePanel(self.pet.idle, self.sync)
+            box.addWidget(self.resources)
+        else:
+            box.addWidget(label('未配置动作资源。', 'muted'))
+
     def diagnostics(self, box):
         self.status = label('')
         box.addWidget(row('当前状态', '隐藏时暂停动画与鼠标检测', self.status))
@@ -193,7 +201,7 @@ class Panel(QWidget):
         self.visible_button.setChecked(p.isVisible())
         self.visible_button.setEnabled(p.can_hide() or not p.isVisible())
         self.status.setText('已暂停' if not p.isVisible() else
-                            'A01 · 24 fps' if p.idle and p.idle.frames else '静态显示')
+                            f"{p.idle.meta['action']} · {p.idle.meta['fps']} fps" if p.idle and p.idle.frames and p.idle.enabled else '静态显示')
         self.scale.sync(p.settings.scale)
         self.opacity.sync(p.settings.opacity)
         self.lock.setChecked(p.settings.locked)

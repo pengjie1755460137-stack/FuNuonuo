@@ -1,57 +1,215 @@
-"""A01 display cache. Decode only the 2x assets, never the source APNG."""
-import hashlib
-import json
+"""One decoded loop shared by the desktop and an independent settings preview."""
+from concurrent.futures import ThreadPoolExecutor
+import logging
 from pathlib import Path
 import sys
 
-from PySide6.QtCore import QElapsedTimer, QObject, QTimer, Qt
+from PySide6.QtCore import QElapsedTimer, QObject, QTimer, Qt, Signal
 from PySide6.QtGui import QPixmap
+from wardrobe import BUILTIN, Library, SOURCE, Invalid, builtin_manifest
 
-SOURCE = '49c5df85646aa1f5f8d28d160cd5ea535ad480ca46ba3dc96d34237722a40647'
 ROOT = Path(__file__).resolve().parent
 CACHE = ROOT / 'idle' if getattr(sys, 'frozen', False) else ROOT / 'work/idle'
-FPS, COUNT = 24, 120
+POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix='outfit')
+log = logging.getLogger('pet')
+
+
+def pixmaps(images):
+    # Release each CPU image as its display pixmap takes over.
+    result = []
+    while images:
+        result.append(QPixmap.fromImage(images.pop()))
+    result.reverse()
+    return result
 
 
 def load_frames(folder):
     try:
-        meta = json.loads((folder / 'manifest.json').read_bytes())
-        if meta['source'] != SOURCE or len(meta['sha256']) != COUNT:
-            return []
-        frames = []
-        for n, digest in enumerate(meta['sha256']):
-            data = (folder / f'{n:03}.webp').read_bytes()
-            if hashlib.sha256(data).hexdigest() != digest:
-                return []
-            pix = QPixmap()
-            if not pix.loadFromData(data, 'WEBP') or not pix.hasAlphaChannel():
-                return []
-            if (pix.width(), pix.height()) != (368, 400):
-                return []
-            pix.setDevicePixelRatio(2)
-            frames.append(pix)
-        return frames
-    except (OSError, ValueError, KeyError, TypeError):
+        return pixmaps(Library(folder, None, '0.0.7').read(BUILTIN)[1])
+    except Exception:
         return []
 
 
 class Idle(QObject):
-    def __init__(self, pet, folder):
+    changed = Signal()
+    preview_frame = Signal(QPixmap)
+
+    def __init__(self, pet, folder, root=None, version='0.0.7'):
         super().__init__(pet)
         self.pet = pet
-        self.frames = load_frames(folder)
+        self.original = self.still = pet.picture
+        self.library = Library(folder, root, version)
+        self.key, self.enabled = self.library.preferences()
+        self.meta = builtin_manifest([])
+        self.frames = []
+        self.message = ''
+        self.failed = False
+        self.job = None
+        self.previewing = False
         self.clock = QElapsedTimer()
+        self.preview_clock = QElapsedTimer()
+        self.slot = -1
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.setTimerType(Qt.PreciseTimer)
         self.timer.timeout.connect(self.tick)
-        self.slot = -1
         self.ready = QTimer(self)
         self.ready.setSingleShot(True)
         self.ready.timeout.connect(self.begin)
+        self.poll = QTimer(self)
+        self.poll.timeout.connect(self.finish)
+        self.release = QTimer(self)
+        self.release.setSingleShot(True)
+        self.release.timeout.connect(self.trim)
+        self.sample = QTimer(self)
+        self.sample.timeout.connect(self.preview_tick)
+        if not self.enabled and self.key == BUILTIN:
+            try:
+                self.meta = self.library.info(BUILTIN)
+            except Exception:
+                self.failed = True
+                self.message = '内置待机清单异常，使用静态图'
+
+    def save(self):
+        try:
+            self.library.remember(self.key, self.enabled)
+        except OSError:
+            self.message = '偏好保存失败，仅本次有效'
+
+    def submit(self, kind, fn, *args):
+        if self.job:
+            return
+        self.job = kind, POOL.submit(fn, *args)
+        self.poll.start(25)
+        self.changed.emit()
+
+    def finish(self):
+        kind, future = self.job
+        if not future.done():
+            return
+        self.poll.stop()
+        self.job = None
+        try:
+            value = future.result()
+        except Exception as error:
+            why = str(error) if isinstance(error, Invalid) else '文件缺失或格式异常'
+            log.warning('资源 %s %s %s', kind, type(error).__name__, why)
+            if kind in ('load', 'check'):
+                self.fallback(why)
+            else:
+                self.message = '导入失败 · '+why
+                self.changed.emit()
+            return
+        if kind == 'install':
+            key, meta = value
+            self.message = '已安装 '+meta['name']+'，可从列表选择'
+        elif kind == 'check':
+            self.message = '校验通过 · 全部帧可读取'
+        else:
+            self.meta, images = value
+            self.frames = pixmaps(images)
+            self.failed = False
+            self.still = self.frames[0] if self.key != BUILTIN else self.original
+            if self.key != BUILTIN and not self.enabled and not self.previewing:
+                self.frames.clear()
+            self.pet.picture = self.still
+            self.pet.update()
+            if self.pet.isVisible() and self.enabled:
+                self.start()
+            if self.previewing:
+                self.begin_preview()
+            elif not self.enabled or not self.pet.isVisible():
+                self.trim()
+        self.changed.emit()
+        if kind != 'load' and self.enabled and self.pet.isVisible() and not self.frames:
+            self.start()
+
+    def fallback(self, why):
+        self.stop_preview()
+        self.clear()
+        if self.key != BUILTIN:
+            self.key = BUILTIN
+            self.message = why+'，已恢复初始红衣'
+            self.save()
+            self.load()
+        else:
+            self.failed = True
+            self.message = why+'，已回退静态图'
+            self.meta = builtin_manifest([])
+            self.changed.emit()
+
+    def clear(self):
+        self.stop()
+        self.release.stop()
+        self.frames.clear()
+        self.still = self.pet.picture = self.original
+        self.pet.update()
+        self.slot = -1
+
+    def load(self):
+        self.submit('load', self.library.read, self.key, False,
+                    not self.enabled and not self.previewing)
+
+    def select(self, key):
+        if self.job:
+            return
+        self.stop_preview()
+        self.clear()
+        self.key = key
+        self.failed = False
+        self.message = ''
+        self.save()
+        if key == BUILTIN and not self.enabled:
+            try:
+                self.meta = self.library.info(key)
+            except Exception:
+                self.fallback('内置待机清单异常')
+                return
+            self.changed.emit()
+        else:
+            self.load()
+
+    def enable(self, enabled):
+        self.enabled = enabled
+        self.message = ''
+        self.save()
+        if enabled and self.pet.isVisible():
+            self.failed = False
+            self.start()
+        elif not enabled:
+            self.stop()
+            self.trim()
+        self.changed.emit()
+
+    def check(self):
+        if self.failed:
+            self.select(self.key)
+        else:
+            self.submit('check', self.library.read, self.key, True)
+
+    def install(self, path):
+        self.submit('install', self.library.install, path)
+
+    def clean(self):
+        if self.job:
+            return
+        self.stop_preview()
+        self.trim()
+        try:
+            self.library.clean()
+            self.message = '已清理临时文件，保留正在使用的资源'
+        except OSError:
+            self.message = '部分临时文件无法清理'
+        self.changed.emit()
 
     def start(self):
-        if self.frames:
+        self.release.stop()
+        if self.failed:
+            return
+        if not self.frames and (self.enabled or (self.key != BUILTIN and self.still is self.original)):
+            if not self.job:
+                self.load()
+        elif self.enabled and self.frames:
             self.pet.picture = self.frames[0]
             self.ready.start(150)
 
@@ -62,12 +220,57 @@ class Idle(QObject):
     def stop(self):
         self.ready.stop()
         self.timer.stop()
+        self.release.start(15000)
+
+    def trim(self):
+        if not self.enabled or not self.pet.isVisible():
+            self.pet.picture = self.still
+            self.pet.update()
+            if not self.previewing:
+                self.frames.clear()
+                self.changed.emit()
+
+    def preview(self):
+        if self.job:
+            return
+        if self.previewing:
+            self.stop_preview()
+            return
+        self.previewing = True
+        if self.frames:
+            self.begin_preview()
+        else:
+            self.message = ''
+            self.load()
+
+    def begin_preview(self):
+        self.preview_clock.start()
+        self.sample.start(max(8, 500//self.meta['fps']))
+        self.preview_tick()
+        self.changed.emit()
+
+    def preview_tick(self):
+        i = self.preview_clock.elapsed()*self.meta['fps']//1000
+        if i >= len(self.frames):
+            self.stop_preview()
+        else:
+            self.preview_frame.emit(self.frames[i])
+
+    def stop_preview(self):
+        if self.previewing:
+            self.previewing = False
+            self.sample.stop()
+            self.preview_frame.emit(self.still)
+            self.trim()
+            self.changed.emit()
 
     def tick(self):
-        # Derive both frame and next deadline from one monotonic epoch.
+        if not self.frames:
+            return
         elapsed = self.clock.nsecsElapsed()
-        self.slot = elapsed * FPS // 1_000_000_000
-        self.pet.picture = self.frames[self.slot % COUNT]
+        fps = self.meta['fps']
+        self.slot = elapsed * fps // 1_000_000_000
+        self.pet.picture = self.frames[self.slot % len(self.frames)]
         self.pet.update()
-        delay = (self.slot + 1) * 1_000_000_000 // FPS - elapsed
+        delay = (self.slot + 1) * 1_000_000_000 // fps - elapsed
         self.timer.start(max(1, (delay + 999_999) // 1_000_000))

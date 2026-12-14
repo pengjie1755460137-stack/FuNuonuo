@@ -1,4 +1,4 @@
-"""FuNuonuo v0.0.6 — local, animated desktop companion."""
+"""FuNuonuo v0.0.7 — local, animated desktop companion."""
 from pathlib import Path
 import sys
 import logging
@@ -16,12 +16,12 @@ from preferences import WindowSettings, available, fit_position, home, restore
 from idle import CACHE, Idle
 from interaction import Feedback, PointerFilter
 
-VERSION = "0.0.6"
+VERSION = "0.0.7"
 PORTRAIT = Path(__file__).resolve().parent / "local/角色基准/01_弗糯糯红衣/正面.png"
 
 
 class Pet(QWidget):
-    def __init__(self, portrait=PORTRAIT, idle_folder=None, settings_path=None):
+    def __init__(self, portrait=PORTRAIT, idle_folder=None, settings_path=None, resource_root=None):
         super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
         self.setWindowTitle("弗糯糯")
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -32,7 +32,7 @@ class Pet(QWidget):
         if self.picture.isNull():
             raise ValueError(f"无法读取正面图，请检查文件：\n{portrait}")
         self.setFixedSize(self.picture.size().scaled(200, 200, Qt.KeepAspectRatio))
-        self.idle = Idle(self, idle_folder) if idle_folder is not None else None
+        self.idle = Idle(self, idle_folder, resource_root, VERSION) if idle_folder is not None else None
         self.placed = False
         self.feedback = Feedback(self)
         self.pointer = PointerFilter(self)
@@ -42,13 +42,14 @@ class Pet(QWidget):
         self.panel = self.tray = self.login = self.log_dir = None
         self.menu.addAction("弗糯糯 v"+VERSION).setEnabled(False)
         self.panel_action = self.menu.addAction("设置…", self.open_panel)
+        self.menu.addAction("装扮与动作…", lambda: self.open_panel(2))
         self.visibility_action = self.menu.addAction("隐藏桌宠", self.toggle_visible)
         self.visibility_action.setEnabled(False)
         self.menu.addSeparator()
         self.settings = WindowSettings(self, settings_path)
         self.reset_action = self.menu.addAction("回到主屏右下角", self.find_pet)
         self.menu.addSeparator()
-        self.menu.addAction("关于弗糯糯", lambda: self.open_panel(3))
+        self.menu.addAction("关于弗糯糯", lambda: self.open_panel(4))
         self.menu.addAction("项目主页", lambda: QDesktopServices.openUrl(QUrl(REPO)))
         self.menu.addAction("反馈问题", lambda: QDesktopServices.openUrl(QUrl(REPO+"/issues")))
         self.menu.addSeparator()
@@ -181,7 +182,8 @@ def main():
     app.setApplicationVersion(VERSION)
     folder = Path(QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation))
     checks = {"--verify-a01", "--verify-input", "--verify-settings", "--verify-restart"}
-    checks.add("--verify-manager")
+    checks.update({"--verify-manager", "--verify-wardrobe"})
+    wardrobe_test = "--verify-wardrobe" in sys.argv
     testing = bool(checks.intersection(sys.argv))
     manager = "--verify-manager" in sys.argv
     if manager:
@@ -204,13 +206,14 @@ def main():
     if "--verify-settings" in sys.argv or "--verify-restart" in sys.argv:
         settings_path = folder / "settings-check" / "window.json"
     try:
-        pet = Pet(idle_folder=CACHE, settings_path=settings_path)
+        root = folder / "wardrobe" if not testing else None
+        if wardrobe_test:
+            root = folder / "wardrobe-check" / "library"
+        pet = Pet(idle_folder=CACHE, settings_path=settings_path, resource_root=root)
     except ValueError as error:
         log.error("正面图加载失败")
         QMessageBox.critical(None, "弗糯糯无法启动", str(error))
         return 1
-    if pet.idle and not pet.idle.frames:
-        log.warning("A01 加载失败，回退静态图")
     if not testing or manager:
         if logged:
             pet.log_dir = folder / "logs"
@@ -245,9 +248,12 @@ def main():
     if "--verify-settings" in sys.argv or "--verify-restart" in sys.argv:
         from settings_check import start
         start(pet, "--verify-restart" in sys.argv, tray)
+    if wardrobe_test:
+        from wardrobe_check import start as check_resources
+        check_resources(pet, root.parent)
     pet.show()
     if not testing and "--settings" in sys.argv:
-        pet.open_panel(1)
+        pet.open_panel(2)
     return app.exec()
 
 

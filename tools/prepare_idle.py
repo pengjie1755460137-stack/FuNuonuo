@@ -1,5 +1,6 @@
 """Read-only checks on A01 v1.0, then build the 2x display cache."""
 import hashlib
+import sys
 import json
 from pathlib import Path
 
@@ -7,6 +8,8 @@ from PIL import Image
 from PySide6.QtGui import QImage
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from wardrobe import builtin_manifest, SOURCE as APPROVED_HASH
 SOURCE = ROOT / "local/第一阶段/01_待机/A01_v1.0_红衣原画分层"
 TARGET = ROOT / 'work/idle'
 PORTRAIT = ROOT / 'local/角色基准/01_弗糯糯红衣/正面.png'
@@ -49,7 +52,7 @@ def verify():
 
 
 def build():
-    source_hash = verify()
+    assert verify() == APPROVED_HASH
     TARGET.mkdir(exist_ok=True,parents=True)
     hashes = []
     for n in range(120):
@@ -60,7 +63,7 @@ def build():
         assert Image.open(path).tobytes()==frame.tobytes()
         assert not QImage(str(path)).isNull()
         hashes.append(hashlib.sha256(path.read_bytes()).hexdigest())
-    (TARGET/'manifest.json').write_text(json.dumps(dict(source=source_hash,sha256=hashes),indent=2))
+    (TARGET/'manifest.json').write_text(json.dumps(builtin_manifest(hashes),indent=2))
     print(sum(p.stat().st_size for p in TARGET.iterdir()),'bytes')
 
 
