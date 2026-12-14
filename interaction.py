@@ -56,16 +56,18 @@ class Feedback(QObject):
     def draw(self, painter):
         # Feedback has no input area of its own.
         painter.setRenderHint(painter.RenderHint.Antialiasing)
+        scale = self.pet.height()/200
         if self.height > 0:
             painter.setPen(Qt.NoPen)
             painter.setBrush(QColor(62, 29, 38, int(50*smooth(self.height/6))))
-            painter.drawEllipse(QPointF(self.pet.width()/2, self.pet.height()-14), 27, 3)
+            painter.drawEllipse(QPointF(self.pet.width()/2, self.pet.height()-14*scale), 27*scale, 3*scale)
         painter.save()
-        painter.translate(0, -round(self.height*2)/2)
+        painter.translate(0, -round(self.height*scale*2)/2)
         painter.drawPixmap(self.pet.rect(), self.pet.picture)
         painter.restore()
         if self.state != 'tap':
             return
+        painter.scale(scale, scale)
         for i, (x, y, size) in enumerate(((145, 68, 1.), (39, 56, .75), (158, 94, .65))):
             u = (self.clock.elapsed() - 95*i)/630
             if not 0 < u < 1:
@@ -106,7 +108,7 @@ class PointerFilter(QObject):
 
     def hit(self, local):
         p = self.pet
-        x, y = local.x(), local.y() + p.feedback.height
+        x, y = local.x(), local.y() + round(p.feedback.height*p.height()/100)/2
         if not (0 <= x < p.width() and 0 <= y < p.height()):
             return False
         im = p.picture.toImage()

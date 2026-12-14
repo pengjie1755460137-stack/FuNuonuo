@@ -14,3 +14,6 @@ build/
 dist/
 
 work/
+
+# Local release archives include private artwork
+/releases/

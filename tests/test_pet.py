@@ -141,3 +141,43 @@ class WindowTests(unittest.TestCase):
         QTest.qWait(400)
         self.assertEqual(p.feedback.state,'idle')
         self.assertEqual(p.feedback.height,0)
+
+    def test_resize_round_trip(self):
+        from preferences import SCALES
+        p = self.pet
+        p.move(self.app.primaryScreen().availableGeometry().center()-p.rect().center())
+        original = p.pos()
+        for scale in (*SCALES, 100):
+            p.settings.actions[scale].trigger()
+            self.assertEqual(p.size(), p.settings.base*(scale/100))
+        self.assertEqual(p.pos(), original)
+
+    def test_prefs(self):
+        from preferences import read_settings
+        path = Path(self.tmp.name)/'prefs.json'
+        path.write_text('{')
+        self.assertEqual(read_settings(path), (100, True, None))
+        path.write_text('{"scale":999,"x":true,"y":0,"top":"yes"}')
+        self.assertEqual(read_settings(path), (100, True, None))
+        p = self.pet
+        p.settings.path = path
+        p.settings.actions[125].trigger()
+        p.settings.pin.trigger()
+        self.assertEqual(read_settings(path), (125, False, p.pos()))
+
+    def test_disconnect(self):
+        from preferences import restore, home
+        a, b = QRect(0,30,1400,850), QRect(-1400,0,1400,850)
+        size = QSize(184,200)
+        pos = QPoint(-1200,250)
+        self.assertEqual(restore(pos,size,[a,b]),pos)
+        self.assertEqual(restore(pos,size,[a]),home(size,a))
+        self.assertEqual(restore(QPoint(1200,10),size,[a]),QPoint(1200,30))
+
+    def test_wake_rechecks_bounds(self):
+        p = self.pet
+        p.move(-3000,-3000)
+        p.settings.last -= 15
+        p.settings.check_wake()
+        QTest.qWait(360)
+        self.assertTrue(self.app.primaryScreen().availableGeometry().contains(p.geometry()))

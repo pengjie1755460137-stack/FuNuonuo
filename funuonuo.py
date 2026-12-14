@@ -1,28 +1,21 @@
-"""FuNuonuo v0.0.3 — local, animated desktop companion."""
+"""FuNuonuo v0.0.4 — local, animated desktop companion."""
 from pathlib import Path
 import sys
 
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QPoint, Qt, QStandardPaths
 from PySide6.QtGui import QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QWidget
+from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QWidget, QSystemTrayIcon
 
+from preferences import WindowSettings, available, fit_position, home, restore
 from idle import CACHE, Idle
 from interaction import Feedback, PointerFilter
 
-VERSION = "0.0.3"
+VERSION = "0.0.4"
 PORTRAIT = Path(__file__).resolve().parent / "local/角色基准/01_弗糯糯红衣/正面.png"
 
 
-def fit_position(pos, size, area):
-    """Keep the whole window in one available screen, including negative origins."""
-    return QPoint(
-        max(area.x(), min(pos.x(), area.x() + area.width() - size.width())),
-        max(area.y(), min(pos.y(), area.y() + area.height() - size.height())),
-    )
-
-
 class Pet(QWidget):
-    def __init__(self, portrait=PORTRAIT, idle_folder=None):
+    def __init__(self, portrait=PORTRAIT, idle_folder=None, settings_path=None):
         super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
         self.setWindowTitle("弗糯糯")
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -40,6 +33,7 @@ class Pet(QWidget):
         self.probe = None
         self.offset = None
         self.menu = QMenu(self)
+        self.settings = WindowSettings(self, settings_path)
         self.reset_action = self.menu.addAction("回到主屏右下角", self.reset_position)
         self.menu.addSeparator()
         self.quit_action = self.menu.addAction("退出弗糯糯", self.close)
@@ -47,11 +41,14 @@ class Pet(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         if not self.placed:
-            self.reset_position()
+            areas = available()
+            if areas:
+                self.move(restore(self.settings.saved, self.size(), areas))
             self.placed = True
         if self.idle:
             self.idle.start()
         if QApplication.platformName() != "offscreen":
+            self.settings.apply_level()
             self.pointer.refresh()
 
     def hideEvent(self, event):
@@ -65,9 +62,11 @@ class Pet(QWidget):
     def reset_position(self):
         self.offset = None
         self.feedback.enter("idle")
-        area = QApplication.primaryScreen().availableGeometry()
-        self.move(fit_position(area.bottomRight(), self.size(),
-                               area.adjusted(0, 0, -20, -20)))
+        areas = available()
+        if areas:
+            self.move(home(self.size(), areas[0]))
+            self.raise_()
+            self.settings.save()
 
     def paintEvent(self, event):
         with QPainter(self) as painter:
@@ -110,11 +109,13 @@ class Pet(QWidget):
             self.offset = None
             if self.dragged:
                 self.feedback.enter("land")
+                self.settings.save()
             elif ((event.globalPosition().toPoint()-self.press_point).manhattanLength()
                   < QApplication.startDragDistance() and self.pointer.hit(event.position())):
                 self.feedback.enter("tap")
 
     def closeEvent(self, event):
+        self.settings.save()
         self.menu.hide()
         event.accept()
         QApplication.quit()
@@ -124,8 +125,14 @@ def main():
     app = QApplication(sys.argv)
     app.setApplicationName("弗糯糯")
     app.setApplicationVersion(VERSION)
+    folder = Path(QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation))
+    checks = {"--verify-a01", "--verify-input", "--verify-settings", "--verify-restart"}
+    testing = bool(checks.intersection(sys.argv))
+    settings_path = None if testing else folder / "window.json"
+    if "--verify-settings" in sys.argv or "--verify-restart" in sys.argv:
+        settings_path = folder / "settings-check" / "window.json"
     try:
-        pet = Pet(idle_folder=CACHE)
+        pet = Pet(idle_folder=CACHE, settings_path=settings_path)
     except ValueError as error:
         QMessageBox.critical(None, "弗糯糯无法启动", str(error))
         return 1
@@ -136,6 +143,15 @@ def main():
     if "--verify-input" in sys.argv:
         from input_check import start
         start(pet)
+    tray = None
+    if settings_path is not None and QSystemTrayIcon.isSystemTrayAvailable():
+        tray = QSystemTrayIcon(QIcon(pet.picture), pet)
+        tray.setToolTip("弗糯糯")
+        tray.setContextMenu(pet.menu)
+        tray.show()
+    if "--verify-settings" in sys.argv or "--verify-restart" in sys.argv:
+        from settings_check import start
+        start(pet, "--verify-restart" in sys.argv, tray)
     pet.show()
     return app.exec()
 

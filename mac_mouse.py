@@ -24,3 +24,10 @@ class MacMouse:
 
     def is_ignored(self, widget):
         return ignored(window(int(widget.winId())))
+
+    def set_top(self, widget, enabled):
+        set_level(window(int(widget.winId())), 3 if enabled else 0)
+
+
+set_level = message('setLevel:', None, c.c_long)
+get_level = message('level', c.c_long)
