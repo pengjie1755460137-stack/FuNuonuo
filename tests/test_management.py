@@ -45,10 +45,10 @@ class Management(unittest.TestCase):
         self.assertEqual(load_settings(self.path), (100, True, self.pet.pos(), True))
 
     def test_menu_sync(self):
-        self.ui.scale.setCurrentIndex(6)
+        self.ui.scale.slider.setValue(200)
         self.assertTrue(self.pet.settings.actions[200].isChecked())
         self.pet.settings.actions[50].trigger()
-        self.assertEqual(self.ui.scale.currentText(), '50%')
+        self.assertEqual(self.ui.scale.field.text(), '50%')
         self.pet.settings.pin.trigger()
         self.assertTrue(self.ui.pin.isChecked())
         self.ui.pin.click()
@@ -129,3 +129,72 @@ class Management(unittest.TestCase):
         pref.path.write_bytes(b'foreign data')
         self.assertFalse(pref.set_enabled(True))
         self.assertEqual(pref.path.read_bytes(), b'foreign data')
+
+    def test_numeric_input_and_slider(self):
+        from PySide6.QtCore import Qt
+        self.ui.tabs.button(1).click()
+        w = self.ui.scale
+        w.field.setFocus()
+        w.field.selectAll()
+        QTest.keyClicks(w.field, '137')
+        QTest.keyClick(w.field, Qt.Key_Return)
+        self.assertEqual((self.pet.settings.scale, w.slider.value()), (137,137))
+        self.assertFalse(any(a.isChecked() for a in self.pet.settings.actions.values()))
+        w.slider.setSliderDown(True)
+        for v in range(50,201):
+            w.slider.setValue(v)
+            self.assertEqual(self.pet.size(), self.pet.settings.base*(v/100))
+            self.assertEqual(w.field.value(),v)
+        self.assertEqual(load_settings(self.path)[0],137)
+        w.slider.setSliderDown(False)
+        self.assertEqual(load_settings(self.path)[0],200)
+
+    def test_migration_and_restore(self):
+        v2 = self.folder/'window-v2.json'
+        old = self.path.read_bytes()
+        pet = Pet(self.folder/'pet.png',settings_path=v2)
+        self.assertEqual(pet.settings.scale,125)
+        pet.settings.resize_to(93)
+        pet.settings.set_locked(True)
+        pet.settings.set_opacity(62)
+        other = Pet(self.folder/'pet.png',settings_path=v2)
+        self.assertEqual(other.settings.scale,93)
+        self.assertEqual(other.settings.opacity,62)
+        self.assertTrue(other.settings.locked)
+        self.assertEqual(self.path.read_bytes(),old)
+
+    def test_through_guard_and_recovery(self):
+        p = self.pet
+        p.settings.set_through(True)
+        self.assertFalse(p.settings.through)
+        with patch.object(p,'can_hide',return_value=True):
+            self.ui.sync()
+            self.ui.through.click()
+            self.assertTrue(p.pointer.passthrough)
+            self.assertFalse(p.pointer.timer.isActive())
+            p.find_pet()
+            self.assertFalse(p.settings.through)
+            self.assertFalse(self.ui.through.isChecked())
+
+    def test_locked_drag(self):
+        from PySide6.QtCore import Qt
+        p = self.pet
+        self.ui.lock.click()
+        before = p.pos()
+        center = p.rect().center()
+        QTest.mousePress(p, Qt.LeftButton, pos=center)
+        QTest.mouseMove(p, center+QPoint(30,20))
+        QTest.mouseRelease(p,Qt.LeftButton,pos=center+QPoint(30,20))
+        self.assertEqual(p.pos(),before)
+        QTest.mouseClick(p,Qt.LeftButton,pos=center)
+        self.assertEqual(p.feedback.state,'tap')
+
+    def test_screen_cycle(self):
+        from PySide6.QtCore import QRect
+        from preferences import home
+        a,b=QRect(0,0,900,700),QRect(-900,-20,900,700)
+        with patch('preferences.available',return_value=[a,b]):
+            self.pet.settings.next_screen()
+            self.assertEqual(self.pet.pos(), home(self.pet.size(),b))
+            self.pet.settings.next_screen()
+            self.assertEqual(self.pet.pos(), home(self.pet.size(),a))

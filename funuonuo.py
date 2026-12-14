@@ -1,4 +1,4 @@
-"""FuNuonuo v0.0.5 — local, animated desktop companion."""
+"""FuNuonuo v0.0.6 — local, animated desktop companion."""
 from pathlib import Path
 import sys
 import logging
@@ -16,7 +16,7 @@ from preferences import WindowSettings, available, fit_position, home, restore
 from idle import CACHE, Idle
 from interaction import Feedback, PointerFilter
 
-VERSION = "0.0.5"
+VERSION = "0.0.6"
 PORTRAIT = Path(__file__).resolve().parent / "local/角色基准/01_弗糯糯红衣/正面.png"
 
 
@@ -63,6 +63,7 @@ class Pet(QWidget):
         return bool(self.tray and self.tray.isVisible() and QSystemTrayIcon.isSystemTrayAvailable())
 
     def sync_visibility(self):
+        self.settings.pass_action.setEnabled(self.can_hide() or self.settings.through)
         self.visibility_action.setText("隐藏桌宠" if self.isVisible() else "显示桌宠")
         self.visibility_action.setEnabled(self.can_hide() or not self.isVisible())
         if self.panel:
@@ -82,6 +83,8 @@ class Pet(QWidget):
             log.info("隐藏桌宠")
 
     def find_pet(self):
+        if self.settings.through:
+            self.settings.set_through(False)
         self.reveal()
         self.reset_position()
 
@@ -127,7 +130,7 @@ class Pet(QWidget):
 
     def mousePressEvent(self, event):
         point = event.globalPosition().toPoint()
-        if not self.pointer.hit(event.position()):
+        if self.settings.through or not self.pointer.hit(event.position()):
             return
         self.pointer.apply(False)
         if event.button() == Qt.LeftButton:
@@ -144,6 +147,8 @@ class Pet(QWidget):
         if self.offset is None or not event.buttons() & Qt.LeftButton:
             return
         point = event.globalPosition().toPoint()
+        if self.settings.locked:
+            return
         if not self.dragged:
             if (point - self.press_point).manhattanLength() < QApplication.startDragDistance():
                 return
@@ -194,6 +199,8 @@ def main():
         app.aboutToQuit.connect(lambda: log.info("退出"))
 
     settings_path = None if testing and not manager else folder / "window.json"
+    if not testing:
+        settings_path = folder / "window-v2.json"
     if "--verify-settings" in sys.argv or "--verify-restart" in sys.argv:
         settings_path = folder / "settings-check" / "window.json"
     try:
@@ -240,7 +247,7 @@ def main():
         start(pet, "--verify-restart" in sys.argv, tray)
     pet.show()
     if not testing and "--settings" in sys.argv:
-        pet.open_panel()
+        pet.open_panel(1)
     return app.exec()
 
 

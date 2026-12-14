@@ -18,7 +18,23 @@ def start(pet, folder):
             ui.tabs.button(n).click()
             yield 120
             ui.grab().save(str(folder/f'page{n}.png'))
-        ui.scale.setCurrentIndex(3)
+        ui.tabs.button(1).click()
+        report['theme'] = QApplication.styleHints().colorScheme().name
+        ui.scale.field.selectAll()
+        ui.scale.field.lineEdit().insert('137')
+        ui.scale.field.interpretText()
+        ui.opacity.slider.setValue(68)
+        ui.lock.click()
+        yield 200
+        report['custom'] = (pet.settings.scale == ui.scale.field.value() == ui.scale.slider.value() == 137 and
+                            abs(pet.windowOpacity() - .68) < .01 and pet.settings.locked)
+        ui.grab().save(str(folder/'custom.png'))
+        ui.through.click()
+        yield 200
+        report['through'] = pet.settings.through and pet.pointer.mac.is_ignored(pet)
+        pet.settings.pass_action.trigger()
+        report['restored'] = not pet.settings.through and not ui.through.isChecked()
+        ui.scale.field.setValue(125)
         ui.pin.click()
         yield 200
         report['sync'] = pet.settings.scale == 125 and ui.pin.isChecked() == pet.settings.top

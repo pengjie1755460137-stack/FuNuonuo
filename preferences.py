@@ -41,17 +41,22 @@ def available():
             if s and s.availableGeometry().isValid()]
 
 
-def load_settings(path):
+def load_settings(path, extras=None):
     default = (100, True, None, True)
     if path is None:
         return default
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         scale, top, x, y = (data[key] for key in ("scale", "top", "x", "y"))
-        if (type(scale) is int and scale in SCALES and type(top) is bool
+        if (type(scale) is int and 50 <= scale <= 200 and type(top) is bool
                 and all(type(v) is int and abs(v) < 1_000_000 for v in (x, y))):
             remember = data.get("remember", True)
             if type(remember) is bool:
+                if extras is not None:
+                    opacity = data.get("opacity")
+                    if type(opacity) is int and 20 <= opacity <= 100:
+                        extras["opacity"] = opacity
+                    extras["locked"] = data.get("locked") is True
                 return scale, top, QPoint(x, y) if remember else None, remember
     except FileNotFoundError:
         return default
@@ -73,7 +78,15 @@ class WindowSettings(QObject):
         self.pet = pet
         self.path = path
         self.base = pet.size()
-        self.scale, self.top, self.saved, self.remember = load_settings(path)
+        extras = {}
+        # Import old preferences once. Earlier builds only accept seven preset values.
+        if path and path.name == "window-v2.json" and not path.exists():
+            path = path.with_name("window.json")
+        self.scale, self.top, self.saved, self.remember = load_settings(path, extras)
+        self.locked = extras.get("locked", False)
+        self.opacity = extras.get("opacity", 100)
+        self.through = False
+        pet.setWindowOpacity(self.opacity / 100)
         pet.setFixedSize(self.base * (self.scale/100))
         pet.setWindowFlag(Qt.WindowStaysOnTopHint, self.top)
         self.sizes = pet.menu.addMenu("角色大小")
@@ -86,6 +99,17 @@ class WindowSettings(QObject):
             action.setChecked(scale == self.scale)
             action.triggered.connect(lambda _, value=scale: self.resize_to(value))
             self.actions[scale] = action
+        self.sizes.addSeparator()
+        self.custom = self.sizes.addAction("自定义…", lambda: pet.open_panel(1))
+        self.sync_scale()
+        self.lock_action = pet.menu.addAction("锁定位置")
+        self.lock_action.setCheckable(True)
+        self.lock_action.setChecked(self.locked)
+        self.lock_action.triggered.connect(self.set_locked)
+        self.pass_action = pet.menu.addAction("鼠标穿透")
+        self.pass_action.setCheckable(True)
+        self.pass_action.setEnabled(False)
+        self.pass_action.triggered.connect(self.set_through)
         self.pin = pet.menu.addAction("始终置顶")
         self.pin.setCheckable(True)
         self.pin.setChecked(self.top)
@@ -132,7 +156,8 @@ class WindowSettings(QObject):
         if self.path is None:
             return
         p = self.pet.pos() if self.remember else QPoint()
-        data = dict(scale=self.scale, top=self.top, x=p.x(), y=p.y(), remember=self.remember)
+        data = dict(scale=self.scale, top=self.top, x=p.x(), y=p.y(), remember=self.remember,
+                    opacity=self.opacity, locked=self.locked)
         payload = json.dumps(data, indent=2).encode()
         try:
             self.path.parent.mkdir(exist_ok=True, parents=True)
@@ -148,6 +173,8 @@ class WindowSettings(QObject):
     def recover(self):
         p = self.pet
         areas = available()
+        if p.panel:
+            p.panel.sync()
         if not areas or not p.isVisible():
             return
         if p.offset is not None:
@@ -160,7 +187,54 @@ class WindowSettings(QObject):
             self.save()
         self.apply_level()
 
-    def resize_to(self, scale):
+    def set_locked(self, enabled):
+        self.locked = enabled
+        self.lock_action.setChecked(enabled)
+        self.save()
+
+    def set_through(self, enabled):
+        p = self.pet
+        self.through = bool(enabled and p.can_hide())
+        self.pass_action.setChecked(self.through)
+        if p.isVisible():
+            if self.through:
+                p.offset = None
+                p.feedback.enter("idle")
+                p.pointer.timer.stop()
+                p.pointer.apply(True)
+            else:
+                p.pointer.refresh()
+        self.changed.emit()
+
+    def next_screen(self):
+        areas = available()
+        if len(areas) < 2:
+            return
+        p = self.pet
+        old = screen_for(p.pos(), p.size(), areas)
+        dest = areas[(areas.index(old)+1) % len(areas)] if old else areas[0]
+        p.show()
+        p.move(home(p.size(), dest))
+        p.raise_()
+        self.save()
+
+    def set_opacity(self, value, preview=False):
+        self.opacity = max(20, min(100, value))
+        self.pet.setWindowOpacity(self.opacity / 100)
+        if preview:
+            self.changed.emit()
+        else:
+            self.save()
+
+    def sync_scale(self):
+        self.sizes.setTitle(f"角色大小 · {self.scale}%")
+        self.group.setExclusive(False)
+        for value, action in self.actions.items():
+            action.setChecked(value == self.scale)
+        self.group.setExclusive(True)
+
+    def resize_to(self, scale, preview=False):
+        scale = max(50, min(200, scale))
         p = self.pet
         areas = available()
         if not areas:
@@ -171,11 +245,14 @@ class WindowSettings(QObject):
         pos = p.pos() + QPoint(p.width()//2 - size.width()//2,
                                round(p.height()*1209/1305) - round(size.height()*1209/1305))
         self.scale = scale
-        self.actions[scale].setChecked(True)
+        self.sync_scale()
         p.setFixedSize(size)
         p.move(fit_position(pos, size, area))
         p.update()
-        self.save()
+        if preview:
+            self.changed.emit()
+        else:
+            self.save()
 
     def apply_level(self):
         if self.pet.pointer.mac:

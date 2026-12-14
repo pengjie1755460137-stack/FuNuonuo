@@ -129,6 +129,10 @@ class PointerFilter(QObject):
         self.apply(p.offset is None and not p.menu.isVisible() and not self.hit(point))
 
     def refresh(self):
+        if self.pet.settings.through:
+            self.timer.stop()
+            self.apply(True)
+            return
         point = self.pet.mapFromGlobal(QCursor.pos())
         self.update_point(point)
         near = self.pet.rect().adjusted(-48, -48, 48, 48).contains(point)
