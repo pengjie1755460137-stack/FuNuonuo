@@ -1,4 +1,4 @@
-"""FuNuonuo v0.0.7 — local, animated desktop companion."""
+"""FuNuonuo v0.0.8 — local, animated desktop companion."""
 from pathlib import Path
 import sys
 import logging
@@ -16,7 +16,7 @@ from preferences import WindowSettings, available, fit_position, home, restore
 from idle import CACHE, Idle
 from interaction import Feedback, PointerFilter
 
-VERSION = "0.0.7"
+VERSION = "0.0.8"
 PORTRAIT = Path(__file__).resolve().parent / "local/角色基准/01_弗糯糯红衣/正面.png"
 
 
@@ -39,17 +39,19 @@ class Pet(QWidget):
         self.probe = None
         self.offset = None
         self.menu = QMenu(self)
+        self.updates = None
         self.panel = self.tray = self.login = self.log_dir = None
         self.menu.addAction("弗糯糯 v"+VERSION).setEnabled(False)
         self.panel_action = self.menu.addAction("设置…", self.open_panel)
         self.menu.addAction("装扮与动作…", lambda: self.open_panel(2))
+        self.menu.addAction("更新与版本…", lambda: self.open_panel(3))
         self.visibility_action = self.menu.addAction("隐藏桌宠", self.toggle_visible)
         self.visibility_action.setEnabled(False)
         self.menu.addSeparator()
         self.settings = WindowSettings(self, settings_path)
         self.reset_action = self.menu.addAction("回到主屏右下角", self.find_pet)
         self.menu.addSeparator()
-        self.menu.addAction("关于弗糯糯", lambda: self.open_panel(4))
+        self.menu.addAction("关于弗糯糯", lambda: self.open_panel(5))
         self.menu.addAction("项目主页", lambda: QDesktopServices.openUrl(QUrl(REPO)))
         self.menu.addAction("反馈问题", lambda: QDesktopServices.openUrl(QUrl(REPO+"/issues")))
         self.menu.addSeparator()
@@ -183,11 +185,15 @@ def main():
     folder = Path(QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation))
     checks = {"--verify-a01", "--verify-input", "--verify-settings", "--verify-restart"}
     checks.update({"--verify-manager", "--verify-wardrobe"})
+    checks.add("--verify-updates")
+    update_test = "--verify-updates" in sys.argv
     wardrobe_test = "--verify-wardrobe" in sys.argv
     testing = bool(checks.intersection(sys.argv))
     manager = "--verify-manager" in sys.argv
     if manager:
         folder = folder / "manager-check"
+    if update_test:
+        folder = folder / "update-check"
     app.setQuitOnLastWindowClosed(False)
     if not testing or manager:
         try:
@@ -227,6 +233,9 @@ def main():
                                             Path(sys.executable).parents[2])
             except (OSError, AttributeError):
                 log.warning("系统登录项不可用")
+    from update_center import Center
+    pet.updates = Center(pet,folder,VERSION,schedule=not testing)
+    app.aboutToQuit.connect(pet.updates.stop.set)
     app.setWindowIcon(QIcon(pet.picture))
     if "--verify-a01" in sys.argv:
         from playback_check import Probe
@@ -241,6 +250,7 @@ def main():
         tray.setContextMenu(pet.menu)
         pet.tray = tray
         tray.show()
+        pet.updates.notice.connect(lambda msg: tray.showMessage("弗糯糯",msg))
         pet.menu.aboutToShow.connect(pet.sync_visibility)
     if manager:
         from manager_check import start as verify_manager
@@ -251,9 +261,12 @@ def main():
     if wardrobe_test:
         from wardrobe_check import start as check_resources
         check_resources(pet, root.parent)
+    if update_test:
+        from update_check import start as check_updates
+        check_updates(pet, folder)
     pet.show()
     if not testing and "--settings" in sys.argv:
-        pet.open_panel(2)
+        pet.open_panel(3)
     return app.exec()
 
 

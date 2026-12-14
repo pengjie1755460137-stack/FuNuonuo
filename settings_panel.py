@@ -91,7 +91,7 @@ class Panel(QWidget):
         self.tabs = QButtonGroup(self)
         self.tabs.idClicked.connect(self.pages.setCurrentIndex)
         self.pages.currentChanged.connect(lambda i: self.tabs.button(i).setChecked(True))
-        for i, title in enumerate(('常规设置', '窗口设置', '装扮与动作', '运行与日志', '关于项目')):
+        for i, title in enumerate(('常规设置', '窗口设置', '装扮与动作', '更新与版本', '运行与日志', '关于项目')):
             tab = QPushButton(title)
             tab.setObjectName('nav')
             tab.setCheckable(True)
@@ -103,7 +103,7 @@ class Panel(QWidget):
             body.setSpacing(12)
             body.addWidget(label(title, 'heading'))
             body.addSpacing(2)
-            getattr(self, ('general', 'window_page', 'wardrobe', 'diagnostics', 'about')[i])(body)
+            getattr(self, ('general', 'window_page', 'wardrobe', 'update_page', 'diagnostics', 'about')[i])(body)
             body.addStretch()
             self.pages.addWidget(page)
         nav.addStretch()
@@ -175,6 +175,14 @@ class Panel(QWidget):
             box.addWidget(self.resources)
         else:
             box.addWidget(label('未配置动作资源。', 'muted'))
+
+    def update_page(self, box):
+        if self.pet.updates:
+            from update_panel import UpdatePanel
+            self.updater = UpdatePanel(self.pet.updates)
+            box.addWidget(self.updater)
+        else:
+            box.addWidget(label('更新服务未运行。', 'muted'))
 
     def diagnostics(self, box):
         self.status = label('')

@@ -14,7 +14,7 @@ def start(pet, folder):
         ui = pet.panel
         report['login_status'] = pet.login.status() if pet.login else None
         report['tray'] = pet.can_hide()
-        for n in range(5):
+        for n in range(6):
             ui.tabs.button(n).click()
             yield 120
             ui.grab().save(str(folder/f'page{n}.png'))
