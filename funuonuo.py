@@ -1,4 +1,4 @@
-"""FuNuonuo v0.0.1 — local, static desktop companion."""
+"""FuNuonuo v0.0.2 — local, animated desktop companion."""
 from pathlib import Path
 import sys
 
@@ -6,7 +6,9 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QWidget
 
-VERSION = "0.0.1"
+from idle import CACHE, Idle
+
+VERSION = "0.0.2"
 PORTRAIT = Path(__file__).resolve().parent / "local/角色基准/01_弗糯糯红衣/正面.png"
 
 
@@ -19,7 +21,7 @@ def fit_position(pos, size, area):
 
 
 class Pet(QWidget):
-    def __init__(self, portrait=PORTRAIT):
+    def __init__(self, portrait=PORTRAIT, idle_folder=None):
         super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
         self.setWindowTitle("弗糯糯")
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -30,6 +32,8 @@ class Pet(QWidget):
         if self.picture.isNull():
             raise ValueError(f"无法读取正面图，请检查文件：\n{portrait}")
         self.setFixedSize(self.picture.size().scaled(200, 200, Qt.KeepAspectRatio))
+        self.idle = Idle(self, idle_folder) if idle_folder is not None else None
+        self.probe = None
         self.offset = None
         self.menu = QMenu(self)
         self.reset_action = self.menu.addAction("回到主屏右下角", self.reset_position)
@@ -39,6 +43,13 @@ class Pet(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         self.reset_position()
+        if self.idle:
+            self.idle.start()
+
+    def hideEvent(self, event):
+        if self.idle:
+            self.idle.stop()
+        super().hideEvent(event)
 
     def reset_position(self):
         self.offset = None
@@ -50,6 +61,9 @@ class Pet(QWidget):
         with QPainter(self) as painter:
             painter.setRenderHint(QPainter.SmoothPixmapTransform)
             painter.drawPixmap(self.rect(), self.picture)
+
+        if self.probe and self.idle.slot >= 0:
+            self.probe.record(self.idle.slot)
 
     def mousePressEvent(self, event):
         point = event.globalPosition().toPoint()
@@ -82,11 +96,14 @@ def main():
     app.setApplicationName("弗糯糯")
     app.setApplicationVersion(VERSION)
     try:
-        pet = Pet()
+        pet = Pet(idle_folder=CACHE)
     except ValueError as error:
         QMessageBox.critical(None, "弗糯糯无法启动", str(error))
         return 1
     app.setWindowIcon(QIcon(pet.picture))
+    if "--verify-a01" in sys.argv:
+        from playback_check import Probe
+        pet.probe = Probe(pet)
     pet.show()
     return app.exec()
 

@@ -74,3 +74,41 @@ class WindowTests(unittest.TestCase):
     def test_missing(self):
         with self.assertRaises(ValueError):
             Pet(self.asset.with_suffix(".missing"))
+
+    def test_missing_idle_keeps_portrait(self):
+        pet = Pet(self.asset, Path(self.tmp.name))
+        original = pet.picture.cacheKey()
+        pet.show()
+        self.app.processEvents()
+        self.assertFalse(pet.idle.timer.isActive())
+        self.assertEqual(pet.picture.cacheKey(), original)
+        pet.hide()
+
+    def test_a01_cache(self):
+        from idle import CACHE
+        from funuonuo import PORTRAIT
+        if not PORTRAIT.exists() or not CACHE.exists():
+            self.skipTest('requires private A01 cache')
+        pet = Pet(idle_folder=CACHE)
+        self.addCleanup(pet.hide)
+        self.assertEqual(len(pet.idle.frames), 120)
+        pet.show()
+        self.app.processEvents()
+        QTest.qWait(220)
+        self.assertTrue(pet.idle.timer.isActive())
+        feet = pet.idle.frames[0].toImage().copy(0, 324, 368, 76)
+        for frame in pet.idle.frames:
+            image = frame.toImage()
+            self.assertEqual(image.copy(0, 324, 368, 76), feet)
+            self.assertEqual(image.pixelColor(0, 0).alpha(), 0)
+        pet.hide()
+        self.assertFalse(pet.idle.timer.isActive())
+
+    def test_corrupt_idle_is_not_partially_played(self):
+        import json
+        from idle import SOURCE, load_frames
+        folder = Path(self.tmp.name)
+        (folder/'manifest.json').write_text(json.dumps(
+            dict(source=SOURCE, sha256=['0'*64]*120)))
+        (folder/'000.webp').write_bytes(b'bad')
+        self.assertEqual(load_frames(folder), [])
