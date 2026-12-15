@@ -45,8 +45,43 @@ def start(pet, folder):
         yield from until(idle.timer.isActive)
         pet.open_panel(2)
         yield 300
-        ui = pet.panel.resources
+        ui = pet.panel.library
         pet.panel.grab().save(str(folder/'panel.png'))
+        report['material'] = pet.panel.glass
+        for i, count in enumerate((7,3,1,2,1)):
+            ui.filters.button(i).click()
+            yield 45
+            assert sum(card.isVisible() for card in ui.clips.values()) == count
+        ui.filters.button(0).click()
+        for key in ('A03a','A03b','A04'):
+            ui.clips[key].click()
+            assert clips.active == key
+            yield from until(lambda: clips.active=='A04')
+            yield from until(lambda: clips.active is None)
+        report['library'] = True
+        pet.menu.popup(pet.pos()-QPoint(230,50))
+        yield 200
+        assert pet.motion_menu.isEnabled()
+        pet.menu.grab().save(str(folder/'menu.png'))
+        report['menu_material'] = pet.menu.glass
+        pet.menu.setActiveAction(pet.motion_menu.menuAction())
+        yield 360
+        assert pet.motion_menu.isVisible()
+        pet.motion_menu.grab().save(str(folder/'categories.png'))
+        group=pet.motion_menu.actions()[0].menu()
+        pet.motion_menu.setActiveAction(group.menuAction())
+        yield 350
+        assert group.isVisible()
+        group.grab().save(str(folder/'idle.png'))
+        for menu in (group,pet.motion_menu,pet.menu):
+            menu.hide()
+        for key, action in pet.motion_items.items():
+            action.trigger()
+            assert clips.active == (None if key=='A01' else key)
+            yield 100
+        pet.motion_items['A01'].trigger()
+        assert clips.active is None
+        report['menu_entries']=len(pet.motion_items)
         for key, target in [('I01',38),('I04',58),('A02',24)]:
             if key=='A02':
                 pet.panel.close()

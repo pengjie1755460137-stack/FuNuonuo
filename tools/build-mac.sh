@@ -11,6 +11,7 @@ fi
 test -s "docs/版本记录/v$version.md" || { echo "请先写本版说明" >&2; exit 1; }
 .venv/bin/python tools/prepare_idle.py
 clang++ -std=c++17 -O3 -dynamiclib tools/landing.cpp -o work/landing.dylib
+clang -O2 -dynamiclib -fobjc-arc -framework AppKit -framework QuartzCore tools/glass.m -o work/glass.dylib
 .venv/bin/python tools/prepare_actions.py
 QT_QPA_PLATFORM=offscreen .venv/bin/python -m unittest discover -s tests
 .venv/bin/python -m PyInstaller --distpath "$dest" --log-level WARN tools/mac.spec

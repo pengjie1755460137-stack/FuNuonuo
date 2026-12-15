@@ -4,23 +4,30 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QApplication, QWidget, QHBoxLayout, QVBoxLayout,
     QLabel, QPushButton, QStackedWidget, QFrame, QButtonGroup)
 from window_controls import Switch, Percent
+from glass import backdrop, install
 
 REPO = 'https://github.com/pengjie1755460137-stack/FuNuonuo'
 STYLE = """
 QWidget {font-size:14px;color:#29272b;background:transparent}
-QWidget#panel {background:#fffcfa}
-QFrame#side {background:#f5eeec;border-right:1px solid #e6ddda}
-QFrame#row {background:white;border:1px solid #e9e1dd;border-radius:11px}
+QFrame#side {background:rgba(255,255,255,94);border:1px solid rgba(255,255,255,192);border-radius:21px}
+QFrame#row {background:rgba(255,255,255,153);border:1px solid rgba(255,255,255,235);border-radius:16px}
+QToolButton#clip {border:1px solid rgba(255,255,255,230);background:rgba(255,255,255,135);border-radius:17px;font-size:13px}
+QToolButton#clip:hover {background:rgba(255,255,255,224);border:1px solid #e9bfcf}
+QToolButton#clip:checked {background:rgba(255,236,242,191);color:#992744;border:2px solid #bc526b;font-weight:600}
+QToolButton#clip:disabled {color:#797785}
+QPushButton#filter {background:rgba(255,255,255,132);border:1px solid rgba(255,255,255,200);padding:5px 11px;border-radius:13px;font-size:13px}
+QPushButton#filter:checked {background:#a32f4b;color:#fff}
+QPushButton#filter:hover:!checked {background:rgba(255,255,255,235)}
 QLabel#heading {font-size:23px;font-weight:700}
 QLabel#brand {font-size:17px;font-weight:600}
-QLabel#muted {font-size:12px;color:#73696b}
+QLabel#muted {font-size:12px;color:#585262}
 QLabel#alert {font-size:12px;color:#a32a41}
-QPushButton {padding:6px 12px;border-radius:7px;border:1px solid #dfd6d3;background:white}
+QPushButton {padding:6px 12px;border-radius:12px;border:1px solid rgba(121,93,103,45);background:rgba(255,255,255,176)}
 QPushButton:hover {background:#f9e8e7}
 QPushButton:pressed {background:#f3d7d5}
-QPushButton#nav {text-align:left;background:transparent;padding:10px 14px;border:0}
+QPushButton#nav {text-align:left;background:transparent;padding:10px 14px;border:0;border-radius:16px}
 QPushButton#nav:hover {background:#eee2df}
-QPushButton#mode:checked,QPushButton#nav:checked {background:#a22c40;color:white;font-weight:600}
+QPushButton#mode:checked,QPushButton#nav:checked {background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #c44764,stop:1 #a12949);color:white;font-weight:600}
 QPushButton:disabled,QCheckBox:disabled {color:#958a89}
 QSpinBox, QSpinBox QLineEdit {background:#fff;color:#28232a;selection-background-color:#932b40;selection-color:#fff}
 QSpinBox {border:1px solid #c7b5bc;border-radius:7px;font-size:15px;font-weight:600}
@@ -63,22 +70,24 @@ class Panel(QWidget):
     def __init__(self, pet):
         super().__init__()
         self.pet = pet
+        self.glass = 0
+        self.setAttribute(Qt.WA_TranslucentBackground)
         self.setObjectName('panel')
         self.setWindowTitle('弗糯糯设置')
         self.setStyleSheet(STYLE)
-        self.resize(698, 526)
+        self.resize(756, 612)
         shell = QHBoxLayout(self)
-        shell.setContentsMargins(0, 0, 0, 0)
+        shell.setContentsMargins(12, 12, 0, 12)
         shell.setSpacing(0)
         side = QFrame()
         side.setObjectName('side')
-        side.setFixedWidth(165)
+        side.setFixedWidth(174)
         shell.addWidget(side)
         nav = QVBoxLayout(side)
         nav.setContentsMargins(14, 20, 14, 20)
         nav.setSpacing(6)
         logo = QLabel()
-        pix = pet.picture.scaledToHeight(152, Qt.SmoothTransformation)
+        pix = (pet.idle.original if pet.idle else pet.picture).scaledToHeight(152, Qt.SmoothTransformation)
         pix.setDevicePixelRatio(2)
         logo.setPixmap(pix)
         logo.setFixedHeight(78)
@@ -99,18 +108,28 @@ class Panel(QWidget):
             nav.addWidget(tab)
             page = QWidget()
             body = QVBoxLayout(page)
-            body.setContentsMargins(26, 24, 26, 22)
+            body.setContentsMargins(24, 14, 24, 12)
             body.setSpacing(12)
-            body.addWidget(label(title, 'heading'))
-            body.addSpacing(2)
+            if i != 2 or not pet.idle:
+                body.addWidget(label(title, 'heading'))
+                body.addSpacing(2)
             getattr(self, ('general', 'window_page', 'wardrobe', 'update_page', 'diagnostics', 'about')[i])(body)
-            body.addStretch()
+            if i != 2:
+                body.addStretch()
             self.pages.addWidget(page)
         nav.addStretch()
         nav.addWidget(label('v' + QApplication.applicationVersion(), 'muted'), 0, Qt.AlignCenter)
         pet.settings.changed.connect(self.sync)
         pet.settings.notice.changed.connect(self.sync)
         self.sync()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.glass = install(self, 0)
+        self.update()
+
+    def paintEvent(self,event):
+        backdrop(self)
 
     def general(self, box):
         self.visible_button = Switch('显示桌宠')
@@ -172,9 +191,27 @@ class Panel(QWidget):
         if self.pet.idle:
             from wardrobe_panel import WardrobePanel
             self.resources = WardrobePanel(self.pet.idle, self.sync)
-            box.addWidget(self.resources)
+            from action_library import ActionLibrary
+            self.library = ActionLibrary(self.pet.idle)
+            self.sections = QStackedWidget()
+            self.sections.addWidget(self.library)
+            self.sections.addWidget(self.resources)
+            self.section_title = label('动作库','heading')
+            self.section_button = button('装扮管理', self.switch_section)
+            header = QHBoxLayout()
+            header.addWidget(self.section_title)
+            header.addStretch()
+            header.addWidget(self.section_button)
+            box.addLayout(header)
+            box.addWidget(self.sections,1)
         else:
             box.addWidget(label('未配置动作资源。', 'muted'))
+
+    def switch_section(self):
+        n = 1-self.sections.currentIndex()
+        self.sections.setCurrentIndex(n)
+        self.section_title.setText(('动作库','装扮管理')[n])
+        self.section_button.setText(('装扮管理','返回动作库')[n])
 
     def update_page(self, box):
         if self.pet.updates:
@@ -276,6 +313,8 @@ class Panel(QWidget):
 
     def sync(self):
         p = self.pet
+        if hasattr(self, 'library'):
+            self.library.refresh()
         self.visible_button.setChecked(p.isVisible())
         self.visible_button.setEnabled(p.can_hide() or not p.isVisible())
         perf = p.performance
@@ -325,6 +364,8 @@ class Panel(QWidget):
             self.refresh_login()
 
     def open_page(self, index):
+        if index==2 and hasattr(self,'sections') and self.sections.currentIndex():
+            self.switch_section()
         self.pages.setCurrentIndex(index)
         self.sync()
         self.refresh_login()

@@ -1,23 +1,23 @@
-"""FuNuonuo v0.0.10 — local, animated desktop companion."""
+"""FuNuonuo v0.0.11 — local, animated desktop companion."""
 from pathlib import Path
 import sys
 import logging
 from runtime import Instance, begin_log
-from settings_panel import Panel, REPO
-from PySide6.QtGui import QDesktopServices
-from PySide6.QtCore import QUrl
+from settings_panel import Panel
+from glass import GlassMenu
+from actions import CATALOG, CATEGORIES
 log = logging.getLogger("pet")
 
 from PySide6.QtCore import QPoint, Qt, QStandardPaths
 from PySide6.QtGui import QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QWidget, QSystemTrayIcon
+from PySide6.QtWidgets import QApplication, QMessageBox, QWidget, QSystemTrayIcon
 
 from preferences import WindowSettings, available, fit_position, home, restore
 from idle import CACHE, Idle
 from performance import Performance
 from interaction import Feedback, PointerFilter
 
-VERSION = "0.0.10"
+VERSION = "0.0.11"
 PORTRAIT = Path(__file__).resolve().parent / "local/角色基准/01_弗糯糯红衣/正面.png"
 
 
@@ -42,22 +42,29 @@ class Pet(QWidget):
         self.pointer = PointerFilter(self)
         self.probe = None
         self.offset = None
-        self.menu = QMenu(self)
+        self.menu = GlassMenu(self)
         self.updates = None
         self.panel = self.tray = self.login = self.log_dir = None
         self.menu.addAction("弗糯糯 v"+VERSION).setEnabled(False)
         self.panel_action = self.menu.addAction("设置…", self.open_panel)
         self.menu.addAction("装扮与动作…", lambda: self.open_panel(2))
-        self.menu.addAction("更新与版本…", lambda: self.open_panel(3))
+        self.motion_menu = self.menu.addMenu("手动动作")
+        self.motion_items = {}
+        for category in CATEGORIES:
+            group = self.motion_menu.addMenu(category)
+            for key, (kind, title, _) in CATALOG.items():
+                if category == kind:
+                    self.motion_items[key] = group.addAction(title,
+                        lambda checked=False, k=key: self.idle.actions.manual_play(k))
+        self.menu.aboutToShow.connect(self.sync_visibility)
+        self.motion_menu.setEnabled(False)
+        if self.idle:
+            self.idle.changed.connect(self.sync_motion_menu)
         self.visibility_action = self.menu.addAction("隐藏桌宠", self.toggle_visible)
         self.visibility_action.setEnabled(False)
         self.menu.addSeparator()
         self.settings = WindowSettings(self, settings_path)
         self.reset_action = self.menu.addAction("回到主屏右下角", self.find_pet)
-        self.menu.addSeparator()
-        self.menu.addAction("关于弗糯糯", lambda: self.open_panel(5))
-        self.menu.addAction("项目主页", lambda: QDesktopServices.openUrl(QUrl(REPO)))
-        self.menu.addAction("反馈问题", lambda: QDesktopServices.openUrl(QUrl(REPO+"/issues")))
         self.menu.addSeparator()
         self.quit_action = self.menu.addAction("退出弗糯糯", self.close)
 
@@ -69,7 +76,11 @@ class Pet(QWidget):
     def can_hide(self):
         return bool(self.tray and self.tray.isVisible() and QSystemTrayIcon.isSystemTrayAvailable())
 
+    def sync_motion_menu(self):
+        self.motion_menu.setEnabled(bool(self.idle and self.idle.actions.playable()))
+
     def sync_visibility(self):
+        self.sync_motion_menu()
         self.settings.pass_action.setEnabled(self.can_hide() or self.settings.through)
         self.visibility_action.setText("隐藏桌宠" if self.isVisible() else "显示桌宠")
         self.visibility_action.setEnabled(self.can_hide() or not self.isVisible())
@@ -121,9 +132,9 @@ class Pet(QWidget):
         self.sync_visibility()
 
     def reset_position(self):
+        self.offset = None
         if self.idle:
             self.idle.actions.cancel()
-        self.offset = None
         self.feedback.enter("idle")
         areas = available()
         if areas:
@@ -293,7 +304,6 @@ def main():
         pet.tray = tray
         tray.show()
         pet.updates.notice.connect(lambda msg: tray.showMessage("弗糯糯",msg))
-        pet.menu.aboutToShow.connect(pet.sync_visibility)
     if manager:
         from manager_check import start as verify_manager
         verify_manager(pet, folder)

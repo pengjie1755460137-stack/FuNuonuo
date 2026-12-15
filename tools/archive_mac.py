@@ -28,7 +28,7 @@ def sources(target, version):
     else:
         patterns = ("*.py", "README.md", ".gitignore", "requirements*.txt", "requirements*.lock",
                     "assets/portrait.png", "assets/blink.png", "assets/tap.png", "assets/held.png",
-                    "CHANGELOG.md", "tests/*.py", "tests/*.mjs", "tools/*.cpp", "tools/*.py", "tools/*.spec", "tools/*.sh",
+                    "CHANGELOG.md", "tests/*.py", "tests/*.mjs", "tools/*.cpp", "tools/*.m", "tools/*.py", "tools/*.spec", "tools/*.sh",
                     "tools/*.mjs", "docs/**/*.md")
         with zipfile.ZipFile(target, 'x', compression=zipfile.ZIP_DEFLATED) as z:
             for pattern in patterns:

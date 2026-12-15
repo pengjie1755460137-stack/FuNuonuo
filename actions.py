@@ -12,7 +12,18 @@ from wardrobe import BUILTIN, decode, file_bytes
 POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix='landing')
 DRAG = ('A03a','A03b','A04')
 COUNTS = {'A03a': 12, 'A03b': 48, 'A04': 24, 'A02': 48, 'I01': 72, 'I04': 120}
-LABELS = {'A02': '挥手', 'I01': '好奇歪头', 'I04': '困到点头'}
+# Category, title, representative frame. Shared by the menu and the library.
+CATALOG = {
+    'A01': ('待机', '自然待机', 0),
+    'I01': ('待机', '好奇歪头', 38),
+    'I04': ('待机', '困到点头', 58),
+    'A02': ('点击回应', '挥手', 24),
+    'A03a': ('拖拽', '提起', 7),
+    'A03b': ('拖拽', '悬空轻晃', 12),
+    'A04': ('落地', '轻轻落地', 11),
+}
+CATEGORIES = tuple(dict.fromkeys(row[0] for row in CATALOG.values()))
+LABELS = {k: row[1] for k, row in CATALOG.items()}
 
 
 class Actions:
@@ -33,6 +44,7 @@ class Actions:
     def reset(self):
         self.release_work()
         self.active = None
+        self.manual = False
         self.index = -1
         self.start = self.origin = 0
         self.defer(0)
@@ -46,16 +58,32 @@ class Actions:
         return (a.key == BUILTIN and a.enabled and not a.failed and
                 bool(a.frames) and a.pet.isVisible() and not a.ready.isActive())
 
+    def playable(self):
+        pet = self.idle.pet
+        # Release clears capture before the feedback state changes to land.
+        return self.available() and not self.idle.job and not (pet.offset is not None and pet.dragged)
+
+    def manual_play(self, key):
+        a = self.idle
+        if key not in CATALOG or not self.playable() or not a.timer.isActive():
+            return False
+        if key == 'A01':
+            self.cancel()
+            a.begin()
+            return True
+        return self.begin(key, manual=True)
+
     def play(self, key):
         a = self.idle
-        if (key not in LABELS or not self.available() or not a.timer.isActive()
+        if (key not in COUNTS or key in DRAG or not self.available() or not a.timer.isActive()
                 or a.pet.feedback.state in ('lift','held')):
             return False
         if key == self.active:
             return True
         return self.begin(key)
 
-    def begin(self, key):
+    def begin(self, key, manual=False):
+        self.manual = manual
         a = self.idle
         self.release_work()
         self.active = key
@@ -89,6 +117,7 @@ class Actions:
         a.changed.emit()
 
     def cancel(self):
+        self.manual = False
         self.release_work()
         if self.active:
             self.origin = max(0, self.idle.slot)
@@ -116,6 +145,13 @@ class Actions:
         if not key:
             return a.frames[local % len(a.frames)]
         i = slot-self.start
+        # Manual drag clips finish at the neutral hanging pose and land once.
+        # Actual mouse drags keep swinging until the release event.
+        if self.manual and key in ('A03a', 'A03b') and i >= COUNTS[key]:
+            self.start += COUNTS[key] - (1 if key == 'A03a' else 0)
+            i = slot-self.start
+            self.active = key = 'A04'
+            a.changed.emit()
         if key == 'A03a' and i >= 12:
             self.active = key = 'A03b'
             self.start += 11

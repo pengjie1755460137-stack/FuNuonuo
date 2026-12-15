@@ -38,6 +38,7 @@ def start(pet, folder):
     def sequence():
         yield from wait()
         pet.open_panel(2)
+        pet.panel.section_button.click()
         ui = pet.panel.resources
         yield 400
         report['default'] = len(a.frames) == 120 and a.timer.isActive()
