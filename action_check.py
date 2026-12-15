@@ -14,9 +14,10 @@ def start(pet, folder):
     clips = idle.actions
     center = pet.rect().center()
 
-    def send(kind, held, offset=QPoint()):
+    def send(kind, held, offset=QPoint(), stamp=0):
         button = Qt.NoButton if kind == QEvent.MouseMove else Qt.LeftButton
         event = QMouseEvent(kind,center,pet.pos()+center+offset,button,held,Qt.NoModifier)
+        event.setTimestamp(stamp)
         QApplication.sendEvent(pet,event)
 
     def press():
@@ -86,6 +87,7 @@ def start(pet, folder):
             action.trigger()
             yield 100
             assert clips.active == key and not pet.panel.isVisible()
+        assert pet.voice.count == 0
         report['menu_without_settings'] = True
         pet.open_panel(2)
         report['menu_entries']=len(pet.motion_items)
@@ -104,6 +106,7 @@ def start(pet, folder):
             report[key] = True
         for name, key, index in [('early','A03a',5),('right','A03b',12),('left','A03b',36)]:
             drag()
+            assert pet.voice.count == 0
             assert clips.active=='A03a'
             yield from until(lambda: clips.active==key and clips.index>=index)
             capture(name)
@@ -155,6 +158,33 @@ def start(pet, folder):
                 assert 29 < seconds < 57
                 report['natural_'+key]=round(seconds, 2)
                 yield from until(lambda: not clips.active)
+        if report['backend'] == 'cocoa':
+            from click_voice import NORMAL, PROTEST
+            voice = pet.voice
+            voice.reset()
+            assert voice.player.volume == 0
+            for key in NORMAL + PROTEST:
+                assert voice.player.play(key), key
+                yield 40
+                assert voice.player.playing(), key
+            voice.reset()
+            report['decoded'] = NORMAL + PROTEST
+            changes = {}
+            for n in range(1, 66):
+                old = voice.current
+                send(QEvent.MouseButtonDblClick if n%2==0 else QEvent.MouseButtonPress, Qt.LeftButton)
+                send(QEvent.MouseButtonRelease, Qt.NoButton, stamp=n*20)
+                assert voice.count == n, (n, voice.count)
+                if voice.current != old:
+                    changes[n] = voice.current
+                yield 20
+            assert changes == {1:0,10:1,15:2,20:3,60:4}, changes
+            report['voice_tiers'] = changes
+            press()
+            send(QEvent.MouseButtonRelease, Qt.NoButton, stamp=2301)
+            assert voice.count == 1 and voice.current == 0
+            pet.hide()
+            assert not voice.player.playing() and not voice.count
         report['complete']=True
 
     started=time.monotonic()

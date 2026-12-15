@@ -1,0 +1,43 @@
+import unittest
+from unittest.mock import Mock, patch
+
+from click_voice import ClickVoice, NORMAL, PROTEST
+
+
+class VoiceTests(unittest.TestCase):
+    def setUp(self):
+        self.player = Mock()
+        self.player.playing.return_value = False
+        self.voice = ClickVoice(self.player)
+
+    def test_all_clicks(self):
+        with patch('click_voice.random.choice', side_effect=NORMAL) as choose:
+            heard = [self.voice.click(n*100) for n in range(70)]
+        self.assertEqual(choose.call_count, 9)
+        self.assertEqual(heard[:9], list(NORMAL))
+        self.assertEqual(heard[9:14], ['V02-03']*5)
+        self.assertEqual(heard[14:19], ['V02-04']*5)
+        self.assertEqual(heard[19:59], ['V06-10']*40)
+        self.assertEqual(heard[59:], ['V01-07']*11)
+
+    def test_intervals(self):
+        for now, count in [(0,1),(10,2),(1010,3),(1019,1),(2020,1),(2030,2)]:
+            self.voice.click(now)
+            self.assertEqual(self.voice.count,count)
+
+    def test_fast_and_break(self):
+        self.player.playing.return_value = True
+        heard = [(n,key) for n in range(1,27) if (key:=self.voice.click(n*10))]
+        self.assertIn(heard[0][1], NORMAL)
+        self.assertEqual(len(heard), 26)
+        self.assertEqual(self.player.play.call_count,26)
+        self.assertIn(self.voice.click(1261), NORMAL)
+        self.voice.reset()
+        self.player.stop.assert_called_once()
+        self.assertEqual(self.voice.count,0)
+
+    def test_failed_sound_is_optional(self):
+        self.player.play.side_effect = FileNotFoundError()
+        with self.assertLogs('pet', level='WARNING'):
+            self.assertIsNone(self.voice.click(100))
+        self.assertIsNone(ClickVoice().click(100))

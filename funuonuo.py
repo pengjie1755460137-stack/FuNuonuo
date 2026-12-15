@@ -1,7 +1,9 @@
-"""FuNuonuo v0.0.12 — local, animated desktop companion."""
+"""FuNuonuo v0.0.13 — local, animated desktop companion."""
 from pathlib import Path
 import sys
 import logging
+import time
+from click_voice import ClickVoice, MacVoice
 from runtime import Instance, begin_log
 from settings_panel import Panel
 from glass import GlassMenu
@@ -17,7 +19,7 @@ from idle import CACHE, Idle
 from performance import Performance
 from interaction import Feedback, PointerFilter
 
-VERSION = "0.0.12"
+VERSION = "0.0.13"
 PORTRAIT = Path(__file__).resolve().parent / "local/角色基准/01_弗糯糯红衣/正面.png"
 
 
@@ -38,6 +40,7 @@ class Pet(QWidget):
         self.last_painted = None
         self.performance = Performance(self, settings_path.parent/'performance.json' if settings_path else None)
         self.placed = False
+        self.voice = ClickVoice()
         self.feedback = Feedback(self)
         self.pointer = PointerFilter(self)
         self.probe = None
@@ -122,6 +125,7 @@ class Pet(QWidget):
             self.pointer.refresh()
 
     def hideEvent(self, event):
+        self.voice.reset()
         self.performance.poll.stop()
         self.pointer.stop()
         self.offset = None
@@ -179,6 +183,7 @@ class Pet(QWidget):
         if not self.dragged:
             if (point - self.press_point).manhattanLength() < QApplication.startDragDistance():
                 return
+            self.voice.reset()
             self.dragged = True
             if self.idle:
                 self.idle.actions.lift()
@@ -197,6 +202,7 @@ class Pet(QWidget):
                 self.settings.save()
             elif ((event.globalPosition().toPoint()-self.press_point).manhattanLength()
                   < QApplication.startDragDistance() and self.pointer.hit(event.position())):
+                self.voice.click(event.timestamp() or time.monotonic_ns() // 1_000_000)
                 self.feedback.enter("tap")
                 if self.idle:
                     self.idle.actions.play("A02")
@@ -266,6 +272,11 @@ def main():
         log.error("正面图加载失败")
         QMessageBox.critical(None, "弗糯糯无法启动", str(error))
         return 1
+    if (not testing or action_test) and app.platformName() == "cocoa":
+        try:
+            pet.voice.player = MacVoice(volume=0 if testing else 0.65)
+        except (OSError, AttributeError):
+            log.warning("点击音效不可用，继续静音运行")
     if testing and not (stress or endurance):
         pet.performance.mode = "quality"
     if not testing:
