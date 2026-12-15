@@ -61,7 +61,7 @@ class ClickVoice:
             self.player.stop()
 
     def click(self, now_ms):
-        if self.last_ms is None or not 10 <= now_ms - self.last_ms <= 1000:
+        if self.last_ms is None or not 10 <= now_ms - self.last_ms <= 5000:
             self.count = 0
         self.last_ms = now_ms
         self.count += 1

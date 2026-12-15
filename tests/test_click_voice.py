@@ -21,9 +21,16 @@ class VoiceTests(unittest.TestCase):
         self.assertEqual(heard[59:], ['V01-07']*11)
 
     def test_intervals(self):
-        for now, count in [(0,1),(10,2),(1010,3),(1019,1),(2020,1),(2030,2)]:
+        for now, count in [(0,1),(10,2),(1010,3),(1019,1),(2020,2),(7020,3),(12021,1)]:
             self.voice.click(now)
             self.assertEqual(self.voice.count,count)
+
+    def test_five_seconds_renewed_each_click(self):
+        for n in range(9):
+            self.assertIn(self.voice.click(n * 5000), NORMAL)
+        self.assertEqual(self.voice.click(45000), 'V02-03')
+        self.assertIn(self.voice.click(50001), NORMAL)
+        self.assertEqual(self.voice.count, 1)
 
     def test_fast_and_break(self):
         self.player.playing.return_value = True
@@ -31,7 +38,7 @@ class VoiceTests(unittest.TestCase):
         self.assertIn(heard[0][1], NORMAL)
         self.assertEqual(len(heard), 26)
         self.assertEqual(self.player.play.call_count,26)
-        self.assertIn(self.voice.click(1261), NORMAL)
+        self.assertIn(self.voice.click(5261), NORMAL)
         self.voice.reset()
         self.player.stop.assert_called_once()
         self.assertEqual(self.voice.count,0)

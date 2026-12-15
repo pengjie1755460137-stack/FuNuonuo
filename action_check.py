@@ -180,9 +180,14 @@ def start(pet, folder):
                 yield 20
             assert changes == {1:0,10:1,15:2,20:3,60:4}, changes
             report['voice_tiers'] = changes
-            press()
-            send(QEvent.MouseButtonRelease, Qt.NoButton, stamp=2301)
-            assert voice.count == 1 and voice.current == 0
+            stamp = voice.last_ms
+            report['click_gaps_ms'] = []
+            for gap, count, tier in [(1001,66,4), (5000,67,4), (5000,68,4), (5001,1,0)]:
+                stamp += gap
+                press()
+                send(QEvent.MouseButtonRelease, Qt.NoButton, stamp=stamp)
+                assert (voice.count, voice.current) == (count, tier)
+                report['click_gaps_ms'].append([gap, voice.count, voice.current])
             pet.hide()
             assert not voice.player.playing() and not voice.count
         report['complete']=True
