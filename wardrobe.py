@@ -171,7 +171,7 @@ class Library:
                            if not p.is_symlink() and p.is_file())
             except OSError:
                 return 0
-        inner = size(self.builtin)
+        inner = size(self.builtin) + size(self.builtin.parent/"actions")
         extra = sum(size(self.folder(k)) for k in self.choices() if k != BUILTIN)
         return inner, extra, sum(size(p) for p in self.stages())
 

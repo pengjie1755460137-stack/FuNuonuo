@@ -1,4 +1,5 @@
 """Pointer gestures and lightweight feedback layered over the approved idle."""
+from actions import DRAG
 from math import cos, pi, sin
 import sys
 
@@ -26,6 +27,8 @@ class Feedback(QObject):
 
     def enter(self, state):
         self.state = state
+        if state == "tap":
+            self.height = 0.
         self.start_height = self.height
         self.clock.start()
         if state == 'idle':
@@ -53,8 +56,13 @@ class Feedback(QObject):
             self.enter('idle')
         self.pet.update()
 
+    def offset_y(self):
+        if self.pet.idle and self.pet.idle.actions.active in DRAG:
+            return 0.
+        return round(self.height*self.pet.height()/100)/2
+
     def draw(self, painter):
-        if self.state == 'idle':
+        if self.state == 'idle' or (self.pet.idle and self.pet.idle.actions.active in DRAG):
             # This is the only layer in the transparent window during idle.
             painter.setCompositionMode(QPainter.CompositionMode_Source)
             painter.drawPixmap(self.pet.rect(), self.pet.picture)
@@ -113,7 +121,7 @@ class PointerFilter(QObject):
 
     def hit(self, local):
         p = self.pet
-        x, y = local.x(), local.y() + round(p.feedback.height*p.height()/100)/2
+        x, y = local.x(), local.y() + p.feedback.offset_y()
         if not (0 <= x < p.width() and 0 <= y < p.height()):
             return False
         im = p.picture.toImage()

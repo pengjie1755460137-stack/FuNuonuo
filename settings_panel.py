@@ -287,7 +287,7 @@ class Panel(QWidget):
                     'quality': '按素材原帧率播放。内置红衣待机为 24 fps，每轮 5 秒。'}[perf.mode]
             self.hint.setText(hint if perf.saved else '保存失败，当前模式仅本次有效。')
         self.status.setText('已暂停' if not p.isVisible() else
-                            f"{p.idle.meta['action']} · 待机 {perf.idle_rate(p.idle.meta['fps'])} fps" if p.idle and p.idle.frames and p.idle.enabled else '静态显示')
+                            f"{p.idle.actions.active or p.idle.meta['action']} · 待机 {perf.idle_rate(p.idle.meta['fps'])} fps" if p.idle and p.idle.frames and p.idle.enabled else '静态显示')
         self.scale.sync(p.settings.scale)
         self.opacity.sync(p.settings.opacity)
         self.lock.setChecked(p.settings.locked)

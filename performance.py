@@ -121,5 +121,5 @@ def metrics(pet, previous):
                 cpu_pct=round(100*(cpu-previous[1])/dt, 2), rss_mib=resident(),
                 painted_fps=round((frames-previous[2])/dt, 1),
                 cache_mib=round(sum(f.width()*f.height()*f.depth() for f in idle.frames)/8/2**20, 1),
-                visible=pet.isVisible(), action=pet.feedback.state, fallback=idle.failed,
+                visible=pet.isVisible(), action=idle.actions.active or pet.feedback.state, fallback=idle.failed,
                 target_fps=pet.performance.target(idle.meta['fps']) if idle.timer.isActive() else 0)

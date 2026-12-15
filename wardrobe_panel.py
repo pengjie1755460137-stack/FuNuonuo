@@ -63,6 +63,15 @@ class WardrobePanel(QFrame):
         self.toggle.clicked.connect(idle.enable)
         line.addWidget(self.toggle)
         box.addWidget(action)
+        from actions import LABELS
+        quick = QHBoxLayout()
+        quick.addWidget(label('桌面试看', 'muted'))
+        self.clips = {}
+        for key, text in LABELS.items():
+            item = button(text, lambda k=key: idle.actions.play(k))
+            self.clips[key] = item
+            quick.addWidget(item)
+        box.addLayout(quick)
         self.storage = label('', 'muted')
         self.storage.setWordWrap(True)
         box.addWidget(self.storage)
@@ -101,6 +110,9 @@ class WardrobePanel(QFrame):
         n = len(m['sha256'])
         self.spec.setText(f"{n} 帧   /   {m['fps']} fps   /   {n/m['fps']:g} 秒循环" if n else '静态显示')
         self.preview.setText('停止预览' if a.previewing else '预览一次')
+        for key, item in self.clips.items():
+            item.setEnabled(a.actions.available() and not a.job)
+            item.setStyleSheet('background:#f9e8e7;color:#922e45' if key==a.actions.active else '')
         self.toggle.setChecked(a.enabled and not a.failed)
         for w in [self.choose, self.preview, self.toggle, *self.controls]:
             w.setEnabled(not a.job)
@@ -118,7 +130,8 @@ class WardrobePanel(QFrame):
         busy = dict(load='正在加载动作…', check='正在逐帧检查…', install='正在校验并安装…')
         self.note.setText(busy[a.job[0]] if a.job else a.message or
                           ('桌面待机已关闭。预览不会改变桌面设置。' if not a.enabled else
-                           '仅支持弗糯糯装扮与待机包。不会自动联网下载。'))
+                           '显示内置红衣后可在桌面试看。' if not a.actions.available() else
+                           '轻点挥手，待机时偶尔歪头或打瞌睡。'))
         if hasattr(self.window(), 'status'):
             self.sync()
 

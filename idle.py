@@ -5,7 +5,8 @@ from pathlib import Path
 import sys
 
 from PySide6.QtCore import QElapsedTimer, QObject, QTimer, Qt, Signal
-from PySide6.QtGui import QPixmap
+from PySide6.QtGui import QPixmap, QImageReader
+from actions import Actions
 from wardrobe import BUILTIN, Library, SOURCE, Invalid, builtin_manifest
 
 ROOT = Path(__file__).resolve().parent
@@ -38,6 +39,8 @@ class Idle(QObject):
         super().__init__(pet)
         self.pet = pet
         self.original = self.still = pet.picture
+        # Initialize image plugins on the GUI thread before worker decoding.
+        QImageReader.supportedImageFormats()
         self.library = Library(folder, root, version)
         self.key, self.enabled = self.library.preferences()
         self.meta = builtin_manifest([])
@@ -49,6 +52,7 @@ class Idle(QObject):
         self.clock = QElapsedTimer()
         self.preview_clock = QElapsedTimer()
         self.slot = -1
+        self.actions = Actions(self, Path(folder).parent/'actions')
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.setTimerType(Qt.PreciseTimer)
@@ -214,12 +218,15 @@ class Idle(QObject):
             self.ready.start(150)
 
     def begin(self):
+        self.actions.reset()
         self.slot = -1
         self.pet.last_painted = None
         self.clock.start()
         self.tick()
+        self.changed.emit()
 
     def stop(self):
+        self.actions.reset()
         self.ready.stop()
         self.timer.stop()
         self.release.start(15000)
@@ -276,8 +283,8 @@ class Idle(QObject):
         slot = elapsed * fps // 1_000_000_000
         if slot != self.slot:
             self.slot = slot
-            self.pet.picture = self.frames[slot % len(self.frames)]
+            self.pet.picture = self.actions.picture(slot)
             self.pet.update()
         period = elapsed * target // 1_000_000_000
-        delay = (period + 1) * 1_000_000_000 // target - elapsed
+        delay = (period + 1) * 1_000_000_000 // target - self.clock.nsecsElapsed()
         self.timer.start(max(1, (delay + 999_999) // 1_000_000))

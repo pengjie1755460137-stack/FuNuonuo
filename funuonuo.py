@@ -1,4 +1,4 @@
-"""FuNuonuo v0.0.9 — local, animated desktop companion."""
+"""FuNuonuo v0.0.10 — local, animated desktop companion."""
 from pathlib import Path
 import sys
 import logging
@@ -17,7 +17,7 @@ from idle import CACHE, Idle
 from performance import Performance
 from interaction import Feedback, PointerFilter
 
-VERSION = "0.0.9"
+VERSION = "0.0.10"
 PORTRAIT = Path(__file__).resolve().parent / "local/角色基准/01_弗糯糯红衣/正面.png"
 
 
@@ -121,6 +121,8 @@ class Pet(QWidget):
         self.sync_visibility()
 
     def reset_position(self):
+        if self.idle:
+            self.idle.actions.cancel()
         self.offset = None
         self.feedback.enter("idle")
         areas = available()
@@ -152,6 +154,8 @@ class Pet(QWidget):
         elif event.button() == Qt.RightButton:
             self.offset = None
             if self.feedback.state in ("held", "lift"):
+                if self.idle:
+                    self.idle.actions.land()
                 self.feedback.enter("land")
             self.menu.popup(point)
 
@@ -165,6 +169,8 @@ class Pet(QWidget):
             if (point - self.press_point).manhattanLength() < QApplication.startDragDistance():
                 return
             self.dragged = True
+            if self.idle:
+                self.idle.actions.lift()
             self.feedback.enter("lift")
         screen = QApplication.screenAt(point)
         if screen:
@@ -174,11 +180,15 @@ class Pet(QWidget):
         if event.button() == Qt.LeftButton and self.offset is not None:
             self.offset = None
             if self.dragged:
+                if self.idle:
+                    self.idle.actions.land()
                 self.feedback.enter("land")
                 self.settings.save()
             elif ((event.globalPosition().toPoint()-self.press_point).manhattanLength()
                   < QApplication.startDragDistance() and self.pointer.hit(event.position())):
                 self.feedback.enter("tap")
+                if self.idle:
+                    self.idle.actions.play("A02")
 
     def closeEvent(self, event):
         self.settings.save()
@@ -199,6 +209,8 @@ def main():
     stress = "--verify-stress" in sys.argv
     update_test = "--verify-updates" in sys.argv
     wardrobe_test = "--verify-wardrobe" in sys.argv
+    checks.add("--verify-actions")
+    action_test = "--verify-actions" in sys.argv
     testing = bool(checks.intersection(sys.argv))
     manager = "--verify-manager" in sys.argv
     if stress or endurance:
@@ -206,6 +218,9 @@ def main():
         folder = folder / ("stress-check" if stress else "endurance-check")
         folder.mkdir(parents=True, exist_ok=True)
         isolated = tempfile.TemporaryDirectory(dir=folder)
+    if action_test:
+        folder = folder / 'action-check'
+        folder.mkdir(parents=True, exist_ok=True)
     if manager:
         folder = folder / "manager-check"
     if update_test:
@@ -262,6 +277,8 @@ def main():
     pet.updates = Center(pet,folder,VERSION,schedule=not testing)
     app.aboutToQuit.connect(pet.updates.stop.set)
     app.setWindowIcon(QIcon(pet.picture))
+    if "--verify-a01" in sys.argv or endurance:
+        pet.idle.actions.auto = False
     if "--verify-a01" in sys.argv:
         from playback_check import Probe
         pet.probe = Probe(pet)
@@ -292,9 +309,12 @@ def main():
     if stress or endurance:
         from performance_check import start as check_performance
         check_performance(pet, folder, endurance)
+    if action_test:
+        from action_check import start as check_actions
+        check_actions(pet, folder)
     pet.show()
     if not testing and "--settings" in sys.argv:
-        pet.open_panel(4)
+        pet.open_panel(2)
     return app.exec()
 
 
