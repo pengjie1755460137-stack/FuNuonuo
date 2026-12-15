@@ -214,6 +214,8 @@ class Idle(QObject):
             self.ready.start(150)
 
     def begin(self):
+        self.slot = -1
+        self.pet.last_painted = None
         self.clock.start()
         self.tick()
 
@@ -269,8 +271,13 @@ class Idle(QObject):
             return
         elapsed = self.clock.nsecsElapsed()
         fps = self.meta['fps']
-        self.slot = elapsed * fps // 1_000_000_000
-        self.pet.picture = self.frames[self.slot % len(self.frames)]
-        self.pet.update()
-        delay = (self.slot + 1) * 1_000_000_000 // fps - elapsed
+        # Always select by original elapsed time, even after a mode change or wake.
+        target = self.pet.performance.target(fps)
+        slot = elapsed * fps // 1_000_000_000
+        if slot != self.slot:
+            self.slot = slot
+            self.pet.picture = self.frames[slot % len(self.frames)]
+            self.pet.update()
+        period = elapsed * target // 1_000_000_000
+        delay = (period + 1) * 1_000_000_000 // target - elapsed
         self.timer.start(max(1, (delay + 999_999) // 1_000_000))

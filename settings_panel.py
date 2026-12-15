@@ -20,7 +20,7 @@ QPushButton:hover {background:#f9e8e7}
 QPushButton:pressed {background:#f3d7d5}
 QPushButton#nav {text-align:left;background:transparent;padding:10px 14px;border:0}
 QPushButton#nav:hover {background:#eee2df}
-QPushButton#nav:checked {background:#a22c40;color:white;font-weight:600}
+QPushButton#mode:checked,QPushButton#nav:checked {background:#a22c40;color:white;font-weight:600}
 QPushButton:disabled,QCheckBox:disabled {color:#958a89}
 QSpinBox, QSpinBox QLineEdit {background:#fff;color:#28232a;selection-background-color:#932b40;selection-color:#fff}
 QSpinBox {border:1px solid #c7b5bc;border-radius:7px;font-size:15px;font-weight:600}
@@ -91,7 +91,7 @@ class Panel(QWidget):
         self.tabs = QButtonGroup(self)
         self.tabs.idClicked.connect(self.pages.setCurrentIndex)
         self.pages.currentChanged.connect(lambda i: self.tabs.button(i).setChecked(True))
-        for i, title in enumerate(('常规设置', '窗口设置', '装扮与动作', '更新与版本', '运行与日志', '关于项目')):
+        for i, title in enumerate(('常规设置', '窗口设置', '装扮与动作', '更新与版本', '运行与性能', '关于项目')):
             tab = QPushButton(title)
             tab.setObjectName('nav')
             tab.setCheckable(True)
@@ -185,13 +185,83 @@ class Panel(QWidget):
             box.addWidget(label('更新服务未运行。', 'muted'))
 
     def diagnostics(self, box):
+        from performance import MODES
         self.status = label('')
-        box.addWidget(row('当前状态', '隐藏时暂停动画与鼠标检测', self.status))
+        self.status.setTextFormat(Qt.PlainText)
+        box.addWidget(row('当前状态', '隐藏后暂停桌宠播放和鼠标检测', self.status))
+        if self.pet.idle:
+            self.modes = QButtonGroup(self)
+            self.choices = {}
+            choices = QHBoxLayout()
+            choices.addWidget(label('播放模式'))
+            choices.addStretch()
+            for key, title in MODES.items():
+                control = button(title, lambda mode=key: self.pet.performance.choose(mode))
+                control.setObjectName('mode')
+                control.setCheckable(True)
+                self.modes.addButton(control)
+                self.choices[key] = control
+                choices.addWidget(control)
+            box.addLayout(choices)
+            self.hint = label('', 'muted')
+            self.hint.setWordWrap(True)
+            box.addWidget(self.hint)
+            self.pet.performance.changed.connect(self.sync)
+            self.monitor = Switch('性能监测')
+            self.monitor.toggled.connect(self.monitoring)
+            self.sampler = QTimer(self)
+            self.sampler.timeout.connect(self.sample)
+            box.addWidget(row('性能监测', '每两秒采样一次，离开本页自动关闭', self.monitor))
+            self.stats = label('', 'muted')
+            self.stats.setMinimumHeight(46)
+            box.addWidget(self.stats)
+            self.export = button('导出诊断报告', self.export_report)
+            self.pages.currentChanged.connect(lambda _: self.monitor.setChecked(False))
+            self.monitoring(False)
         self.logs = button('打开日志目录', self.open_logs)
         self.logs.setEnabled(self.pet.log_dir is not None)
-        box.addWidget(row('本地日志', '最多 4 份，每份 256 KiB', self.logs))
-        box.addWidget(label('仅在本机记录启动、退出与异常，不自动上传。', 'muted'))
-        box.addWidget(label('反馈问题时，请附上发生时间和当时的操作。', 'muted'))
+        actions = QHBoxLayout()
+        actions.addWidget(self.logs)
+        if self.pet.idle:
+            actions.addWidget(self.export)
+        box.addLayout(actions)
+        box.addWidget(label('诊断报告只含版本、运行状态与性能数据。日志和报告均保存在本机。', 'muted'))
+
+    def monitoring(self, enabled):
+        from performance import mark
+        self.export.setEnabled(False)
+        self.sampler.stop()
+        self.stats.setText('正在采样…' if enabled else '开启后可查看 CPU、内存、待机帧率、帧缓存和运行时间。')
+        if enabled:
+            self.previous = mark(self.pet)
+            self.sampler.start(2000)
+
+    def sample(self):
+        from performance import mark, metrics
+        data = metrics(self.pet, self.previous)
+        self.previous = mark(self.pet)
+        self.report = dict(version=QApplication.applicationVersion(), **data)
+        rss = '不可用' if data['rss_mib'] is None else f"{data['rss_mib']:.1f} MiB"
+        h, rest = divmod(data['uptime_s'], 3600)
+        self.stats.setText(f"CPU  {data['cpu_pct']:.2f}%     内存  {rss}     待机  {data['painted_fps']:.1f} fps\n"
+                           f"帧缓存  {data['cache_mib']} MiB     已运行  {h:02}:{rest//60:02}:{rest%60:02}")
+        self.export.setEnabled(True)
+
+    def export_report(self):
+        import json
+        from PySide6.QtWidgets import QFileDialog, QMessageBox
+        from PySide6.QtCore import QSaveFile, QIODevice
+        payload = json.dumps(self.report, indent=2).encode()
+        path, _ = QFileDialog.getSaveFileName(self, '保存诊断报告', 'FuNuonuo.json', 'JSON (*.json)')
+        if path:
+            out = QSaveFile(path)
+            if not (out.open(QIODevice.WriteOnly) and out.write(payload) == len(payload) and out.commit()):
+                QMessageBox.warning(self, '保存失败', '请检查目录权限与可用空间。')
+
+    def hideEvent(self, event):
+        if hasattr(self, 'monitor'):
+            self.monitor.setChecked(False)
+        super().hideEvent(event)
 
     def open_logs(self):
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.pet.log_dir)))
@@ -208,8 +278,16 @@ class Panel(QWidget):
         p = self.pet
         self.visible_button.setChecked(p.isVisible())
         self.visible_button.setEnabled(p.can_hide() or not p.isVisible())
+        perf = p.performance
+        if p.idle:
+            self.choices[perf.mode].setChecked(True)
+            power = {'ac': '接电', 'battery': '电池供电', 'unknown': '电源未知，按原帧率播放'}[perf.source]
+            hint = {'auto': f'当前{power}。使用电池时待机最高 12 fps，互动时恢复原帧率。',
+                    'eco': '待机动画最高 12 fps，循环时长不变。点击与拖动反馈独立播放。',
+                    'quality': '按素材原帧率播放。内置红衣待机为 24 fps，每轮 5 秒。'}[perf.mode]
+            self.hint.setText(hint if perf.saved else '保存失败，当前模式仅本次有效。')
         self.status.setText('已暂停' if not p.isVisible() else
-                            f"{p.idle.meta['action']} · {p.idle.meta['fps']} fps" if p.idle and p.idle.frames and p.idle.enabled else '静态显示')
+                            f"{p.idle.meta['action']} · 待机 {perf.idle_rate(p.idle.meta['fps'])} fps" if p.idle and p.idle.frames and p.idle.enabled else '静态显示')
         self.scale.sync(p.settings.scale)
         self.opacity.sync(p.settings.opacity)
         self.lock.setChecked(p.settings.locked)

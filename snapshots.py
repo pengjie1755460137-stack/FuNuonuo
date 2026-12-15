@@ -13,7 +13,7 @@ import zipfile
 from updates import require, sha, number, UpdateError
 
 APP = '弗糯糯.app'
-PROFILE = ('window.json','window-v2.json','wardrobe/selection.json','updates/options.json')
+PROFILE = ('window.json','window-v2.json','wardrobe/selection.json','updates/options.json','performance.json')
 BUNDLE_ID = 'local.funuonuo.pet'
 
 
@@ -27,7 +27,7 @@ def atomic_json(path, data):
 def read_json(path, default=None):
     try:
         return json.loads(path.read_text('utf8'))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return default
 
 

@@ -25,6 +25,7 @@ PINNED = {
     'v0.0.2': ('自然待机', 40972602, '2fb163cd9c569f531585f265614ea736a57301c9e0e2576f212fc01c8e0d6403'),
     'v0.0.3': ('基础交互', 41117909, '3f8ea6bda0ff9732443c53686d57ec99cba633c8fde7e2358ab7eec48647f445'),
     'v0.0.4': ('窗口与偏好', 41127746, 'b93ec9f9a22cebbbbd3521042bf76ceb120dcfd4abf22a0ba4e0066f973a0a61'),
+    'v0.0.8': ('更新与版本管理', 42009882, 'a16e985070503ca717639321ccb980e20924e7e4d83f2107c15156a06243e490'),
 }
 
 
@@ -136,17 +137,23 @@ def feed():
     # prerelease flag, exact file size and digest needed for new releases.
     doc = ET.fromstring(read_small(SITE+'/releases.atom'))
     rows = []
+    unknown = False
     for entry in doc.findall('{*}entry'):
-        link = entry.find('{*}link').get('href', '')
+        node = entry.find('{*}link')
+        if node is None:
+            continue
+        link = node.get('href', '')
         t = link.split('/')[-1]
         if link != SITE+'/releases/tag/'+t or not re.fullmatch(TAG, t):
             continue
-        require(t in PINNED, 'GitHub 订阅出现新版本，需等 API 可用后核对附件')
+        if t not in PINNED:
+            unknown = True
+            continue
         notes = html.unescape(re.sub('<[^>]*>', '', entry.findtext('{*}content','')))
         rows.append(Release(t, entry.findtext('{*}title',t), entry.findtext('{*}updated','')[:10],
                             notes[:5000], *PINNED[t][1:]))
     require(rows, '未取得公开版本')
-    return ordered(rows), 'GitHub 订阅 · 本地校验值'
+    return ordered(rows), ('订阅有未核验版本，稍后重试' if unknown else 'GitHub 订阅 · 本地校验值')
 
 
 _limited_until = 0

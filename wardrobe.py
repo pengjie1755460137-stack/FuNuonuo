@@ -193,7 +193,7 @@ class Library:
                 d = json.loads(file_bytes(self.root/'selection.json', 4096))
                 if isinstance(d, dict) and isinstance(d.get('key'), str):
                     return d['key'], d.get('enabled') is not False
-            except (ValueError, OSError):
+            except (ValueError, OSError, RecursionError):
                 pass
         return BUILTIN, True
 

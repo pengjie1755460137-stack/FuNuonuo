@@ -1,4 +1,4 @@
-"""FuNuonuo v0.0.8 — local, animated desktop companion."""
+"""FuNuonuo v0.0.9 — local, animated desktop companion."""
 from pathlib import Path
 import sys
 import logging
@@ -14,9 +14,10 @@ from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QWidget, QSystem
 
 from preferences import WindowSettings, available, fit_position, home, restore
 from idle import CACHE, Idle
+from performance import Performance
 from interaction import Feedback, PointerFilter
 
-VERSION = "0.0.8"
+VERSION = "0.0.9"
 PORTRAIT = Path(__file__).resolve().parent / "local/角色基准/01_弗糯糯红衣/正面.png"
 
 
@@ -33,6 +34,9 @@ class Pet(QWidget):
             raise ValueError(f"无法读取正面图，请检查文件：\n{portrait}")
         self.setFixedSize(self.picture.size().scaled(200, 200, Qt.KeepAspectRatio))
         self.idle = Idle(self, idle_folder, resource_root, VERSION) if idle_folder is not None else None
+        self.painted = 0
+        self.last_painted = None
+        self.performance = Performance(self, settings_path.parent/'performance.json' if settings_path else None)
         self.placed = False
         self.feedback = Feedback(self)
         self.pointer = PointerFilter(self)
@@ -93,6 +97,7 @@ class Pet(QWidget):
 
     def showEvent(self, event):
         super().showEvent(event)
+        self.performance.refresh()
         self.sync_visibility()
         if not self.placed:
             areas = available()
@@ -106,6 +111,7 @@ class Pet(QWidget):
             self.pointer.refresh()
 
     def hideEvent(self, event):
+        self.performance.poll.stop()
         self.pointer.stop()
         self.offset = None
         self.feedback.enter("idle")
@@ -128,6 +134,9 @@ class Pet(QWidget):
             painter.setRenderHint(QPainter.SmoothPixmapTransform)
             self.feedback.draw(painter)
 
+        if self.idle and self.idle.timer.isActive() and self.last_painted != self.idle.slot:
+            self.painted += 1
+            self.last_painted = self.idle.slot
         if self.probe and self.idle.slot >= 0:
             self.probe.record(self.idle.slot)
 
@@ -185,11 +194,18 @@ def main():
     folder = Path(QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation))
     checks = {"--verify-a01", "--verify-input", "--verify-settings", "--verify-restart"}
     checks.update({"--verify-manager", "--verify-wardrobe"})
-    checks.add("--verify-updates")
+    checks.update({"--verify-updates", "--verify-endurance", "--verify-stress"})
+    endurance = "--verify-endurance" in sys.argv
+    stress = "--verify-stress" in sys.argv
     update_test = "--verify-updates" in sys.argv
     wardrobe_test = "--verify-wardrobe" in sys.argv
     testing = bool(checks.intersection(sys.argv))
     manager = "--verify-manager" in sys.argv
+    if stress or endurance:
+        import tempfile
+        folder = folder / ("stress-check" if stress else "endurance-check")
+        folder.mkdir(parents=True, exist_ok=True)
+        isolated = tempfile.TemporaryDirectory(dir=folder)
     if manager:
         folder = folder / "manager-check"
     if update_test:
@@ -211,8 +227,12 @@ def main():
         settings_path = folder / "window-v2.json"
     if "--verify-settings" in sys.argv or "--verify-restart" in sys.argv:
         settings_path = folder / "settings-check" / "window.json"
+    if stress or endurance:
+        settings_path = Path(isolated.name) / "window.json"
     try:
         root = folder / "wardrobe" if not testing else None
+        if stress or endurance:
+            root = Path(isolated.name) / "wardrobe"
         if wardrobe_test:
             root = folder / "wardrobe-check" / "library"
         pet = Pet(idle_folder=CACHE, settings_path=settings_path, resource_root=root)
@@ -220,6 +240,11 @@ def main():
         log.error("正面图加载失败")
         QMessageBox.critical(None, "弗糯糯无法启动", str(error))
         return 1
+    if testing and not (stress or endurance):
+        pet.performance.mode = "quality"
+    if not testing:
+        from runtime import track_session
+        track_session(app, folder)
     if not testing or manager:
         if logged:
             pet.log_dir = folder / "logs"
@@ -264,9 +289,12 @@ def main():
     if update_test:
         from update_check import start as check_updates
         check_updates(pet, folder)
+    if stress or endurance:
+        from performance_check import start as check_performance
+        check_performance(pet, folder, endurance)
     pet.show()
     if not testing and "--settings" in sys.argv:
-        pet.open_panel(3)
+        pet.open_panel(4)
     return app.exec()
 
 

@@ -60,7 +60,7 @@ def load_settings(path, extras=None):
                 return scale, top, QPoint(x, y) if remember else None, remember
     except FileNotFoundError:
         return default
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
         pass
     log.warning("窗口设置无法读取，已恢复默认值")
     return default
@@ -145,6 +145,7 @@ class WindowSettings(QObject):
         now = time()
         if now - self.last > 6:
             self.schedule()
+            self.pet.performance.refresh()
         self.last = now
 
     def set_remember(self, value):

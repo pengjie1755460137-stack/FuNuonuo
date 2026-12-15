@@ -40,7 +40,7 @@ class Center(QObject):
             rows = ordered([Release(**r) for r in cache['items']])
             if rows and type(cache.get('checked')) is int and 0<cache['checked']<=time.time()+3600:
                 self.checked = cache['checked']
-                self.rows, self.source = rows, '上次检查'
+                self.rows, self.source = ordered(bundled()+rows), '上次检查与内置记录'
         except (ValueError, KeyError, TypeError, UpdateError):
             pass
         self.job = self.transfer_item = self.ready = None

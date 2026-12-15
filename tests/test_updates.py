@@ -31,7 +31,7 @@ class UpdateTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.home=Path(temp.name)
         self.pet=QObject()
-        self.c=Center(self.pet,self.home,'0.0.8')
+        self.c=Center(self.pet,self.home,'0.0.9')
         self.data=b'abc'*90000
         self.release=Release('v0.0.10','测试','2026-12-14','',len(self.data),hashlib.sha256(self.data).hexdigest())
         self.stop=Event()
@@ -60,7 +60,7 @@ class UpdateTests(unittest.TestCase):
 
     def test_preferences(self):
         self.c.set_options(interval=7,startup=True,notify=False)
-        again=Center(self.pet,self.home,'0.0.8')
+        again=Center(self.pet,self.home,'0.0.9')
         self.assertEqual(again.options,self.c.options)
 
     def test_filter(self):
@@ -85,12 +85,20 @@ class UpdateTests(unittest.TestCase):
             number('v1.0.0/../other')
 
     def test_feed(self):
-        xml=f'<feed><entry><link href="{SITE}/releases/tag/v0.0.4"/><title>test</title></entry></feed>'
+        xml=f'<feed><entry><link href="{SITE}/releases/tag/v0.0.8"/><title>test</title></entry></feed>'
         with patch('updates.read_small',return_value=xml):
             self.assertEqual(feed()[0][0].digest,bundled()[0].digest)
-        with patch('updates.read_small',return_value=xml.replace('0.0.4','0.0.9')):
+        with patch('updates.read_small',return_value=xml.replace('0.0.8','0.0.9')):
             with self.assertRaises(UpdateError):
                 feed()
+
+    def test_partial_feed(self):
+        xml = '<feed>'+''.join(f'<entry><link href="{SITE}/releases/tag/v0.0.{i}"/></entry>'
+                               for i in (9, 8))+'</feed>'
+        with patch('updates.read_small', return_value=xml):
+            rows, source = feed()
+            self.assertIn('未核验',source)
+            self.assertEqual([r.tag for r in rows], ['v0.0.8'])
 
     def test_pause_resume_reuse(self):
         with self.assertRaises(Paused):

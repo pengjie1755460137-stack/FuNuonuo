@@ -3,7 +3,7 @@ from math import cos, pi, sin
 import sys
 
 from PySide6.QtCore import QObject, QPointF, QRectF, QElapsedTimer, QTimer, Qt
-from PySide6.QtGui import QColor, QCursor, QPainterPath, QPen
+from PySide6.QtGui import QColor, QCursor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QApplication
 
 
@@ -54,6 +54,11 @@ class Feedback(QObject):
         self.pet.update()
 
     def draw(self, painter):
+        if self.state == 'idle':
+            # This is the only layer in the transparent window during idle.
+            painter.setCompositionMode(QPainter.CompositionMode_Source)
+            painter.drawPixmap(self.pet.rect(), self.pet.picture)
+            return
         # Feedback has no input area of its own.
         painter.setRenderHint(painter.RenderHint.Antialiasing)
         scale = self.pet.height()/200
@@ -136,7 +141,9 @@ class PointerFilter(QObject):
         point = self.pet.mapFromGlobal(QCursor.pos())
         self.update_point(point)
         near = self.pet.rect().adjusted(-48, -48, 48, 48).contains(point)
-        self.timer.start(12 if near else 40)
+        delay = 12 if near else (48 if self.pet.rect().adjusted(-250,-250,250,250).contains(point) else 90)
+        if self.timer.interval() != delay or not self.timer.isActive():
+            self.timer.start(delay)
 
     def stop(self):
         self.timer.stop()

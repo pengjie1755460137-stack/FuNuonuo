@@ -1,0 +1,85 @@
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import patch
+
+from PySide6.QtWidgets import QApplication
+from funuonuo import Pet
+from idle import CACHE
+from performance import Performance, rate
+from snapshots import snapshot, restore_settings, read_json
+
+
+class PerformanceTests(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.home = Path(directory.name)
+        self.path = self.home/'performance.json'
+        self.pet = Pet(idle_folder=CACHE, settings_path=self.home/'window.json')
+        self.addCleanup(self.pet.hide)
+        self.perf = self.pet.performance
+
+    def test_modes(self):
+        for source in ('ac', 'battery', 'unknown'):
+            self.assertEqual(rate('quality', source, 24), 24)
+            self.assertEqual(rate('eco', source, 24), 12)
+            self.assertEqual(rate('auto', source, 24, True), 24)
+            self.assertEqual(rate('auto', source, 24), 12 if source == 'battery' else 24)
+            self.assertEqual(rate('eco', source, 8), 8)
+
+    def test_power_wake_and_hide(self):
+        with patch('performance.power', return_value='battery') as power:
+            self.pet.show()
+            self.assertTrue(self.perf.poll.isActive())
+            self.assertEqual(self.perf.target(24), 12)
+            self.pet.feedback.enter('tap')
+            self.assertEqual(self.perf.target(24), 24)
+            self.pet.feedback.enter('idle')
+            power.return_value = 'ac'
+            self.pet.settings.last -= 60
+            self.pet.settings.check_wake()
+            self.assertEqual(self.perf.target(24), 24)
+            self.pet.hide()
+            self.assertFalse(self.perf.poll.isActive())
+            self.perf.choose('eco')
+            self.pet.show()
+            self.assertFalse(self.perf.poll.isActive())
+
+    def test_corrupt(self):
+        for data in ('[]','null','bad','{"mode": []}','{"mode":"other"}','['*2000):
+            self.path.write_text(data)
+            self.assertEqual(Performance(self.pet, self.path).mode, 'auto')
+
+    def test_backup(self):
+        self.perf.choose('eco')
+        values = snapshot(self.home)
+        self.perf.choose('quality')
+        restore_settings(self.home, values)
+        self.assertEqual(Performance(self.pet, self.path).mode, 'eco')
+        self.assertEqual(read_json(self.path), {'mode':'eco'})
+
+    def test_failed_save(self):
+        with patch('performance.atomic_json', side_effect=OSError):
+            self.perf.choose('eco')
+        self.assertFalse(self.perf.saved)
+        self.assertEqual(self.perf.mode, 'eco')
+
+    def test_monitor(self):
+        self.pet.open_panel(4)
+        ui = self.pet.panel
+        self.addCleanup(ui.close)
+        self.assertFalse(ui.sampler.isActive())
+        ui.monitor.click()
+        ui.sample()
+        self.assertTrue(ui.export.isEnabled())
+        self.assertNotIn('/', json.dumps(ui.report))
+        self.assertNotIn('path', ui.report)
+        ui.tabs.button(0).click()
+        self.assertFalse(ui.sampler.isActive())
+        self.assertFalse(ui.export.isEnabled())

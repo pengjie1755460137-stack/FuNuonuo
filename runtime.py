@@ -113,3 +113,23 @@ class LoginPreference:
         except OSError:
             logging.getLogger('pet').warning("登录项写入失败")
         return False
+
+
+def track_session(app, folder):
+    marker = folder / 'session.active'
+    logger = logging.getLogger('pet')
+    try:
+        if marker.exists():
+            logger.warning('上次运行未记录正常退出')
+        marker.write_bytes(b'active')
+    except OSError:
+        logger.warning('无法记录运行状态')
+        return
+
+    def clear():
+        try:
+            marker.unlink(missing_ok=True)
+        except OSError:
+            logger.warning('无法清除运行状态')
+
+    app.aboutToQuit.connect(clear)
