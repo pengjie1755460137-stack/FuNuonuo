@@ -10,6 +10,8 @@ int installGlass(void *nativeView, double radius) {
     NSWindow *window = view.window;
     NSView *host = view.superview;
     if (!window || !host || !NSThread.isMainThread) return 0;
+    // Keep the accessible window name and native controls, omit the duplicate caption.
+    if (window.styleMask & NSWindowStyleMaskTitled) window.titleVisibility = NSWindowTitleHidden;
     NSVisualEffectView *effect = objc_getAssociatedObject(view, &backingKey);
     if (effect && effect.superview != host) {
         [effect removeFromSuperview];

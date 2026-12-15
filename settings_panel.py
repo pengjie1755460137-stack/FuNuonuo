@@ -73,6 +73,7 @@ class Panel(QWidget):
         self.glass = 0
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setObjectName('panel')
+        self.setAccessibleName('弗糯糯设置')
         self.setWindowTitle('弗糯糯设置')
         self.setStyleSheet(STYLE)
         self.resize(756, 612)

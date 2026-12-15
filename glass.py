@@ -56,6 +56,7 @@ class GlassMenu(QMenu):
     def __init__(self, parent, title=''):
         super().__init__(title, parent)
         self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setStyleSheet(MENU)
         self.glass = 0
 

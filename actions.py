@@ -14,16 +14,17 @@ DRAG = ('A03a','A03b','A04')
 COUNTS = {'A03a': 12, 'A03b': 48, 'A04': 24, 'A02': 48, 'I01': 72, 'I04': 120}
 # Category, title, representative frame. Shared by the menu and the library.
 CATALOG = {
-    'A01': ('待机', '自然待机', 0),
     'I01': ('待机', '好奇歪头', 38),
     'I04': ('待机', '困到点头', 58),
     'A02': ('点击回应', '挥手', 24),
-    'A03a': ('拖拽', '提起', 7),
-    'A03b': ('拖拽', '悬空轻晃', 12),
-    'A04': ('落地', '轻轻落地', 11),
+    'A03a': ('拖拽', '提起与落地', 9),
 }
 CATEGORIES = tuple(dict.fromkeys(row[0] for row in CATALOG.values()))
 LABELS = {k: row[1] for k, row in CATALOG.items()}
+LABELS.update(A01='自然待机', A03a='提起', A03b='悬空轻晃', A04='轻轻落地')
+# The last lift frame is the first pose of the swing.
+LIFT_END = COUNTS['A03a'] - 1
+DRAG_LENGTH = LIFT_END + COUNTS['A03b'] + COUNTS['A04']
 
 
 class Actions:
@@ -67,10 +68,6 @@ class Actions:
         a = self.idle
         if key not in CATALOG or not self.playable() or not a.timer.isActive():
             return False
-        if key == 'A01':
-            self.cancel()
-            a.begin()
-            return True
         return self.begin(key, manual=True)
 
     def play(self, key):
@@ -145,20 +142,19 @@ class Actions:
         if not key:
             return a.frames[local % len(a.frames)]
         i = slot-self.start
-        # Manual drag clips finish at the neutral hanging pose and land once.
-        # Actual mouse drags keep swinging until the release event.
-        if self.manual and key in ('A03a', 'A03b') and i >= COUNTS[key]:
-            self.start += COUNTS[key] - (1 if key == 'A03a' else 0)
+        if key == 'A03a' and i > LIFT_END:
+            self.active = key = 'A03b'
+            self.start += LIFT_END
+            i -= LIFT_END
+            a.changed.emit()
+        # A menu or library gesture swings once. A real drag waits for release.
+        if self.manual and key == 'A03b' and i >= COUNTS[key]:
+            self.start += COUNTS[key]
             i = slot-self.start
             self.active = key = 'A04'
             a.changed.emit()
-        if key == 'A03a' and i >= 12:
-            self.active = key = 'A03b'
-            self.start += 11
-            i -= 11
-            a.changed.emit()
         if key == 'A03b':
-            i %= 48
+            i %= COUNTS[key]
         if i < COUNTS[key]:
             try:
                 if key == 'A04' and self.recovery and i < self.recovery.until:

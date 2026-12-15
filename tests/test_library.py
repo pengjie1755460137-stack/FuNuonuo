@@ -34,12 +34,14 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(tuple(act.text() for act in p.motion_menu.actions()), CATEGORIES)
         self.assertEqual(set(CATALOG),set(p.motion_items))
         self.assertEqual(set(CATALOG),set(self.ui.clips))
+        self.assertEqual(set(CATALOG), {'I01','I04','A02','A03a'})
+        self.assertFalse(any(b.isChecked() for b in self.ui.clips.values()))
+        p.panel.close()
         for k, item in p.motion_items.items():
             item.trigger()
-            self.assertEqual(self.clips.active, None if k=='A01' else k)
+            self.assertEqual(self.clips.active, k)
             self.assertTrue(self.ui.clips[k].isChecked())
-        p.motion_items['A01'].trigger()
-        self.assertIsNone(self.clips.active)
+            self.assertFalse(p.panel.isVisible())
 
     def test_filter_and_management(self):
         for i, category in enumerate(CATEGORIES,1):
@@ -52,13 +54,15 @@ class LibraryTests(unittest.TestCase):
         self.assertTrue(self.ui.isVisible())
 
     def test_manual_clips_land(self):
-        for k,n in [('A03a',12),('A03b',48)]:
-            self.ui.clips[k].click()
-            self.assertEqual(self.clips.active,k)
-            self.clips.picture(n)
-            self.assertEqual(self.clips.active,'A04')
-            self.clips.picture(n+24)
-            self.assertIsNone(self.clips.active)
+        card = self.ui.clips['A03a']
+        card.click()
+        for slot, key in [(0,'A03a'),(12,'A03b'),(58,'A03b'),(59,'A04'),(82,'A04'),(83,None)]:
+            self.clips.picture(slot)
+            self.assertEqual(self.clips.active,key)
+            self.assertEqual(card.isChecked(),bool(key))
+        card.click()
+        self.clips.picture(65)
+        self.assertEqual(self.clips.active,'A04')
         self.clips.lift()
         self.clips.picture(160)
         self.assertEqual(self.clips.active,'A03b')

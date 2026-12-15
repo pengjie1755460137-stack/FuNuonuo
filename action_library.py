@@ -4,7 +4,7 @@ from PySide6.QtGui import QPixmap, QIcon
 from PySide6.QtWidgets import (QWidget, QToolButton, QPushButton, QButtonGroup,
                                QScrollArea, QVBoxLayout, QHBoxLayout, QGridLayout,
                                QFrame, QSizePolicy)
-from actions import CATALOG, CATEGORIES, COUNTS, LABELS
+from actions import CATALOG, CATEGORIES, COUNTS, DRAG, DRAG_LENGTH, LABELS
 from wardrobe import BUILTIN, decode, file_bytes
 
 
@@ -39,7 +39,7 @@ class ActionLibrary(QWidget):
         self.grid.setContentsMargins(1,1,8,1)
         self.grid.setSpacing(10)
         self.grid.setAlignment(Qt.AlignTop)
-        for i in range(3):
+        for i in range(2):
             self.grid.setColumnStretch(i,1)
         for key, (category,title,_) in CATALOG.items():
             card = QToolButton()
@@ -47,8 +47,9 @@ class ActionLibrary(QWidget):
             card.setText(title)
             card.setCheckable(True)
             card.setAccessibleName('播放'+title)
-            length = COUNTS.get(key,120)/24
-            card.setToolTip(f'{category} · {length:g} 秒' + ('，随后自动落地' if key in ('A03a','A03b') else ''))
+            length = (DRAG_LENGTH if key in DRAG else COUNTS[key])/24
+            hint = '提起 → 悬空轻晃 → 轻轻落地' if key in DRAG else category
+            card.setToolTip(f'{hint} · {length:.2f} 秒')
             card.setIconSize(QSize(88,94))
             card.setFixedHeight(132)
             card.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Fixed)
@@ -69,7 +70,7 @@ class ActionLibrary(QWidget):
             self.grid.removeWidget(card)
             match = not n or CATALOG[key][0] == CATEGORIES[n-1]
             if match:
-                self.grid.addWidget(card,shown//3,shown%3)
+                self.grid.addWidget(card,shown//2,shown%2)
                 shown+=1
             card.setVisible(match)
         self.scroll.verticalScrollBar().setValue(0)
@@ -84,13 +85,12 @@ class ActionLibrary(QWidget):
             clips=self.idle.actions
             for key,card in self.clips.items():
                 pix=self.idle.original
-                if key!='A01':
-                    i=CATALOG[key][2]
-                    try:
-                        data=file_bytes(clips.folder/f'{key}-{i:03}.webp')
-                        pix=QPixmap.fromImage(decode(data,clips.hashes[key][i],i))
-                    except (OSError,ValueError,TypeError,KeyError,IndexError):
-                        pass
+                i=CATALOG[key][2]
+                try:
+                    data=file_bytes(clips.folder/f'{key}-{i:03}.webp')
+                    pix=QPixmap.fromImage(decode(data,clips.hashes[key][i],i))
+                except (OSError,ValueError,TypeError,KeyError,IndexError):
+                    pass
                 thumb=pix.scaled(176,188,Qt.KeepAspectRatio,Qt.SmoothTransformation)
                 thumb.setDevicePixelRatio(2)
                 card.setIcon(QIcon(thumb))
@@ -100,10 +100,11 @@ class ActionLibrary(QWidget):
     def refresh(self):
         a=self.idle
         ready=a.actions.playable()
-        current=a.actions.active or 'A01'
+        current=a.actions.active
+        selected='A03a' if current in DRAG else current
         for key,card in self.clips.items():
             card.setEnabled(ready)
-            card.setChecked(ready and key==current)
+            card.setChecked(ready and key==selected)
         if a.job:
             text='正在读取资源…'
         elif a.key!=BUILTIN or not a.enabled or a.failed:
@@ -112,6 +113,8 @@ class ActionLibrary(QWidget):
             text='请先显示桌宠。'
         elif a.message and '资源异常' in a.message:
             text=a.message
+        elif not current:
+            text='点击卡片播放动作，结束后自动回到待机。'
         else:
             text=f'正在播放 · {LABELS[current]}     点击卡片切换动作'
         self.status.setText(text)

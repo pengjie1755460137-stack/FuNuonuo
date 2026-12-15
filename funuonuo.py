@@ -1,4 +1,4 @@
-"""FuNuonuo v0.0.11 — local, animated desktop companion."""
+"""FuNuonuo v0.0.12 — local, animated desktop companion."""
 from pathlib import Path
 import sys
 import logging
@@ -17,7 +17,7 @@ from idle import CACHE, Idle
 from performance import Performance
 from interaction import Feedback, PointerFilter
 
-VERSION = "0.0.11"
+VERSION = "0.0.12"
 PORTRAIT = Path(__file__).resolve().parent / "local/角色基准/01_弗糯糯红衣/正面.png"
 
 
@@ -84,7 +84,7 @@ class Pet(QWidget):
         self.settings.pass_action.setEnabled(self.can_hide() or self.settings.through)
         self.visibility_action.setText("隐藏桌宠" if self.isVisible() else "显示桌宠")
         self.visibility_action.setEnabled(self.can_hide() or not self.isVisible())
-        if self.panel:
+        if self.panel and self.panel.isVisible():
             self.panel.sync()
 
     def reveal(self):
