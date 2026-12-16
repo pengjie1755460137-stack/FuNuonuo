@@ -1,73 +1,95 @@
-"""Read-only checks on A01 v1.0, then build the 2x display cache."""
+"""Render the built-in outfit on the approved B rig, leaving all masters untouched."""
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
-import sys
 import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 
 from PIL import Image
-from PySide6.QtGui import QImage
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from wardrobe import builtin_manifest, SOURCE as APPROVED_HASH
-SOURCE = ROOT / "local/第一阶段/01_待机/A01_v1.0_红衣原画分层"
-TARGET = ROOT / 'work/idle'
-PORTRAIT = ROOT / 'local/角色基准/01_弗糯糯红衣/正面.png'
+from wardrobe import builtin_manifest, SOURCE, decode
+
+MASTER = ROOT/'local/待机实验/左右寻声-重制02-腰裙微调'
+TARGET = ROOT/'work/idle'
+STUDIO = ROOT/'work/red-motion'
+PORTRAIT = ROOT/'work/red/正面.png'
 
 
-def verify():
-    names = {f'frames/{n:03}.png' for n in range(120)}
-    assert {str(p.relative_to(SOURCE)) for p in (SOURCE/'frames').glob('*.png')} == names
-    names.update(['A01_透明循环.apng', 'A01_预览.mp4'])
-    hashes = {}
-    for line in (SOURCE/'QA/SHA256SUMS').read_text().splitlines():
-        digest, name = line.split('  ')
-        assert name in names
-        with (SOURCE/name).open('rb') as f:
-            assert hashlib.file_digest(f, 'sha256').hexdigest() == digest, name
-        hashes[name] = digest
-    assert set(hashes) == names
-    base = Image.open(PORTRAIT).convert('RGBA')
-    feet = (0, 1052, 1205, 1305)
-    apng = Image.open(SOURCE/'A01_透明循环.apng')
-    assert apng.n_frames == 120 and apng.info['loop'] == 0
-    head, eyes, frames = [], [], set()
-    for n in range(120):
-        apng.seek(n)
-        assert abs(apng.info['duration'] - 1000/24) < .001
-        im = Image.open(SOURCE/f'frames/{n:03}.png')
-        assert im.mode == 'RGBA' and im.size == (1205, 1305)
-        assert apng.tobytes() == im.tobytes()
-        if not n:
-            assert im.tobytes() == base.tobytes()
-        assert im.crop(feet).tobytes() == base.crop(feet).tobytes()
-        frames.add(hashlib.sha256(im.tobytes()).digest())
-        alpha = im.crop((520,0,680,170)).getchannel('A')
-        head.append(sum(i*v for i,v in enumerate(alpha.histogram())) / (255*160))
-        eyes.append(sum(r>g+40 and b>g+10 for r,g,b in im.crop((430,430,770,555)).convert('RGB').get_flattened_data()))
-    assert len(frames)==120 and eyes[75]==0 and eyes[79]>.95*eyes[0]
-    print('122 checksums, 120 unique RGBA frames, APNG, frame zero and y>=1052 OK',
-          'peak',head.index(max(head)),max(head)-head[0], 'iris count',eyes[72:80],flush=True)
-    return hashes['A01_透明循环.apng']
+def render():
+    checks = {
+        MASTER/'src/red.png': '2c5f01f7bb18964f70bd0783a0411facdd789e56a3cc34b22947b611bd734091',
+        MASTER/'src/rig.cpp': 'edffe05506989a93dabb88a52b46064053f3bf9b3e197f82cd31ea4980b40205',
+        MASTER/'frames/000.png': SOURCE,
+        ROOT/'local/第一阶段/01_待机/I01_v1.1_好奇歪头/src/tracks.h':
+            'eee635b2a3cc7b92a8314e692c2d908449dacba5b1f04619ec4c9cbfca0fa60b',
+        ROOT/'local/第一阶段/02_点击/A02_v1.2_全身挥手/src/tracks.h':
+            'cecb8c0b0ee28ef2297e536f3c6aa2e748c720479afacfc813edbacbcf37f173',
+    }
+    for path, digest in checks.items():
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == digest, path
+    STUDIO.mkdir(parents=True, exist_ok=True)
+    renderer = STUDIO/'render'
+    subprocess.run(['clang++', '-std=c++17', '-O3', ROOT/'tools/red_motion.cpp',
+                    '-framework', 'CoreGraphics', '-framework', 'CoreFoundation',
+                    '-framework', 'ImageIO', '-o', renderer], check=True)
+    def job(item):
+        key, count = item
+        output = STUDIO/key
+        output.mkdir(exist_ok=True)
+        subprocess.run([renderer, key, '0', str(count), output], cwd=MASTER,
+                       env={k:v for k,v in os.environ.items() if k != 'BLOCK'}, check=True)
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(job, [('A01',121), ('I01',72), ('I04',120), ('A02',48)]))
+
+
+def aligned(path):
+    with Image.open(path) as im:
+        assert im.mode == 'RGBA' and im.size == (736,800)
+        assert im.getchannel('A').getbbox()[1] > 4
+        # Preserve the existing y=371 Retina baseline.
+        return im.crop((0,4,736,804))
+
+
+def display(path):
+    return aligned(path).resize((368,400), Image.Resampling.LANCZOS)
+
+
+def save_frame(path, i, frame):
+    frame.save(path, lossless=True, method=2, exact=True)
+    data = path.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    with Image.open(path) as saved:
+        assert saved.tobytes() == frame.tobytes()
+    decode(data, digest, i)
+    return digest
 
 
 def build():
-    assert verify() == APPROVED_HASH
-    TARGET.mkdir(exist_ok=True,parents=True)
-    hashes = []
-    for n in range(120):
-        src = Image.open(SOURCE/f'frames/{n:03}.png')
-        frame = src.resize((368,400), Image.Resampling.LANCZOS)
-        path = TARGET/f'{n:03}.webp'
-        frame.save(path,lossless=True,method=2,exact=True)
-        assert Image.open(path).tobytes()==frame.tobytes()
-        assert not QImage(str(path)).isNull()
-        hashes.append(hashlib.sha256(path.read_bytes()).hexdigest())
+    render()
+    TARGET.mkdir(exist_ok=True, parents=True)
+    PORTRAIT.parent.mkdir(exist_ok=True, parents=True)
+    ref = aligned(MASTER/'frames/000.png')
+    ref.save(PORTRAIT)
+    for n in (0,120):
+        assert aligned(STUDIO/f'A01/{n:03}.png').tobytes() == ref.tobytes()
+    rest = display(MASTER/'frames/000.png')
+    feet = (0,324,368,400)
+    def convert(i):
+        frame = display(STUDIO/f'A01/{i:03}.png')
+        assert frame.crop(feet).tobytes() == rest.crop(feet).tobytes(), i
+        return save_frame(TARGET/f'{i:03}.webp', i, frame)
+    with ThreadPoolExecutor(4) as pool:
+        hashes = list(pool.map(convert, range(120)))
+    assert len(set(hashes)) == 120
     (TARGET/'manifest.json').write_text(json.dumps(builtin_manifest(hashes),indent=2))
-    print(sum(p.stat().st_size for p in TARGET.iterdir()),'bytes')
+    print('B · A01 120 frames, fixed feet, exact loop and portrait OK', flush=True)
 
 
 if __name__ == '__main__':
     if not __debug__:
-        raise RuntimeError("Run without -O for asset validation")
+        raise RuntimeError('Asset checks require assertions')
     build()

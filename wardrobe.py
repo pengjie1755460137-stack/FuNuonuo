@@ -12,7 +12,7 @@ import zipfile
 from PySide6.QtCore import QBuffer, QIODevice, QSize
 from PySide6.QtGui import QImageReader
 
-SOURCE = '49c5df85646aa1f5f8d28d160cd5ea535ad480ca46ba3dc96d34237722a40647'
+SOURCE = 'c81292411b25345ed666ca8ab308f6e347a4634eb10ba30fedf124562b2a3435'
 BUDGET = 128 * 1024**2
 PIXELS = 368 * 400 * 4
 BUILTIN = 'red'
@@ -33,8 +33,8 @@ def check(condition, message):
 
 def builtin_manifest(digests):
     return dict(schema=1, character='funuonuo', kind='outfit', id=BUILTIN,
-                name='初始红衣', author='EclipsePeng', version='1.0.0', minimum='0.0.7',
-                action='A01', title='自然待机', action_version='1.0.0',
+                name='初始红衣', author='EclipsePeng', version='2.0.0', minimum='0.0.7',
+                action='A01', title='自然待机', action_version='2.0.0',
                 fps=24, loop=True, baseline=371, sha256=digests, source=SOURCE)
 
 

@@ -64,15 +64,44 @@ class ActionTests(unittest.TestCase):
             pic = a.picture(i)
             self.assertEqual((a.active, a.index), ('I02', i))
             self.assertEqual(pic.devicePixelRatio(), 2)
-            if i in (0,107):
-                self.assertIs(pic, rest)
+            # Frame 107 is the last moving sample, the wrap is at 108.
+            stored = QPixmap(str(a.folder/f'I02-{i:03}.webp'))
+            stored.setDevicePixelRatio(2)
+            self.assertEqual(pic.toImage(), stored.toImage())
             im = pic.toImage()
             self.assertEqual(im.pixelColor(0,0).alpha(), 0)
-            self.assertGreaterEqual(im.pixelColor(184,160).alpha(),
-                                    rest.toImage().pixelColor(184,160).alpha())
+            self.assertGreaterEqual(im.pixelColor(184,160).alpha(), 250)
             for x in (156,210):
                 self.assertGreaterEqual(im.pixelColor(x,370).alpha(), 128)
                 self.assertLess(im.pixelColor(x,371).alpha(), 128)
+
+        self.assertIs(a.picture(108), rest)
+
+    def test_shared_red_pose(self):
+        a = self.actions
+        if not a.hashes:
+            self.skipTest('local masters required')
+        import hashlib
+        rest = hashlib.sha256((CACHE/'000.webp').read_bytes()).hexdigest()
+        for key in ('I01', 'I02', 'I04', 'A02', 'A03a'):
+            self.assertEqual(a.hashes[key][0], rest, key)
+        for key in ('I01', 'I04', 'A02', 'A04'):
+            self.assertEqual(a.hashes[key][-1], rest, key)
+        self.assertEqual(a.hashes['A03a'][-1], a.hashes['A03b'][0])
+        self.assertEqual(a.hashes['A03b'][0], a.hashes['A04'][0])
+
+    def test_recovery_uses_new_portrait(self):
+        from funuonuo import PORTRAIT
+        from PySide6.QtGui import QImage
+        from landing import recovery
+        if not PORTRAIT.exists() or not (CACHE.parent/'landing.dylib').exists():
+            self.skipTest('local portrait and native sampler required')
+        im = QImage(str(PORTRAIT)).convertToFormat(QImage.Format_RGBA8888)
+        self.assertEqual((im.width(), im.height()), (736,800))
+        rest = recovery(CACHE.parent, im, BASE, 23)
+        for pose in (lift(4), loop(12), loop(36)):
+            self.assertNotEqual(recovery(CACHE.parent, im, pose, 1), rest)
+            self.assertEqual(recovery(CACHE.parent, im, pose, 23), rest)
 
     def test_missing_listen_recovers_and_advances(self):
         with TemporaryDirectory() as tmp:

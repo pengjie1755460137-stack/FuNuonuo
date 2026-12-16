@@ -46,24 +46,29 @@ def land(p, i):
 
 @cache
 def drawing(path):
-    fn = c.CDLL(str(path)).draw
+    fn = c.CDLL(str(path)).draw_red_b
     fn.argtypes = (c.c_void_p, c.c_void_p, c.POINTER(c.c_double))
     fn.restype = None
     return fn
 
 
-def recovery(folder, original, pose, index):
+def draw_pose(folder, original, v):
     # Only use the bundled library. User resource packages contain no code.
     fn = drawing(folder/'landing.dylib')
-    if original.width()!=1205 or original.height()!=1305:
+    if (original.width() != 736 or original.height() != 800 or
+            original.bytesPerLine() != 736 * 4 or original.format() != QImage.Format_RGBA8888):
         raise ValueError('unexpected portrait size')
     src = original
     dst = QImage(src.size(), src.format())
     dst.fill(Qt.transparent)
-    v = land(pose, index)
     fn(c.addressof(c.c_char.from_buffer(src.bits())),
        c.addressof(c.c_char.from_buffer(dst.bits())),
-       (c.c_double*11)(round(v[0]), *v[1:]))
+       (c.c_double*11)(*v))
+    return dst
+
+
+def recovery(folder, original, pose, index):
+    dst = draw_pose(folder, original, land(pose, index))
     pix = dst.scaled(368,400,Qt.IgnoreAspectRatio,Qt.SmoothTransformation)
     pix.setDevicePixelRatio(2)
     return pix

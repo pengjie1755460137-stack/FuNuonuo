@@ -12,7 +12,7 @@ from wardrobe import BUILTIN
 def sample(library, path):
     m = library.info(BUILTIN)
     indexes = range(0,120,2)
-    m.update(id='red-sample', name='初始红衣 · 导入示例', title='待机示例', fps=12,
+    m.update(id='red-sample', version='1.0.0', name='初始红衣 · 导入示例', title='待机示例', fps=12,
              sha256=[m['sha256'][i] for i in indexes], kind='idle')
     m.pop('source', None)
     with zipfile.ZipFile(path, 'w') as z:
@@ -46,6 +46,8 @@ def start(pet, folder):
         ui.toggle.click()
         yield 80
         report['disabled'] = not a.enabled and not a.frames and not a.timer.isActive()
+        report['static_builtin'] = pet.picture.cacheKey() == a.original.cacheKey()
+        pet.grab().save(str(folder/'static.png'))
         ui.preview.click()
         yield from wait()
         yield 300

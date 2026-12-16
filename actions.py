@@ -3,9 +3,9 @@ import logging
 import random
 from itertools import cycle
 from concurrent.futures import ThreadPoolExecutor
-from landing import lift, loop, BASE, Recovery, smooth
+from landing import lift, loop, BASE, Recovery
 
-from PySide6.QtGui import QPainter, QPixmap
+from PySide6.QtGui import QPixmap
 
 from snapshots import read_json
 from wardrobe import BUILTIN, decode, file_bytes
@@ -28,23 +28,6 @@ LABELS.update(A01='自然待机', A03a='提起', A03b='悬空轻晃', A04='轻�
 # The last lift frame is the first pose of the swing.
 LIFT_END = COUNTS['A03a'] - 1
 DRAG_LENGTH = LIFT_END + COUNTS['A03b'] + COUNTS['A04']
-
-
-def listen_frame(rest, frame, index):
-    """Ease between the two red outfit renderings only at the front-facing rest."""
-    edge = min(index, COUNTS['I02'] - 1 - index)
-    if edge >= 5:
-        return frame
-    if edge == 0:
-        return rest
-    result = QPixmap(rest)
-    # Source with partial coverage interpolates premultiplied RGBA, including
-    # the outline where either image is transparent.
-    with QPainter(result) as painter:
-        painter.setCompositionMode(QPainter.CompositionMode_Source)
-        painter.setOpacity(smooth(edge, 0, 5))
-        painter.drawPixmap(0, 0, frame)
-    return result
 
 
 class Actions:
@@ -187,10 +170,7 @@ class Actions:
                 data = file_bytes(self.folder/f'{key}-{i:03}.webp')
                 image = decode(data, self.hashes[key][i], i)
                 self.index = i
-                frame = QPixmap.fromImage(image)
-                if key == 'I02':
-                    return listen_frame(a.frames[0], frame, i)
-                return frame
+                return QPixmap.fromImage(image)
             except (OSError, AttributeError, ValueError, KeyError, IndexError, TypeError):
                 logging.getLogger('pet').warning('动作 %s 第 %d 帧不可用', key, i)
                 a.message = LABELS.get(key, '拖动')+'资源异常，已恢复自然待机'

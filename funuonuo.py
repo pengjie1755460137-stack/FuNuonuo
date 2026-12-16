@@ -19,8 +19,8 @@ from idle import CACHE, Idle
 from performance import Performance
 from interaction import Feedback, PointerFilter
 
-VERSION = "0.0.15"
-PORTRAIT = Path(__file__).resolve().parent / "local/角色基准/01_弗糯糯红衣/正面.png"
+VERSION = "0.0.16"
+PORTRAIT = Path(__file__).resolve().parent / "work/red/正面.png"
 
 
 class Pet(QWidget):
