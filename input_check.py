@@ -53,15 +53,20 @@ def start(pet):
         send(QEvent.MouseButtonPress, center)
         send(QEvent.MouseMove, center + QPoint(1,0))
         send(QEvent.MouseButtonRelease, center)
-        yield 310
+        yield 90
+        pet.grab().save(str(out/'compression.png'))
+        results['compression'] = pet.feedback.to_source.m22() > 1.025 and pet.pos()==home
+        yield 220
         results['tap'] = pet.feedback.state == 'tap' and pet.pos()==home
         pet.grab().save(str(out/'tap.png'))
+        results['rebound'] = pet.feedback.to_source.m22() < .995
         send(QEvent.MouseButtonPress, center)
         send(QEvent.MouseMove, center-QPoint(42,38))
         yield 450
         pet.pointer.update_point(corner)
         results['capture'] = not pet.pointer.passthrough
         results['held'] = pet.feedback.state=='held' and pet.pos()==home-QPoint(42,38)
+        results['spring_cancelled'] = pet.feedback.to_source.isIdentity()
         pet.grab().save(str(out/'held.png'))
         send(QEvent.MouseButtonRelease,center)
         results['land'] = pet.feedback.state == 'land'

@@ -149,6 +149,54 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(p.feedback.state,'idle')
         self.assertEqual(p.feedback.height,0)
 
+    def test_click_spring_and_alpha_follow_painted_pose(self):
+        from interaction import SOLE, TAP_MS
+        from PySide6.QtCore import QPointF
+
+        class Clock:
+            def start(self):
+                self.ms = 0
+
+            def elapsed(self):
+                return self.ms
+
+        p = self.pet
+        f = p.feedback
+        f.clock = Clock()
+        origin = p.geometry()
+        top = QPointF(p.width()/2, p.height()*.385)
+        side = QPointF(p.width()*.33, p.height()/2)
+        sole = QPointF(p.width()/2, p.height()*SOLE)
+        self.assertTrue(p.pointer.hit(top))
+        self.assertFalse(p.pointer.hit(side))
+        QTest.mouseClick(p, Qt.LeftButton, pos=p.rect().center())
+        f.clock.ms = 90
+        p.grab()
+        self.assertAlmostEqual(f.to_source.map(sole).y(), sole.y())
+        self.assertTrue(.95 < 1/f.to_source.m22() < .965)
+        self.assertFalse(p.pointer.hit(top))
+        self.assertTrue(p.pointer.hit(side))
+        f.clock.ms = 310
+        self.assertFalse(p.pointer.hit(top))  # No repaint yet.
+        p.grab()
+        self.assertTrue(1.01 < 1/f.to_source.m22() < 1.025)
+        self.assertTrue(p.pointer.hit(top))
+        self.assertFalse(p.pointer.hit(side))
+        for ms in [10, 90, 165, 290, 750]*12:
+            f.clock.ms = ms
+            p.grab()
+            before = f.to_source
+            self.assertLess(abs(1 - 1/before.m22()), .07)
+            QTest.mouseClick(p, Qt.LeftButton, pos=p.rect().center())
+            p.grab()
+            self.assertAlmostEqual(f.to_source.m22(), before.m22())
+        f.clock.ms = TAP_MS
+        f.tick()
+        self.assertEqual(f.state, 'idle')
+        self.assertFalse(f.timer.isActive())
+        self.assertTrue(f.to_source.isIdentity())
+        self.assertEqual(p.geometry(), origin)
+
     def test_resize_round_trip(self):
         from preferences import SCALES
         p = self.pet

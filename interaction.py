@@ -1,10 +1,10 @@
 """Pointer gestures and lightweight feedback layered over the approved idle."""
 from actions import DRAG
-from math import cos, pi, sin
+from math import cos, exp, pi, sin, tanh
 import sys
 
 from PySide6.QtCore import QObject, QPointF, QRectF, QElapsedTimer, QTimer, Qt
-from PySide6.QtGui import QColor, QCursor, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QCursor, QPainter, QPainterPath, QPen, QTransform
 from PySide6.QtWidgets import QApplication
 
 
@@ -13,12 +13,27 @@ def smooth(t):
     return t * t * (3 - 2 * t)
 
 
+TAP_MS = 820  # The last note fades out at 190 + 630 ms.
+SOLE = 371 / 400  # Contact line in the red outfit's idle and wave frames.
+
+
+def spring(phase, ms):
+    """Damped displacement and its quadrature, carried across successive taps."""
+    x, v = phase
+    t = ms / 1000
+    c, s = cos(14.4*t), sin(14.4*t)
+    decay = exp(-5.6*t) * smooth((TAP_MS-ms)/180)
+    return decay*(x*c + v*s), decay*(v*c - x*s)
+
+
 class Feedback(QObject):
     def __init__(self, pet):
         super().__init__(pet)
         self.pet = pet
         self.state = 'idle'
         self.clock = QElapsedTimer()
+        self.phase = (0., 0.)
+        self.to_source = QTransform()
         self.height = self.start_height = 0.
         self.timer = QTimer(self)
         self.timer.setInterval(20)
@@ -26,9 +41,14 @@ class Feedback(QObject):
         self.timer.timeout.connect(self.tick)
 
     def enter(self, state):
-        self.state = state
         if state == "tap":
+            # Keep the current pose, add a bounded impulse, leave A02's clock alone.
+            x, v = spring(self.phase, self.clock.elapsed()) if self.state == 'tap' else (0., 0.)
+            self.phase = (x, min(.108, max(.047, .086 + .55*v)))
             self.height = 0.
+        else:
+            self.to_source = QTransform()
+        self.state = state
         self.start_height = self.height
         self.clock.start()
         if state == 'idle':
@@ -52,7 +72,7 @@ class Feedback(QObject):
                 self.height = 1.4 * sin(pi * min(1., (t-145)/175))**2
             if t >= 320:
                 self.enter('idle')
-        elif self.state == 'tap' and t >= 820:
+        elif self.state == 'tap' and t >= TAP_MS:
             self.enter('idle')
         self.pet.update()
 
@@ -63,6 +83,8 @@ class Feedback(QObject):
 
     def draw(self, painter):
         if self.state == 'idle' or (self.pet.idle and self.pet.idle.actions.active in DRAG):
+            if self.state == 'tap':
+                self.to_source = QTransform()
             # This is the only layer in the transparent window during idle.
             painter.setCompositionMode(QPainter.CompositionMode_Source)
             painter.drawPixmap(self.pet.rect(), self.pet.picture)
@@ -75,14 +97,25 @@ class Feedback(QObject):
             painter.setBrush(QColor(62, 29, 38, int(50*smooth(self.height/6))))
             painter.drawEllipse(QPointF(self.pet.width()/2, self.pet.height()-14*scale), 27*scale, 3*scale)
         painter.save()
-        painter.translate(0, -round(self.height*scale*2)/2)
+        if self.state == 'tap':
+            ms = self.clock.elapsed()
+            x, _ = spring(self.phase, ms)
+            squeeze = .07 * tanh(x/.07)
+            widen = .8 * squeeze
+            transform = QTransform(1 + widen, 0, 0, 1 - squeeze,
+                                   -widen*self.pet.width()/2, squeeze*self.pet.height()*SOLE)
+            # Hit-test the pose actually painted, even between timer ticks.
+            self.to_source = transform.inverted()[0]
+            painter.setWorldTransform(transform, True)
+        else:
+            painter.translate(0, -round(self.height*scale*2)/2)
         painter.drawPixmap(self.pet.rect(), self.pet.picture)
         painter.restore()
         if self.state != 'tap':
             return
         painter.scale(scale, scale)
         for i, (x, y, size) in enumerate(((145, 68, 1.), (39, 56, .75), (158, 94, .65))):
-            u = (self.clock.elapsed() - 95*i)/630
+            u = (ms - 95*i)/630
             if not 0 < u < 1:
                 continue
             painter.save()
@@ -121,6 +154,8 @@ class PointerFilter(QObject):
 
     def hit(self, local):
         p = self.pet
+        if p.feedback.state == 'tap':
+            local = p.feedback.to_source.map(QPointF(local))
         x, y = local.x(), local.y() + p.feedback.offset_y()
         if not (0 <= x < p.width() and 0 <= y < p.height()):
             return False
