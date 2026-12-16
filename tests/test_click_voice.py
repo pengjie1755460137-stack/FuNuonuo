@@ -6,6 +6,16 @@ from click_voice import ClickVoice, NORMAL, PROTEST, SOURCE, source_file
 
 class VoiceTests(unittest.TestCase):
     @unittest.skipUnless(SOURCE.parent.is_dir(), 'requires local recording assets')
+    def test_approved_b_set(self):
+        import hashlib
+        # Pin the exact files heard in the B column, including their voice IDs.
+        digest = hashlib.sha256()
+        for key in sorted(NORMAL + PROTEST):
+            digest.update(key.encode() + source_file(key).read_bytes())
+        self.assertEqual(digest.hexdigest(),
+                         '0ac72a551ccb0b739c7f3e17e3a7362477aef53964c28dfad56eb7131ee495ac')
+
+    @unittest.skipUnless(SOURCE.parent.is_dir(), 'requires local recording assets')
     def test_remastered_clips(self):
         import struct
         import wave

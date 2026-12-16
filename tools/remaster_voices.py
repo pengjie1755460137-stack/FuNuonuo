@@ -70,6 +70,52 @@ def master(key, stem, reference):
     return np.rint(x*32768).astype('<i2')
 
 
+def audition_b(key, pcm):
+    """Reproduce B from the exact 16-bit v0.0.19 master used for auditioning."""
+    x = pcm.astype(float) / 32768
+
+    def amp(db):
+        return np.power(10., db / 20)
+
+    def db(value):
+        return 20 * np.log10(np.maximum(value, 1e-9))
+
+    def rms(y, ms=34):
+        return np.sqrt(ndimage.uniform_filter1d(y*y, round(ms*FS/1000)).clip(1e-14))
+
+    def blur(y, ms):
+        return ndimage.gaussian_filter1d(y, ms*FS/1000)
+
+    def band(low, high):
+        sos = signal.butter(3, [low, high], fs=FS, btype='bandpass', output='sos')
+        return signal.sosfiltfilt(sos, x)
+
+    # Reduce low-mid buildup in dense vowels, preserve brighter syllables.
+    body = band(360, 920) if key == 'V01-07' else band(500, 1050)
+    low, treble = band(210, 550), band(1850, 4200)
+    ref = np.maximum(rms(x), .04*x.std())
+    dense = blur(np.clip((rms(body)/ref-.33)/.44, 0, 1), 13)
+    dark = blur(np.clip((rms(low)/ref-.25)/.45, 0, 1), 15)
+    soft = blur(np.clip((.29-rms(treble)/ref)/.24, 0, 1), 12)
+    y = x + (amp(-4.25*dense)-1)*body + (amp(-2.6*dark)-1)*low + (amp(2.4*soft)-1)*treble
+
+    # Gentle onset and release shaping without a gate between syllables.
+    e = blur(rms(x, 12), 3)
+    local = np.maximum(ndimage.maximum_filter1d(e, round(FS*.24)), .18*e.max())
+    a = np.exp(-1000/(42*FS))
+    lag = signal.lfilter([1-a], [1, -a], e)
+    lead = db(e/np.maximum(lag, .06*e.max()))
+    tail = np.clip((db(e/local)+3)*.32, -4., 0)
+    y *= amp(.25*blur(1.8*np.tanh(lead/4) + tail, 6))
+    ramp = np.sin(np.linspace(0, np.pi/2, 72))**2
+    y[:len(ramp)] *= ramp
+    y[-len(ramp):] *= ramp[::-1]
+    y *= weighted_rms(x)/weighted_rms(y)
+    if not np.isfinite(y).all() or peak(y) >= .92:
+        raise ValueError(f'{key}: unsafe B master level')
+    return np.rint(y*32768).astype('<i2')
+
+
 def render(dest):
     with (ORIGINAL/'分类索引.csv').open(encoding='utf-8-sig') as index:
         cuts = {row['id']: row for row in csv.DictReader(index)}
@@ -96,7 +142,7 @@ def render(dest):
                    key=lambda x: np.dot(x, reference), default=None)
         if stem is None or not np.corrcoef(stem, reference)[0, 1] > .95:
             raise ValueError(f'{key}: wrong source or cut')
-        result = master(key, stem, reference)
+        result = audition_b(key, master(key, stem, reference))
         ratio = weighted_rms(result/32768.) / weighted_rms(reference)
         if abs(20*np.log10(ratio)) > .1 or result[0] or result[-1]:
             raise ValueError(f'{key}: level or edge check failed')
