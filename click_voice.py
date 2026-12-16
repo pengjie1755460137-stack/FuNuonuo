@@ -10,7 +10,7 @@ NORMAL = ('V06-08', 'V06-14', 'V06-19', 'V06-03', 'V06-04', 'V06-07',
 PROTEST = ('V02-03', 'V02-04', 'V06-10', 'V01-07')
 THRESHOLDS = (10, 15, 20, 60)
 ROOT = Path(__file__).resolve().parent
-SOURCE = ROOT / 'local/互动音效/人声版'
+SOURCE = ROOT / 'local/互动音效/点击清晰版'
 log = logging.getLogger('pet')
 
 

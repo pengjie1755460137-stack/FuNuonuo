@@ -1,10 +1,26 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from click_voice import ClickVoice, NORMAL, PROTEST
+from click_voice import ClickVoice, NORMAL, PROTEST, SOURCE, source_file
 
 
 class VoiceTests(unittest.TestCase):
+    @unittest.skipUnless(SOURCE.parent.is_dir(), 'requires local recording assets')
+    def test_remastered_clips(self):
+        import struct
+        import wave
+        for key in NORMAL + PROTEST:
+            with self.subTest(key=key):
+                path = source_file(key)
+                previous = SOURCE.parent/'人声版'/path.relative_to(SOURCE)
+                with wave.open(str(path)) as f, wave.open(str(previous)) as old:
+                    self.assertEqual(f.getparams(), old.getparams())
+                    data = f.readframes(f.getnframes())
+                    self.assertNotEqual(data, old.readframes(old.getnframes()))
+                    samples = struct.unpack(f'<{f.getnframes()}h', data)
+                    self.assertEqual((samples[0], samples[-1]), (0, 0))
+                    self.assertTrue(0 < max(map(abs, samples)) < 32767)
+
     def setUp(self):
         self.player = Mock()
         self.player.playing.return_value = False
