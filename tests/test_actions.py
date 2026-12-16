@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock
 
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QApplication
 from actions import Actions, COUNTS
 from idle import CACHE
@@ -38,16 +39,49 @@ class ActionTests(unittest.TestCase):
         if not self.actions.hashes:
             self.skipTest('local masters required')
         a=self.actions
-        for key in ['I01','I04','I01']:
+        self.idle.frames[0] = QPixmap(str(CACHE/'000.webp'))
+        for key in ['I02','I01','I04','I02']:
             self.assertIn(a.due,range(720,1321,120))
             n=a.origin+a.due
             self.assertEqual(a.picture(n-1),119)
             self.assertFalse(a.picture(n).isNull())
             self.assertEqual(a.active,key)
             self.idle.slot=n+COUNTS[key]
-            self.assertEqual(a.picture(self.idle.slot),0)
+            self.assertIs(a.picture(self.idle.slot),self.idle.frames[0])
             self.assertIsNone(a.active)
             self.assertEqual(a.picture(self.idle.slot+1),1)
+
+    def test_listen_alignment_and_endpoints(self):
+        a = self.actions
+        if not a.hashes:
+            self.skipTest('local masters required')
+        self.assertEqual(COUNTS['I02'], 108)
+        self.assertEqual(len(a.hashes['I02']), 108)
+        rest = self.idle.frames[0] = QPixmap(str(CACHE/'000.webp'))
+        rest.setDevicePixelRatio(2)
+        a.active = 'I02'
+        for i in range(108):
+            pic = a.picture(i)
+            self.assertEqual((a.active, a.index), ('I02', i))
+            self.assertEqual(pic.devicePixelRatio(), 2)
+            if i in (0,107):
+                self.assertIs(pic, rest)
+            im = pic.toImage()
+            self.assertEqual(im.pixelColor(0,0).alpha(), 0)
+            self.assertGreaterEqual(im.pixelColor(184,160).alpha(),
+                                    rest.toImage().pixelColor(184,160).alpha())
+            for x in (156,210):
+                self.assertGreaterEqual(im.pixelColor(x,370).alpha(), 128)
+                self.assertLess(im.pixelColor(x,371).alpha(), 128)
+
+    def test_missing_listen_recovers_and_advances(self):
+        with TemporaryDirectory() as tmp:
+            a = Actions(self.idle, Path(tmp))
+            self.idle.slot = a.due
+            self.assertEqual(a.picture(a.due), 0)
+            self.assertIsNone(a.active)
+            self.assertIn('左右寻声', self.idle.message)
+            self.assertEqual(next(a.rotation), 'I01')
 
     def test_drag_and_outfit_exclusion(self):
         a=self.actions

@@ -1,30 +1,50 @@
 """Short native red-outfit clips. Only decode frames actually displayed."""
 import logging
 import random
+from itertools import cycle
 from concurrent.futures import ThreadPoolExecutor
-from landing import lift, loop, BASE, Recovery
+from landing import lift, loop, BASE, Recovery, smooth
 
-from PySide6.QtGui import QPixmap
+from PySide6.QtGui import QPainter, QPixmap
 
 from snapshots import read_json
 from wardrobe import BUILTIN, decode, file_bytes
 
 POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix='landing')
 DRAG = ('A03a','A03b','A04')
-COUNTS = {'A03a': 12, 'A03b': 48, 'A04': 24, 'A02': 48, 'I01': 72, 'I04': 120}
+COUNTS = {'A03a': 12, 'A03b': 48, 'A04': 24, 'A02': 48, 'I01': 72, 'I02': 108, 'I04': 120}
 # Category, title, representative frame. Shared by the menu and the library.
 CATALOG = {
+    'I02': ('待机', '左右寻声', 29),
     'I01': ('待机', '好奇歪头', 38),
     'I04': ('待机', '困到点头', 58),
     'A02': ('点击回应', '挥手', 24),
     'A03a': ('拖拽', '提起与落地', 9),
 }
+IDLE_ROTATION = ('I02', 'I01', 'I04')
 CATEGORIES = tuple(dict.fromkeys(row[0] for row in CATALOG.values()))
 LABELS = {k: row[1] for k, row in CATALOG.items()}
 LABELS.update(A01='自然待机', A03a='提起', A03b='悬空轻晃', A04='轻轻落地')
 # The last lift frame is the first pose of the swing.
 LIFT_END = COUNTS['A03a'] - 1
 DRAG_LENGTH = LIFT_END + COUNTS['A03b'] + COUNTS['A04']
+
+
+def listen_frame(rest, frame, index):
+    """Ease between the two red outfit renderings only at the front-facing rest."""
+    edge = min(index, COUNTS['I02'] - 1 - index)
+    if edge >= 5:
+        return frame
+    if edge == 0:
+        return rest
+    result = QPixmap(rest)
+    # Source with partial coverage interpolates premultiplied RGBA, including
+    # the outline where either image is transparent.
+    with QPainter(result) as painter:
+        painter.setCompositionMode(QPainter.CompositionMode_Source)
+        painter.setOpacity(smooth(edge, 0, 5))
+        painter.drawPixmap(0, 0, frame)
+    return result
 
 
 class Actions:
@@ -34,7 +54,7 @@ class Actions:
         self.hashes = read_json(folder/'actions.json', {})
         self.recovery = None
         self.auto = True
-        self.next = 'I01'
+        self.rotation = cycle(IDLE_ROTATION)
         self.reset()
 
     def release_work(self):
@@ -135,8 +155,7 @@ class Actions:
             if p.offset is not None or p.feedback.state != 'idle' or p.menu.isVisible() or local-self.due>3:
                 self.defer(local)
             else:
-                self.active, self.start = self.next, slot
-                self.next = 'I04' if self.next == 'I01' else 'I01'
+                self.active, self.start = next(self.rotation), slot
                 a.changed.emit()
         key = self.active
         if not key:
@@ -168,7 +187,10 @@ class Actions:
                 data = file_bytes(self.folder/f'{key}-{i:03}.webp')
                 image = decode(data, self.hashes[key][i], i)
                 self.index = i
-                return QPixmap.fromImage(image)
+                frame = QPixmap.fromImage(image)
+                if key == 'I02':
+                    return listen_frame(a.frames[0], frame, i)
+                return frame
             except (OSError, AttributeError, ValueError, KeyError, IndexError, TypeError):
                 logging.getLogger('pet').warning('动作 %s 第 %d 帧不可用', key, i)
                 a.message = LABELS.get(key, '拖动')+'资源异常，已恢复自然待机'
