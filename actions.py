@@ -12,16 +12,21 @@ from wardrobe import BUILTIN, decode, file_bytes
 
 POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix='landing')
 DRAG = ('A03a','A03b','A04')
-COUNTS = {'A03a': 12, 'A03b': 48, 'A04': 24, 'A02': 48, 'I01': 72, 'I02': 108, 'I04': 120}
+COUNTS = {'A03a': 12, 'A03b': 48, 'A04': 24, 'A02': 48, 'I01': 72, 'I02': 108, 'I04': 120, 'I05': 84}
 # Category, title, representative frame. Shared by the menu and the library.
 CATALOG = {
+    'I05': ('待机', '掩嘴偷笑', 30),
     'I02': ('待机', '左右寻声', 29),
     'I01': ('待机', '好奇歪头', 38),
     'I04': ('待机', '困到点头', 58),
     'A02': ('点击回应', '挥手', 24),
     'A03a': ('拖拽', '提起与落地', 9),
 }
-IDLE_ROTATION = ('I02', 'I01', 'I04')
+IDLE_ROTATION = ('I05', 'I02', 'I01', 'I04')
+# Alternate only six affected frames per blink. All choices use the same
+# body pose as the cached loop. Preserve the cadence across interruptions.
+BLINKS = ((75,), (37,94), (75,), (37,), (75,), (94,), (37,), (75,))
+BLINK_FRAMES = {i:centre for centre in (37,75,94) for i in range(centre-2,centre+4)}
 CATEGORIES = tuple(dict.fromkeys(row[0] for row in CATALOG.values()))
 LABELS = {k: row[1] for k, row in CATALOG.items()}
 LABELS.update(A01='自然待机', A03a='提起', A03b='悬空轻晃', A04='轻轻落地')
@@ -38,6 +43,8 @@ class Actions:
         self.recovery = None
         self.auto = True
         self.rotation = cycle(IDLE_ROTATION)
+        self.blinks = cycle(BLINKS)
+        self.eyes = read_json(folder/'eyes.json', {})
         self.reset()
 
     def release_work(self):
@@ -48,6 +55,7 @@ class Actions:
     def reset(self):
         self.release_work()
         self.active = None
+        self.beat = None
         self.manual = False
         self.index = -1
         self.start = self.origin = 0
@@ -55,7 +63,7 @@ class Actions:
 
     def defer(self, slot):
         # Always start spontaneous gestures at the resting pose of A01.
-        self.due = (slot//120 + random.randint(6, 11))*120
+        self.due = (slot//120 + random.randint(2, 4))*120
 
     def available(self):
         a = self.idle
@@ -120,6 +128,7 @@ class Actions:
         self.manual = False
         self.release_work()
         if self.active:
+            self.beat = None
             self.origin = max(0, self.idle.slot)
             self.active = None
             self.index = -1
@@ -127,6 +136,21 @@ class Actions:
             self.idle.pet.update()
             self.idle.changed.emit()
         self.defer(max(0,self.idle.slot)-self.origin)
+
+    def resting(self, local):
+        lap, i = divmod(local, len(self.idle.frames))
+        if lap != self.beat:
+            self.beat = lap
+            self.pattern = next(self.blinks)
+        centre = BLINK_FRAMES.get(i)
+        if centre is not None and ((centre in self.pattern) != (centre == 75)):
+            try:
+                data = file_bytes(self.folder/f'eye-{i:03}.webp')
+                return QPixmap.fromImage(decode(data, self.eyes[str(i)], i))
+            except (OSError, ValueError, KeyError, TypeError):
+                # Retain the complete base loop if a variant is unavailable.
+                pass
+        return self.idle.frames[i]
 
     def picture(self, slot):
         a = self.idle
@@ -142,7 +166,7 @@ class Actions:
                 a.changed.emit()
         key = self.active
         if not key:
-            return a.frames[local % len(a.frames)]
+            return self.resting(local)
         i = slot-self.start
         if key == 'A03a' and i > LIFT_END:
             self.active = key = 'A03b'

@@ -40,8 +40,8 @@ class ActionTests(unittest.TestCase):
             self.skipTest('local masters required')
         a=self.actions
         self.idle.frames[0] = QPixmap(str(CACHE/'000.webp'))
-        for key in ['I02','I01','I04','I02']:
-            self.assertIn(a.due,range(720,1321,120))
+        for key in ['I05','I02','I01','I04','I05']:
+            self.assertIn(a.due,range(240,481,120))
             n=a.origin+a.due
             self.assertEqual(a.picture(n-1),119)
             self.assertFalse(a.picture(n).isNull())
@@ -83,9 +83,9 @@ class ActionTests(unittest.TestCase):
             self.skipTest('local masters required')
         import hashlib
         rest = hashlib.sha256((CACHE/'000.webp').read_bytes()).hexdigest()
-        for key in ('I01', 'I02', 'I04', 'A02', 'A03a'):
+        for key in ('I01', 'I02', 'I04', 'I05', 'A02', 'A03a'):
             self.assertEqual(a.hashes[key][0], rest, key)
-        for key in ('I01', 'I04', 'A02', 'A04'):
+        for key in ('I01', 'I04', 'I05', 'A02', 'A04'):
             self.assertEqual(a.hashes[key][-1], rest, key)
         self.assertEqual(a.hashes['A03a'][-1], a.hashes['A03b'][0])
         self.assertEqual(a.hashes['A03b'][0], a.hashes['A04'][0])
@@ -106,6 +106,7 @@ class ActionTests(unittest.TestCase):
     def test_missing_listen_recovers_and_advances(self):
         with TemporaryDirectory() as tmp:
             a = Actions(self.idle, Path(tmp))
+            a.rotation = iter(('I02','I01'))
             self.idle.slot = a.due
             self.assertEqual(a.picture(a.due), 0)
             self.assertIsNone(a.active)
@@ -130,6 +131,37 @@ class ActionTests(unittest.TestCase):
             self.assertEqual(a.picture(10),0)
             self.assertIsNone(a.active)
             self.assertIn('恢复自然待机',self.idle.message)
+
+    def test_blinks_are_independent_of_body_and_action_slots(self):
+        a = self.actions
+        if not a.eyes:
+            self.skipTest('local blink frames required')
+        a.auto = False
+        self.assertEqual(a.picture(75), 75)
+        for centre in (37,75,94):
+            self.assertIsInstance(a.picture(120+centre), QPixmap)
+        self.assertEqual(a.picture(120+98), 98)
+        self.assertEqual(a.picture(240+75), 75)
+        a.eyes = {}
+        self.assertEqual(a.picture(360+37), 37)
+        self.assertIsNone(a.active)
+
+    def test_giggle_interrupt_and_menu_deferral(self):
+        a = self.actions
+        if not a.hashes:
+            self.skipTest('local masters required')
+        self.pet.menu.isVisible.return_value = True
+        due = a.due
+        self.assertEqual(a.picture(due), 0)
+        self.assertIn(a.due-due, (240,360,480))
+        self.pet.menu.isVisible.return_value = False
+        self.assertFalse(a.picture(a.due).isNull())
+        self.assertEqual(a.active, 'I05')
+        self.idle.slot = a.due+30
+        self.assertFalse(a.picture(self.idle.slot).isNull())
+        a.cancel()
+        self.assertEqual(a.picture(self.idle.slot), 0)
+        self.assertIsNone(a.active)
 
     def test_lift_boundary(self):
         a=self.actions

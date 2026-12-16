@@ -34,7 +34,7 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(tuple(act.text() for act in p.motion_menu.actions()), CATEGORIES)
         self.assertEqual(set(CATALOG),set(p.motion_items))
         self.assertEqual(set(CATALOG),set(self.ui.clips))
-        self.assertEqual(set(CATALOG), {'I01','I02','I04','A02','A03a'})
+        self.assertEqual(set(CATALOG), {'I01','I02','I04','I05','A02','A03a'})
         self.assertEqual(p.motion_items['I02'].text(), '左右寻声')
         self.assertEqual(self.ui.clips['I02'].text(), '左右寻声')
         self.assertFalse(any(b.isChecked() for b in self.ui.clips.values()))

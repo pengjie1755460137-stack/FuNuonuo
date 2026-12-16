@@ -49,12 +49,20 @@ def start(pet, folder):
             before = time.monotonic()
             yield from until(lambda: clips.active is not None, 62)
             seconds = time.monotonic()-before
-            assert clips.active == 'I02' and 29 < seconds < 57
-            report['natural_I02'] = round(seconds, 2)
+            assert clips.active == 'I05' and 9 < seconds < 22
+            report['natural_I05'] = round(seconds, 2)
             yield from until(lambda: clips.index >= 29)
-            capture('auto-listen')
+            capture('auto-giggle')
             yield from until(lambda: clips.active is None)
             assert not idle.message
+        pet.motion_items['I05'].trigger()
+        yield from until(lambda: clips.index >= 25)
+        assert clips.active=='I05' and pet.panel is None
+        drag()
+        assert clips.active=='A03a'
+        release()
+        yield from until(lambda: clips.active is None)
+        report['giggle_drag_interrupt'] = True
         pet.motion_items['I02'].trigger()
         yield 120
         assert clips.active == 'I02' and pet.panel is None
@@ -73,7 +81,7 @@ def start(pet, folder):
             from mac_mouse import message, window
             report['title_hidden'] = message('titleVisibility', ctypes.c_long)(window(int(pet.panel.winId()))) == 1
             assert report['title_hidden']
-        for i, count in enumerate((5,3,1,1)):
+        for i, count in enumerate((6,4,1,1)):
             ui.filters.button(i).click()
             yield 45
             assert sum(card.isVisible() for card in ui.clips.values()) == count
@@ -106,7 +114,7 @@ def start(pet, folder):
         report['menu_without_settings'] = True
         pet.open_panel(2)
         report['menu_entries']=len(pet.motion_items)
-        for key, target in [('I02',29),('I01',38),('I04',58),('A02',24)]:
+        for key, target in [('I05',30),('I02',29),('I01',38),('I04',58),('A02',24)]:
             if key=='A02':
                 pet.panel.close()
                 press()
@@ -161,8 +169,8 @@ def start(pet, folder):
         pet.show()
         yield from until(idle.timer.isActive)
         yield 350
-        clips.due = idle.slot+3
-        expected = 'I01' if '--natural' in sys.argv else 'I02'
+        clips.due = idle.slot - clips.origin + 3
+        expected = 'I02' if '--natural' in sys.argv else 'I05'
         yield from until(lambda: clips.active==expected)
         if expected != 'I02':
             pet.motion_items['I02'].trigger()
@@ -181,12 +189,15 @@ def start(pet, folder):
             idle.enable(True)
             yield from until(lambda: idle.timer.isActive() and pet.feedback.state == 'idle')
             # The first interval ran on the real clock. Exercise the rest of
-            # the cycle without another two minutes of unobserved waiting.
-            for key in ('I04', 'I02'):
-                clips.due = idle.slot+3
-                yield from until(lambda: clips.active == key)
+            # the cycle by scheduling only the remaining idle gaps early.
+            # Deadlines are relative to the end of the previous gesture.
+            report['rotation'] = ['I05','I02']
+            for key in ('I01', 'I04', 'I05'):
+                clips.due = idle.slot - clips.origin + 3
+                yield from until(lambda: clips.active is not None)
+                report['rotation'].append(clips.active)
+                assert clips.active == key
                 yield from until(lambda: not clips.active)
-            report['rotation'] = ['I02','I01','I04','I02']
         if report['backend'] == 'cocoa':
             from click_voice import NORMAL, PROTEST
             voice = pet.voice

@@ -34,7 +34,7 @@ def check(condition, message):
 def builtin_manifest(digests):
     return dict(schema=1, character='funuonuo', kind='outfit', id=BUILTIN,
                 name='初始红衣', author='EclipsePeng', version='2.0.0', minimum='0.0.7',
-                action='A01', title='自然待机', action_version='2.0.0',
+                action='A01', title='自然待机', action_version='2.1.0',
                 fps=24, loop=True, baseline=371, sha256=digests, source=SOURCE)
 
 

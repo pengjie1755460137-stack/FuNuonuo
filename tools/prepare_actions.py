@@ -10,7 +10,7 @@ from PySide6.QtGui import QImage
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from actions import COUNTS, DRAG
+from actions import BLINK_FRAMES, COUNTS, DRAG
 from landing import draw_pose, lift, loop, land, BASE
 from prepare_idle import MASTER, PORTRAIT, STUDIO, display, save_frame
 
@@ -42,6 +42,14 @@ def build():
             if i==0 or (key!='I02' and i==COUNTS[key]-1):
                 assert frame.tobytes()==rest.tobytes(), (key,i)
         return save_frame(target/f'{key}-{i:03}.webp',i,frame)
+    eyes = {}
+    for i in BLINK_FRAMES:
+        frame = display(STUDIO/f'eyes/{i:03}.png')
+        base = display(STUDIO/f'A01/{i:03}.png')
+        for band in ((0,0,368,85),(0,185,368,400)):
+            assert frame.crop(band).tobytes() == base.crop(band).tobytes()
+        eyes[i] = save_frame(target/f'eye-{i:03}.webp',i,frame)
+    (target/'eyes.json').write_text(json.dumps(eyes))
     manifest = {}
     with ThreadPoolExecutor(4) as workers:
         for key, count in COUNTS.items():
