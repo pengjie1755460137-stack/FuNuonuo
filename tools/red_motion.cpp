@@ -81,8 +81,8 @@ struct Motion : Pose {
             breathe(13*look-12*h+21*bob-4*settle);
             spine+=rad(-2.1*sh+.9*bob);
             shrug+=rad(.45*sh+.7*bob);
-            pitch+=rad(-7.1*h+3.5*pulse(n-1.7)+1.2*settle);
-            roll+=rad(-5.2*h+.85*bob+1.25*settle);
+            pitch+=rad(-9.1*h+3.5*pulse(n-1.7)+1.2*settle);
+            roll+=rad(-6.7*h+.85*bob+1.25*settle);
             trail=15*(stay(n-3,6,19,52,75)-sh);
             curl=7*sh;
             lagY=13*(bob-pulse(n-3));
@@ -153,10 +153,23 @@ struct Motion : Pose {
     }
 };
 
+Img scaleAlpha(const Img &src, double alpha, int x0, int y0, int x1, int y1) {
+    Img out(src.w, src.h);
+    for (int y=y0; y<y1; y++)
+        for (int x=x0; x<x1; x++)
+            if (src(x,y).a) out(x,y) = times(src(x,y), alpha);
+    return out;
+}
+
 // Free the entire red sleeve, cuff and hand as one articulated surface.
 // The rear hair already spans the shoulder. Restore the side seam of the blouse.
 struct Sleeve {
-    Img freeArm, torso, upper;
+    Img freeArm, torso, upperArm, foreSleeve, foreHand;
+    static constexpr double SX=408., SY=768.; // shoulder anchor
+    static constexpr double EX=352., EY=876.; // elbow joint inside red puff
+    static constexpr double HX=276., HY=986.; // resting hand centre
+    static constexpr double AX=-.63, AY=.777; // rest arm axis unit vector
+
     Sleeve(const Img &coat):torso(coat) {
         auto region=mask("M224 937 L234 833 L373 712 L441 747 L427 820 Q413 849 409 866 Q390 894 392 950 L391 960 L346 1016 L312 1048 L211 1027 Z");
         for(int y=725;y<1050;y++)for(int x=207;x<445;x++){
@@ -185,56 +198,178 @@ struct Sleeve {
         a.stroke(0x421b17,5);
         for(int y=958;y<=1008;y++)for(int x=328;x<=401;x++)
             if(x>390-(y-961)*.72)freeArm(x,y)={};
-        upper=freeArm;
-        for(int y=817;y<1040;y++)for(int x=202;x<444;x++)
-            if(y>896 && hypot(x-333.,y-889.)>56)upper(x,y)={};
+
+        // Separate I05 upper sleeve (white shoulder, red stripes, V cutout),
+        // puffy red forearm+cuff, and open hand without modifying freeArm (used by A02).
+        for(int y=725;y<1045;y++)for(int x=210;x<450;x++){
+            C c=freeArm(x,y);
+            if(!c.a) continue;
+            double dx=x-EX, dy=y-EY;
+            double along=dx*AX+dy*AY;
+            double across=dx*(-AY)+dy*AX;
+
+            double rU=hypot((along+2.)/22., across/64.);
+            double uKeep=(along<0.) ? 1. : s(1.02, .84, rU);
+            if(uKeep>.001) upperArm(x,y)=times(c, uKeep);
+
+            double rF=hypot((along-6.)/36., across/52.);
+            double fKeep=(along>=6.) ? 1. : s(1.02, .86, rF);
+            if(along<-2. && c.g>110 && c.b>110) fKeep=0.;
+            if(fKeep<=.001) continue;
+
+            // Align cuff split to the real cuff rim and trim the stray skirt-seam tail.
+            double cuffAlong=dx*(-.483)+dy*.875;
+            double cuffAcross=dx*(-.875)+dy*(-.483);
+            if(cuffAlong>82. && cuffAcross<-26.) {
+                double limit=mix(-66., -32.5, s(82., 117., cuffAlong));
+                fKeep*=s(limit-4., limit+1.5, cuffAcross);
+            }
+            if(fKeep<=.001) continue;
+
+            double rim=120.5-.0016*sq(max(0., cuffAcross-12.));
+            bool isSkin=(cuffAlong>105.) && (c.r>180 && c.g>140 && c.b>130);
+            bool outerHandStub=(cuffAcross>38. && cuffAlong>rim-8.);
+            double sleeveKeep=(isSkin || outerHandStub) ? 0.
+                             : ((cuffAlong<rim-2.) ? 1. : s(rim+2.5, rim-1.5, cuffAlong));
+            double handKeep=(cuffAlong>rim-1. || isSkin) ? 1. : s(rim-9., rim-1.5, cuffAlong);
+
+            if(sleeveKeep>.001) foreSleeve(x,y)=times(c, fKeep*sleeveKeep);
+            if(handKeep>.001)   foreHand(x,y)=times(c, fKeep*handKeep);
+        }
     }
-    // Flex toward the camera, then up to the mouth. Project the forearm
-    // independently so its far edge never turns inside-out at the elbow.
+    // Bend the real striped shoulder and puffy red sleeve smoothly to the mouth,
+    // turning the hand palm-inward behind the cuff so there is no pop at rest.
     void cover(Raster &r, const Motion &m) const {
         double f=m.giggle;
-        auto elbow=m.fabric(333,889);
-        elbow.x+=55*f+13*(1-f);
-        elbow.y-=64*f+4*(1-f);
-        r.draw(upper,204,715,450,970,[&](double x,double y){
-            V q=m.fabric(x,y);
-            double w=s(747,885,y)*f;
-            q.x+=55*w;
-            q.y-=64*w;
-            return q;
-        },3);
+        auto sh=m.fabric(SX,SY), el0=m.fabric(EX,EY), ha0=m.fabric(HX,HY);
         auto mouth=m.surface(0,628);
-        double angle=mix(rad(128),atan2(mouth.y-elbow.y,mouth.x-elbow.x),f);
-        double l=mix(75,hypot(mouth.y-elbow.y,mouth.x-elbow.x)-38,f)-40*sin(PI*f);
-        Pose::Brush p(r);
-        CGContextTranslateCTM(p.c,elbow.x,elbow.y);
-        CGContextRotateCTM(p.c,angle);
-        auto shape=[&](){
-            p.M(l,-49);p.B(.67*l,-70,6,-89,-40,-48);
-            p.B(-78,-19,-67,52,-13,64);p.Q(25,91,l,51);p.Z();
+
+        double u0x=el0.x-sh.x, u0y=el0.y-sh.y;
+        double f0x=ha0.x-el0.x, f0y=ha0.y-el0.y;
+        double angU0=atan2(u0y,u0x), angF0=atan2(f0y,f0x);
+        double lenU0=hypot(u0x,u0y), lenF0=hypot(f0x,f0y);
+
+        double targetEx=sh.x+24., targetEy=sh.y+64.;
+        double targetHx=mouth.x-1., targetHy=mouth.y-2.;
+        double ex=mix(el0.x,targetEx,f)-6.*sin(PI*f);
+        double ey=mix(el0.y,targetEy,f)-8.*sin(PI*f);
+
+        double fxT=targetHx-targetEx, fyT=targetHy-targetEy;
+        double angF1=atan2(fyT,fxT), lenF1=hypot(fxT,fyT);
+        double dAngF=angF1-angF0;
+        while(dAngF>0) dAngF-=2*PI;
+
+        double fAng=clamp(f+.08*sin(PI*f), 0., 1.);
+        double angF=angF0+dAngF*fAng;
+        double sF=mix(1., lenF1/lenF0, f)*(1.-.16*sin(PI*f));
+
+        // 1. Upper arm follows a smooth quadratic spine so the white shoulder,
+        //    both diagonal red stripes and V cutout remain clear and unbroken.
+        double c0=cos(angU0), s0=sin(angU0);
+        double p0x=sh.x, p0y=sh.y, p2x=ex, p2y=ey;
+        double p1x=mix(.5*(sh.x+el0.x), sh.x-46., f);
+        double p1y=mix(.5*(sh.y+el0.y), sh.y+48., f);
+        auto evalSpine=[&](double t)->array<double,4>{
+            double mt=1.-t;
+            double bx=mt*mt*p0x+2*mt*t*p1x+t*t*p2x;
+            double by=mt*mt*p0y+2*mt*t*p1y+t*t*p2y;
+            double tx=2*mt*(p1x-p0x)+2*t*(p2x-p1x);
+            double ty=2*mt*(p1y-p0y)+2*t*(p2y-p1y);
+            double tl=max(1e-6, hypot(tx,ty));
+            return {bx, by, tx/tl, ty/tl};
         };
-        shape();p.repeat(0xd74750,0x481818,5.8);
-        CGContextSaveGState(p.c);shape();CGContextClip(p.c);
-        for (int i=1;i<=14;i++) {
-            shape();
-            p.stroke(0x70141d,3*i,.029);
+        auto startT=evalSpine(0.);
+
+        r.draw(upperArm,200,720,450,960,[&](double x,double y){
+            V v=m.fabric(x,y);
+            double dx=v.x-sh.x, dy=v.y-sh.y;
+            double la=dx*c0+dy*s0, lp=-dx*s0+dy*c0;
+            double nx, ny;
+            if(la<=0.) {
+                double w=s(-26.,0.,la);
+                double tx=mix(c0,startT[2],w), ty=mix(s0,startT[3],w);
+                double tl=hypot(tx,ty); tx/=tl; ty/=tl;
+                nx=p0x+la*tx-lp*ty;
+                ny=p0y+la*ty+lp*tx;
+            } else {
+                double t=clamp(la/lenU0, 0., 1.15), tc=min(t, 1.);
+                auto sp=evalSpine(tc);
+                double bx=sp[0]+max(0.,t-1.)*lenU0*sp[2]*(1.-f);
+                double by=sp[1]+max(0.,t-1.)*lenU0*sp[3]*(1.-f);
+                double lpS=lp*mix(1., .46, f*s(.48,1.,tc));
+                nx=bx-lpS*sp[3];
+                ny=by+lpS*sp[2];
+            }
+            return V{nx, ny, v.z*(1.-.14*f*s(58.,112.,la))};
+        },3);
+
+        // 2. Forearm uses the original puffy red sleeve and cuff, crossfading
+        //    the open paw to a cupped back-of-hand behind the cuff as it turns.
+        double cF0=cos(angF0), sF0=sin(angF0), cF=cos(angF), sFsin=sin(angF);
+        auto mapFore=[&](double la,double lp)->pair<double,double>{
+            double sleeveEnd=90., laS;
+            if(la<=0.) {
+                laS=la*mix(1., .76, f);
+            } else if(la<=sleeveEnd) {
+                laS=la*((lenF0*sF-(lenF0-sleeveEnd))/sleeveEnd);
+            } else {
+                laS=(lenF0*sF-(lenF0-sleeveEnd))+(la-sleeveEnd)*mix(1.,.96,f);
+            }
+            double taper=mix(mix(1.,.73,f), mix(1.,.86,f), s(-16.,72.,la));
+            double lpS=lp*((la>sleeveEnd) ? mix(1.,.94,f) : taper);
+            return {ex+laS*cF-lpS*sFsin, ey+laS*sFsin+lpS*cF};
+        };
+        auto mapUV=[&](double x,double y)->V{
+            V v=m.fabric(x,y);
+            double dx=v.x-el0.x, dy=v.y-el0.y;
+            double la=dx*cF0+dy*sF0, lp=-dx*sF0+dy*cF0;
+            auto [nx,ny]=mapFore(la,lp);
+            double shade=1.+f*clamp(-lp/58.,-1.,1.)*.14*s(110.,72.,la);
+            return V{nx, ny, v.z*shade};
+        };
+
+        double cupAlpha=s(.46,.80,f), openAlpha=1.-cupAlpha;
+        if(openAlpha>.999) {
+            r.draw(foreHand,225,920,365,1045,mapUV,3);
+        } else if(openAlpha>.005) {
+            Img faded=scaleAlpha(foreHand,openAlpha,225,920,365,1045);
+            r.draw(faded,225,920,365,1045,mapUV,3);
         }
-        p.M(-65,-27);p.Q(-10,-78,l,-46);p.Q(l*.63,-45,l*.42,-21);
-        p.Q(l*.16,-36,-33,2);p.Z();p.fill(0xff8580,.34);
-        p.M(-67,-31);p.Q(-26,7,l*.6,12);p.Q(3,13,-51,41);p.Z();p.fill(0xff6269,.37);
-        p.M(-72,6);p.Q(-8,57,l,16);p.L(l,78);p.L(-62,74);p.Z();p.fill(0x971c2c,.43);
-        p.M(l*.17,60);p.Q(l*.72,38,l*.82,-17);p.L(l+4,-41);p.L(l+4,65);p.Z();p.fill(0x8f1625,.35);
-        CGContextRestoreGState(p.c);
-        CGContextTranslateCTM(p.c,l,0);
-        CGContextRotateCTM(p.c,.15*f);
-        p.M(4,-41);p.B(61,-54,84,-15,64,4);p.B(74,30,50,52,6,44);
-        p.Z();p.repeat(0xffebe3,0x321612,5.5);
-        p.M(18,35);p.Q(56,41,64,9);p.Q(55,26,18,22);p.Z();p.fill(0xefbcad,.61);
-        p.M(65,6);p.Q(60,1,53,1);p.stroke(0x492422,3.8);
-        p.M(-10,-54);p.Q(-1,-61,12,-58);p.Q(26,-7,16,55);
-        p.Q(5,60,-9,56);p.Q(0,4,-10,-54);p.Z();p.repeat(0xcc3343,0x551820,5.6);
-        p.M(-6,-50);p.Q(6,-54,10,-50);p.L(14,-17);p.Q(7,-44,-6,-42);p.Z();p.fill(0xff817e,.73);
-        p.M(-5,24);p.L(16,17);p.L(14,52);p.L(-5,53);p.Z();p.fill(0x921422,.48);
+        if(cupAlpha>.005) {
+            auto [cx,cy]=mapFore(110.,2.);
+            auto [tx,ty]=mapFore(141.,2.);
+            Pose::Brush h(r);
+            CGContextTranslateCTM(h.c,cx,cy);
+            CGContextRotateCTM(h.c,atan2(ty-cy,tx-cx));
+            double L=52., W=31.5;
+            auto handShape=[&](){
+                h.M(-4,-W);
+                h.B(L*.48,-W*1.22,L*1.04,-W*.72,L,2);
+                h.B(L*.96,W*.84,L*.52,W*1.16,-4,W*.94);
+                h.Z();
+            };
+            handShape(); h.fill(0xffebe3,cupAlpha);
+            CGContextSaveGState(h.c); handShape(); CGContextClip(h.c);
+            h.M(-4,W*.42); h.Q(L*.50,W*.78,L*.93,2); h.L(L+8,W+12); h.L(-8,W+10); h.Z();
+            h.fill(0xf0c2b5,.48*cupAlpha);
+            h.M(-6,-W-4); h.L(11,-W-4); h.Q(14,0,9,W+4); h.L(-6,W+4); h.Z();
+            h.fill(0xd99b91,.22*cupAlpha);
+            CGContextRestoreGState(h.c);
+            handShape(); h.stroke(0x321612,5.4,cupAlpha);
+        }
+        r.draw(foreSleeve,210,800,440,1030,mapUV,3);
+
+        double seamAlpha=s(.36,.72,f);
+        if(seamAlpha>.001) {
+            Pose::Brush b(r);
+            const int N=28;
+            for(int k=0;k<=N;k++){
+                double th=mix(-.10,PI+.16,k/(double)N);
+                auto [px,py]=mapFore(5.-31.5*sin(th), -49.5*cos(th));
+                if(k==0) b.M(px,py); else b.L(px,py);
+            }
+            b.stroke(0x3a1814,5.2,seamAlpha*.94);
+        }
     }
     void paint(Raster &r,const Motion &m) const {
         auto pivot=m.fabric(410,804);
