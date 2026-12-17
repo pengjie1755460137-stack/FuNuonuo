@@ -173,18 +173,22 @@ class ActionTests(unittest.TestCase):
         matte = Image.new('RGBA', (368, 400), (255, 255, 255, 255))
         def frame(i):
             return Image.alpha_composite(matte, Image.open(a.folder/f'I05-{i:03}.webp').convert('RGBA')).convert('RGB')
-        # Ensure arm engagement (8->9) and release (74->75) have no sudden pop.
-        for i, j in ((8, 9), (74, 75)):
+        # Ensure anticipation/engagement/release/settle boundaries have no sudden pop.
+        for i, j in ((0, 1), (8, 9), (74, 75), (82, 83)):
             mean = sum(ImageStat.Stat(ImageChops.difference(frame(i), frame(j))).mean) / 3
             self.assertLess(mean, 2.0, (i, j, mean))
-        # At the peak giggle pose (#030), the outer-left shoulder retains white blouse
+        # At the peak giggle pose (#031), the outer-left shoulder retains white blouse
         # pixels alongside the raised red sleeve (not erased into a solid red tube).
-        peak = Image.open(a.folder/'I05-030.webp').convert('RGBA')
-        shoulder = [peak.getpixel((x, y)) for y in range(214, 240) for x in range(118, 146)]
+        peak = Image.open(a.folder/'I05-031.webp').convert('RGBA')
+        shoulder = [peak.getpixel((x, y)) for y in range(214, 244) for x in range(114, 146)]
         white_blouse = [p for p in shoulder if p[3] > 220 and p[0] > 215 and p[1] > 195 and p[2] > 185]
         red_sleeve = [p for p in shoulder if p[3] > 220 and p[0] > 170 and p[1] < 105]
         self.assertGreaterEqual(len(white_blouse), 20)
         self.assertGreaterEqual(len(red_sleeve), 40)
+        # Viewer-right white sleeve participates in the unified body chain (not frozen).
+        right_arm = (215, 235, 290, 315)
+        right_diff = sum(ImageStat.Stat(ImageChops.difference(frame(0).crop(right_arm), frame(31).crop(right_arm))).mean) / 3
+        self.assertGreater(right_diff, 3.0)
 
     def test_lift_boundary(self):
         a=self.actions

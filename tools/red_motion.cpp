@@ -22,7 +22,7 @@ double nod(double n) {
 // its collar, fringe spring and lighting. Never reset just the face.
 struct Motion : Pose {
     bool idle=false;
-    double grin=0, giggle=0, curl=0, lagY=0, bowLag=0;
+    double grin=0, curl=0, lagY=0, bowLag=0;
     double sway=0, trail=0, cloth=0, swing=0, arm=0, wrist=0;
     Motion(const string &key, int n) : Pose(0) {
         if (key=="A01" || key=="eyes") {
@@ -59,36 +59,6 @@ struct Motion : Pose {
             bowLag=6.2*(delay(.31)-b);
             auto blink=[&](int at){return s(at-3,at,n)*(1-s(at+1,at+4,n));};
             close=key=="A01"?blink(75):blink(37)+blink(94);
-        } else if (key=="I05") {
-            // She notices something amusing, stifles two uneven chuckles,
-            // holds the smile for a beat, then lets her sleeve fall.
-            auto pulse=[](double f){
-                return stay(f,23,30,30,37)+.72*stay(f,36,42,43,52);
-            };
-            double a=stay(n,8,25,53,75), bob=pulse(n);
-            double h=stay(n,11,29,49,70);
-            double sh=stay(n,6,19,52,75);
-            double look=stay(n,0,9,12,21);
-            double settle=stay(n,64,71,71,83);
-            giggle=a;
-            grin=stay(n,17,23,47,54);
-            close=stay(n,11,19,48,61);
-            wake+=.77*look-.27*h;
-            gaze-=.95*look;
-            smile+=2.7*stay(n,5,17,57,77);
-            sway=-17*sh+6*settle;
-            socket.x+=sway;
-            breathe(13*look-12*h+21*bob-4*settle);
-            spine+=rad(-2.1*sh+.9*bob);
-            shrug+=rad(.45*sh+.7*bob);
-            pitch+=rad(-9.1*h+3.5*pulse(n-1.7)+1.2*settle);
-            roll+=rad(-6.7*h+.85*bob+1.25*settle);
-            trail=15*(stay(n-3,6,19,52,75)-sh);
-            curl=7*sh;
-            lagY=13*(bob-pulse(n-3));
-            swing=5*sh+6*pulse(n-2.5);
-            cloth=6*sh-4*settle;
-            bowLag=8*(bob-pulse(n-2));
         } else if (key=="I04") {
             double dip=nod(n);
             breathe(-14*nod(n-1));
@@ -164,12 +134,7 @@ Img scaleAlpha(const Img &src, double alpha, int x0, int y0, int x1, int y1) {
 // Free the entire red sleeve, cuff and hand as one articulated surface.
 // The rear hair already spans the shoulder. Restore the side seam of the blouse.
 struct Sleeve {
-    Img freeArm, torso, upperArm, foreSleeve, foreHand;
-    static constexpr double SX=408., SY=768.; // shoulder anchor
-    static constexpr double EX=352., EY=876.; // elbow joint inside red puff
-    static constexpr double HX=276., HY=986.; // resting hand centre
-    static constexpr double AX=-.63, AY=.777; // rest arm axis unit vector
-
+    Img freeArm, torso;
     Sleeve(const Img &coat):torso(coat) {
         auto region=mask("M224 937 L234 833 L373 712 L441 747 L427 820 Q413 849 409 866 Q390 894 392 950 L391 960 L346 1016 L312 1048 L211 1027 Z");
         for(int y=725;y<1050;y++)for(int x=207;x<445;x++){
@@ -198,178 +163,6 @@ struct Sleeve {
         a.stroke(0x421b17,5);
         for(int y=958;y<=1008;y++)for(int x=328;x<=401;x++)
             if(x>390-(y-961)*.72)freeArm(x,y)={};
-
-        // Separate I05 upper sleeve (white shoulder, red stripes, V cutout),
-        // puffy red forearm+cuff, and open hand without modifying freeArm (used by A02).
-        for(int y=725;y<1045;y++)for(int x=210;x<450;x++){
-            C c=freeArm(x,y);
-            if(!c.a) continue;
-            double dx=x-EX, dy=y-EY;
-            double along=dx*AX+dy*AY;
-            double across=dx*(-AY)+dy*AX;
-
-            double rU=hypot((along+2.)/22., across/64.);
-            double uKeep=(along<0.) ? 1. : s(1.02, .84, rU);
-            if(uKeep>.001) upperArm(x,y)=times(c, uKeep);
-
-            double rF=hypot((along-6.)/36., across/52.);
-            double fKeep=(along>=6.) ? 1. : s(1.02, .86, rF);
-            if(along<-2. && c.g>110 && c.b>110) fKeep=0.;
-            if(fKeep<=.001) continue;
-
-            // Align cuff split to the real cuff rim and trim the stray skirt-seam tail.
-            double cuffAlong=dx*(-.483)+dy*.875;
-            double cuffAcross=dx*(-.875)+dy*(-.483);
-            if(cuffAlong>82. && cuffAcross<-26.) {
-                double limit=mix(-66., -32.5, s(82., 117., cuffAlong));
-                fKeep*=s(limit-4., limit+1.5, cuffAcross);
-            }
-            if(fKeep<=.001) continue;
-
-            double rim=120.5-.0016*sq(max(0., cuffAcross-12.));
-            bool isSkin=(cuffAlong>105.) && (c.r>180 && c.g>140 && c.b>130);
-            bool outerHandStub=(cuffAcross>38. && cuffAlong>rim-8.);
-            double sleeveKeep=(isSkin || outerHandStub) ? 0.
-                             : ((cuffAlong<rim-2.) ? 1. : s(rim+2.5, rim-1.5, cuffAlong));
-            double handKeep=(cuffAlong>rim-1. || isSkin) ? 1. : s(rim-9., rim-1.5, cuffAlong);
-
-            if(sleeveKeep>.001) foreSleeve(x,y)=times(c, fKeep*sleeveKeep);
-            if(handKeep>.001)   foreHand(x,y)=times(c, fKeep*handKeep);
-        }
-    }
-    // Bend the real striped shoulder and puffy red sleeve smoothly to the mouth,
-    // turning the hand palm-inward behind the cuff so there is no pop at rest.
-    void cover(Raster &r, const Motion &m) const {
-        double f=m.giggle;
-        auto sh=m.fabric(SX,SY), el0=m.fabric(EX,EY), ha0=m.fabric(HX,HY);
-        auto mouth=m.surface(0,628);
-
-        double u0x=el0.x-sh.x, u0y=el0.y-sh.y;
-        double f0x=ha0.x-el0.x, f0y=ha0.y-el0.y;
-        double angU0=atan2(u0y,u0x), angF0=atan2(f0y,f0x);
-        double lenU0=hypot(u0x,u0y), lenF0=hypot(f0x,f0y);
-
-        double targetEx=sh.x+24., targetEy=sh.y+64.;
-        double targetHx=mouth.x-1., targetHy=mouth.y-2.;
-        double ex=mix(el0.x,targetEx,f)-6.*sin(PI*f);
-        double ey=mix(el0.y,targetEy,f)-8.*sin(PI*f);
-
-        double fxT=targetHx-targetEx, fyT=targetHy-targetEy;
-        double angF1=atan2(fyT,fxT), lenF1=hypot(fxT,fyT);
-        double dAngF=angF1-angF0;
-        while(dAngF>0) dAngF-=2*PI;
-
-        double fAng=clamp(f+.08*sin(PI*f), 0., 1.);
-        double angF=angF0+dAngF*fAng;
-        double sF=mix(1., lenF1/lenF0, f)*(1.-.16*sin(PI*f));
-
-        // 1. Upper arm follows a smooth quadratic spine so the white shoulder,
-        //    both diagonal red stripes and V cutout remain clear and unbroken.
-        double c0=cos(angU0), s0=sin(angU0);
-        double p0x=sh.x, p0y=sh.y, p2x=ex, p2y=ey;
-        double p1x=mix(.5*(sh.x+el0.x), sh.x-46., f);
-        double p1y=mix(.5*(sh.y+el0.y), sh.y+48., f);
-        auto evalSpine=[&](double t)->array<double,4>{
-            double mt=1.-t;
-            double bx=mt*mt*p0x+2*mt*t*p1x+t*t*p2x;
-            double by=mt*mt*p0y+2*mt*t*p1y+t*t*p2y;
-            double tx=2*mt*(p1x-p0x)+2*t*(p2x-p1x);
-            double ty=2*mt*(p1y-p0y)+2*t*(p2y-p1y);
-            double tl=max(1e-6, hypot(tx,ty));
-            return {bx, by, tx/tl, ty/tl};
-        };
-        auto startT=evalSpine(0.);
-
-        r.draw(upperArm,200,720,450,960,[&](double x,double y){
-            V v=m.fabric(x,y);
-            double dx=v.x-sh.x, dy=v.y-sh.y;
-            double la=dx*c0+dy*s0, lp=-dx*s0+dy*c0;
-            double nx, ny;
-            if(la<=0.) {
-                double w=s(-26.,0.,la);
-                double tx=mix(c0,startT[2],w), ty=mix(s0,startT[3],w);
-                double tl=hypot(tx,ty); tx/=tl; ty/=tl;
-                nx=p0x+la*tx-lp*ty;
-                ny=p0y+la*ty+lp*tx;
-            } else {
-                double t=clamp(la/lenU0, 0., 1.15), tc=min(t, 1.);
-                auto sp=evalSpine(tc);
-                double bx=sp[0]+max(0.,t-1.)*lenU0*sp[2]*(1.-f);
-                double by=sp[1]+max(0.,t-1.)*lenU0*sp[3]*(1.-f);
-                double lpS=lp*mix(1., .46, f*s(.48,1.,tc));
-                nx=bx-lpS*sp[3];
-                ny=by+lpS*sp[2];
-            }
-            return V{nx, ny, v.z*(1.-.14*f*s(58.,112.,la))};
-        },3);
-
-        // 2. Forearm uses the original puffy red sleeve and cuff, crossfading
-        //    the open paw to a cupped back-of-hand behind the cuff as it turns.
-        double cF0=cos(angF0), sF0=sin(angF0), cF=cos(angF), sFsin=sin(angF);
-        auto mapFore=[&](double la,double lp)->pair<double,double>{
-            double sleeveEnd=90., laS;
-            if(la<=0.) {
-                laS=la*mix(1., .76, f);
-            } else if(la<=sleeveEnd) {
-                laS=la*((lenF0*sF-(lenF0-sleeveEnd))/sleeveEnd);
-            } else {
-                laS=(lenF0*sF-(lenF0-sleeveEnd))+(la-sleeveEnd)*mix(1.,.96,f);
-            }
-            double taper=mix(mix(1.,.73,f), mix(1.,.86,f), s(-16.,72.,la));
-            double lpS=lp*((la>sleeveEnd) ? mix(1.,.94,f) : taper);
-            return {ex+laS*cF-lpS*sFsin, ey+laS*sFsin+lpS*cF};
-        };
-        auto mapUV=[&](double x,double y)->V{
-            V v=m.fabric(x,y);
-            double dx=v.x-el0.x, dy=v.y-el0.y;
-            double la=dx*cF0+dy*sF0, lp=-dx*sF0+dy*cF0;
-            auto [nx,ny]=mapFore(la,lp);
-            double shade=1.+f*clamp(-lp/58.,-1.,1.)*.14*s(110.,72.,la);
-            return V{nx, ny, v.z*shade};
-        };
-
-        double cupAlpha=s(.46,.80,f), openAlpha=1.-cupAlpha;
-        if(openAlpha>.999) {
-            r.draw(foreHand,225,920,365,1045,mapUV,3);
-        } else if(openAlpha>.005) {
-            Img faded=scaleAlpha(foreHand,openAlpha,225,920,365,1045);
-            r.draw(faded,225,920,365,1045,mapUV,3);
-        }
-        if(cupAlpha>.005) {
-            auto [cx,cy]=mapFore(110.,2.);
-            auto [tx,ty]=mapFore(141.,2.);
-            Pose::Brush h(r);
-            CGContextTranslateCTM(h.c,cx,cy);
-            CGContextRotateCTM(h.c,atan2(ty-cy,tx-cx));
-            double L=52., W=31.5;
-            auto handShape=[&](){
-                h.M(-4,-W);
-                h.B(L*.48,-W*1.22,L*1.04,-W*.72,L,2);
-                h.B(L*.96,W*.84,L*.52,W*1.16,-4,W*.94);
-                h.Z();
-            };
-            handShape(); h.fill(0xffebe3,cupAlpha);
-            CGContextSaveGState(h.c); handShape(); CGContextClip(h.c);
-            h.M(-4,W*.42); h.Q(L*.50,W*.78,L*.93,2); h.L(L+8,W+12); h.L(-8,W+10); h.Z();
-            h.fill(0xf0c2b5,.48*cupAlpha);
-            h.M(-6,-W-4); h.L(11,-W-4); h.Q(14,0,9,W+4); h.L(-6,W+4); h.Z();
-            h.fill(0xd99b91,.22*cupAlpha);
-            CGContextRestoreGState(h.c);
-            handShape(); h.stroke(0x321612,5.4,cupAlpha);
-        }
-        r.draw(foreSleeve,210,800,440,1030,mapUV,3);
-
-        double seamAlpha=s(.36,.72,f);
-        if(seamAlpha>.001) {
-            Pose::Brush b(r);
-            const int N=28;
-            for(int k=0;k<=N;k++){
-                double th=mix(-.10,PI+.16,k/(double)N);
-                auto [px,py]=mapFore(5.-31.5*sin(th), -49.5*cos(th));
-                if(k==0) b.M(px,py); else b.L(px,py);
-            }
-            b.stroke(0x3a1814,5.2,seamAlpha*.94);
-        }
     }
     void paint(Raster &r,const Motion &m) const {
         auto pivot=m.fabric(410,804);
@@ -391,13 +184,578 @@ struct Sleeve {
     }
 };
 
+// Unified whole-body choreography for I05 (84 frames, 24fps, exact rest at 0 and 83).
+// One connected kinematic chain:
+//   planted feet -> knees/thighs/hips (lean + soft vertical spring) -> thorax (twist, spine, shrug, resp)
+//   -> neck/head (dir, turn, pitch, roll) + BOTH arms (left red sleeve + right white sleeve)
+//   -> subtle secondary follow-through on rear hair, chest bow, skirt hem, and right wrist.
+struct GigglePose : Pose {
+    double grin=0, eyeLift=0, armL=0, armRelease=0;
+    double chuckle=0, chuckleLag=0, antic=0, settleWave=0;
+    double hipSpring=0;
+    double rightArm=0, rightWrist=0;
+    double shLiftL=0, shFwdL=0;
+    double trail=0, curl=0, lagY=0, cloth=0, swing=0, bowLag=0;
+    // Cached forearm segment for soft cloth ambient occlusion on torsoBoth
+    double shadowEx=0, shadowEy=0, shadowHx=0, shadowHy=0, shadowWeight=0;
+
+    static double chuckleCurve(double f) {
+        // Two uneven, clearly readable chest-driven stifled chuckles (#25..#50).
+        return stay(f, 25, 31, 31, 37) + 0.72 * stay(f, 36, 41, 42, 49);
+    }
+
+    GigglePose(int n) : Pose(0) {
+        if (n <= 0 || n >= 83) return;
+
+        // 1. Playful anticipation (#000..#015, peak #008):
+        //    Spots something amusing, settles softly down-right as a readable whole-body wind-up.
+        antic = stay(n, 0, 8, 8, 16);
+        double look = stay(n, 0, 7, 10, 18);
+
+        // 2. Tightly coupled engagement chain (1-2 frame organic lead/follow, NEVER decoupled!):
+        //    Torso/weight & shoulder lead (#8..#23) -> Left arm sweeps up (#9..#24) -> Head meets hand (#10..#25).
+        //    Release unwinds TOGETHER (#51..#75): shoulder, arm, head & torso exhale back; eyes open (#55..#65)
+        //    just as hand begins peeling away from her smile.
+        double eTorso = stay(n,  8, 23, 52, 75);
+        double eArm   = stay(n,  9, 24, 51, 74);
+        double eHead  = stay(n, 10, 25, 51, 74);
+        double settle = stay(n, 67, 73, 73, 82);
+        settleWave = settle;
+
+        armL = eArm;
+        armRelease = s(46.0, 54.0, (double)n);
+
+        // 3. Chest-driven twin chuckles (#25..#49) + natural 1.3-frame & 2.4-frame secondary inertia
+        chuckle = chuckleCurve(n);
+        chuckleLag = chuckleCurve(n - 1.3);
+        double cLag2 = chuckleCurve(n - 2.4);
+
+        // 4. Unified 3D weight shift & torso chain (strictly relative to Pose(0) baseline
+        //    so frames 00->01 and 82->83 have ZERO discontinuity!)
+        double dLean   = 0.18 * antic - 0.38 * eTorso - 0.10 * chuckle + 0.05 * settle;
+        double dTwist  = rad(-2.6 * antic + 6.2 * eTorso + 1.8 * chuckle - 0.7 * settle);
+        double dSpine  = rad(1.5 * antic - 2.8 * eTorso - 1.4 * chuckle + 0.6 * settle);
+        double dShrug  = rad(-1.1 * antic + 1.5 * eTorso + 2.8 * chuckle - 0.5 * settle);
+        double dResp   = -6.5 * antic - 6.0 * eTorso + 15.5 * chuckle - 2.5 * settle;
+        double dDir    = 0.04 * antic - 0.11 * eHead - 0.025 * chuckleLag + 0.018 * settle;
+
+        lean  += dLean;
+        twist += dTwist;
+        spine += dSpine;
+        shrug += dShrug;
+        resp  += dResp;
+        hipSpring = -2.2 * antic - 2.0 * eTorso + 5.5 * chuckle - 0.8 * settle;
+
+        dir  += dDir;
+        turn += dTwist + rad(16.0) * dDir;
+
+        socket.x += 22.5 * dLean + 4.0 * dDir;
+        socket.y -= dResp;
+
+        pitch += dShrug + rad(2.2 * antic - 8.2 * eHead - 1.3 * chuckleLag + 1.1 * settle);
+        roll  += dSpine + rad(2.0 * antic - 5.0 * eHead - 1.8 * chuckleLag + 0.9 * settle);
+
+        shLiftL = -3.5 * antic + 11.5 * eTorso + 6.5 * chuckle;
+        shFwdL  = -2.5 * antic + 6.0 * eTorso + 2.0 * chuckle;
+
+        // 5. Sympathetic viewer-right arm (white sleeve) on the EXACT same body chain:
+        double eRight    = stay(n, 9, 25, 52, 75);
+        double eRightLag = stay(n - 1.8, 9, 25, 52, 75);
+        rightArm   = rad(-5.5 * antic + 10.0 * eRight + 5.8 * chuckle - 1.6 * settle);
+        rightWrist = rad(-3.0 * antic + 11.5 * eRightLag + 5.0 * chuckleLag - 1.8 * settle);
+
+        // 6. Synchronized facial performance (deltas relative to Pose(0)):
+        gaze   += -0.90 * look;
+        wake   += 0.60 * look - 0.25 * eHead;
+        close   = stay(n, 12, 21, 55, 66);
+        smile  += 2.6 * stay(n, 5, 19, 58, 78);
+        grin    = stay(n, 16, 24, 51, 62);
+        eyeLift = grin * (1.0 + 0.18 * chuckle);
+
+        // 7. Gentle secondary lag ONLY on hair, skirt hem, and chest bow
+        double dLeanLag = 0.18 * stay(n - 2.5, 0, 8, 8, 16)
+                        - 0.38 * stay(n - 2.5, 8, 23, 52, 75)
+                        - 0.10 * cLag2
+                        + 0.05 * stay(n - 2.5, 67, 73, 73, 82);
+        double ddLean = dLeanLag - dLean;
+        trail  = 25.0 * ddLean;
+        curl   = 5.5 * eTorso + 4.0 * cLag2;
+        lagY   = 11.0 * (chuckle - cLag2);
+        swing  = 4.0 * eTorso + 6.5 * cLag2;
+        cloth  = 15.0 * ddLean - 2.5 * settle;
+        bowLag = 7.5 * (chuckle - chuckleLag);
+    }
+
+    V fabric(double x, double y, bool applyArmAO=false) const {
+        V q = dress(x, y);
+        double side = x - 554.0;
+        double skirt = s(814.0, 1150.0, y);
+        // Gentle hip/waist vertical spring so the whole torso & skirt share the chuckle bounce above planted shoes!
+        double hipMask = s(754.0, 1080.0, y) * s(1185.0, 1020.0, y);
+        q.y -= hipSpring * hipMask;
+        // Soft cloth lag at skirt hem
+        q.x += skirt * cloth;
+        q.y += skirt * side * cloth * 0.0008;
+        q.x += copysign(swing, side) * s(149.0, 248.0, abs(side)) * s(735.0, 920.0, y) * s(1070.0, 997.0, y);
+        // Natural clavicle lift on left blouse shoulder as right arm lifts
+        double shMask = s(495.0, 395.0, x) * s(845.0, 740.0, y);
+        q.y -= shLiftL * 0.45 * shMask;
+        q.x += shFwdL  * 0.35 * shMask;
+
+        // Soft, grounded per-vertex ambient occlusion strictly inside the blouse/skirt where raised forearm overlaps!
+        if (applyArmAO && shadowWeight > 0.001) {
+            double vx = shadowHx - shadowEx, vy = shadowHy - shadowEy;
+            double len2 = max(1.0, vx * vx + vy * vy);
+            double px = q.x - (shadowEx + 6.0), py = q.y - (shadowEy + 10.0);
+            double t = clamp((px * vx + py * vy) / len2, 0.0, 1.0);
+            double dist = hypot(px - t * vx, py - t * vy);
+            double ao = 1.0 - shadowWeight * 0.13 * s(64.0, 22.0, dist);
+            q.z *= ao;
+        }
+        return q;
+    }
+
+    V locks(double x, double y) const {
+        V q = rear(x, y);
+        double w = s(616.0, 1061.0, y);
+        q.x += w * (trail + (x < 554.0 ? -1.0 : 1.0) * swing * 0.58);
+        q.y += w * (trail * 0.28 - lagY * (x < 554.0 ? 1.0 : 0.80));
+        q.x += w * (x < 554.0 ? -curl : curl * 0.72);
+        return q;
+    }
+};
+
+struct DualSleeves {
+    Img torsoBoth;
+    Img leftFree, leftUpper, leftForeSleeve, leftForeHand;
+    Img rightFree;
+
+    static constexpr double SX = 408.0, SY = 768.0;
+    static constexpr double EX = 352.0, EY = 876.0;
+    static constexpr double HX = 276.0, HY = 986.0;
+    static constexpr double AX = -0.63, AY = 0.777;
+
+    static constexpr double RSX = 694.0, RSY = 788.0;
+    static constexpr double RAX = 0.62, RAY = 0.785;
+
+    DualSleeves(const Img &coat) : torsoBoth(coat) {
+        // 1. Viewer-left arm (red sleeve) & left torso restoration
+        auto lReg = mask("M224 937 L234 833 L373 712 L441 747 L427 820 Q413 849 409 866 Q390 894 392 950 L391 960 L346 1016 L312 1048 L211 1027 Z");
+        for (int y=725; y<1050; y++) for (int x=207; x<445; x++) {
+            if (y>967 && y<1019 && x>321 && x<393) {
+                double edge = 390.0 - (y - 961.0) * 0.701;
+                if (x >= edge) {
+                    if (x < edge + 5) torsoBoth(x, y) = rgb(0x401712);
+                    else if (x < edge + 16) torsoBoth(x, y) = coat(x + 13, y);
+                    continue;
+                }
+            }
+            if (!lReg(x, y).a) continue;
+            C c = coat(x, y);
+            leftFree(x, y)  = times(c, lReg(x, y).a / 255.0);
+            torsoBoth(x, y) = times(c, 1.0 - lReg(x, y).a / 255.0);
+        }
+        {
+            Art p(torsoBoth);
+            p.path("M436 741 Q419 766 417 808 L407 858 Q382 900 393 962 L412 952 L430 853 L450 774 Z");
+            p.fill(0xf7e4da);
+            p.path("M430 741 Q409 772 407 865 Q382 904 391 962 L355 1005");
+            p.stroke(0x351915, 5);
+            p.path("M390 962 Q411 954 442 953"); p.stroke(0x521217, 5);
+            p.path("M408 865 Q428 847 460 839"); p.stroke(0x481c18, 5);
+        }
+        {
+            Art a(leftFree);
+            a.path("M439 751 Q415 843 409 863 Q385 900 392 954 L351 1001");
+            a.stroke(0x421b17, 5);
+        }
+        for (int y=958; y<=1008; y++) for (int x=328; x<=401; x++)
+            if (x > 390.0 - (y - 961.0) * 0.72) leftFree(x, y) = {};
+
+        // 2. Viewer-right arm (white sleeve) & right torso restoration
+        auto rReg = mask("M666 746 L732 718 L868 842 L898 950 L875 1038 L782 1044 L746 1008 L715 958 Q721 912 703 866 Q692 820 666 746 Z");
+        for (int y=720; y<1050; y++) for (int x=660; x<902; x++) {
+            if (y > 958 && y < 1020 && x > 714 && x < 785) {
+                double edge = 716.0 + (y - 958.0) * 0.70;
+                if (x <= edge) {
+                    if (x > edge - 5) torsoBoth(x, y) = rgb(0x401712);
+                    else if (x > edge - 16) torsoBoth(x, y) = coat(x - 12, y);
+                    continue;
+                }
+            }
+            if (!rReg(x, y).a) continue;
+            C c = coat(x, y);
+            rightFree(x, y) = times(c, rReg(x, y).a / 255.0);
+            torsoBoth(x, y) = times(c, 1.0 - rReg(x, y).a / 255.0);
+        }
+        {
+            Art p(torsoBoth);
+            p.path("M666 746 Q685 772 690 816 L703 868 Q724 906 713 960 L692 952 L676 854 L656 774 Z");
+            p.fill(0xf7e4da);
+            p.path("M674 745 Q694 776 702 866 Q724 906 714 960 L752 1006");
+            p.stroke(0x351915, 5);
+            p.path("M715 960 Q695 953 665 952"); p.stroke(0x521217, 5);
+            p.path("M701 866 Q681 848 650 840"); p.stroke(0x481c18, 5);
+        }
+        {
+            Art ra(rightFree);
+            ra.path("M669 752 Q694 840 703 866 Q723 905 715 955 L750 1000");
+            ra.stroke(0x421b17, 5);
+        }
+        for (int y=956; y<=1008; y++) for (int x=712; x<=778; x++)
+            if (x < 716.0 + (y - 958.0) * 0.72) rightFree(x, y) = {};
+
+        // 3. Split leftFree into I05 articulated sub-layers
+        for (int y=725; y<1045; y++) for (int x=210; x<450; x++) {
+            C c = leftFree(x, y);
+            if (!c.a) continue;
+            double dx = x - EX, dy = y - EY;
+            double along  = dx * AX + dy * AY;
+            double across = dx * (-AY) + dy * AX;
+
+            double rU = hypot((along + 2.0) / 22.0, across / 64.0);
+            double uKeep = (along < 0.0) ? 1.0 : s(1.02, 0.84, rU);
+            if (uKeep > 0.001) leftUpper(x, y) = times(c, uKeep);
+
+            double rF = hypot((along - 6.0) / 36.0, across / 52.0);
+            double fKeep = (along >= 6.0) ? 1.0 : s(1.02, 0.86, rF);
+            if (along < -2.0 && c.g > 110 && c.b > 110) fKeep = 0.0;
+            if (fKeep <= 0.001) continue;
+
+            double cuffAlong  = dx * (-0.483) + dy * 0.875;
+            double cuffAcross = dx * (-0.875) + dy * (-0.483);
+            if (cuffAlong > 82.0 && cuffAcross < -26.0) {
+                double limit = mix(-66.0, -32.5, s(82.0, 117.0, cuffAlong));
+                fKeep *= s(limit - 4.0, limit + 1.5, cuffAcross);
+            }
+            if (fKeep <= 0.001) continue;
+
+            double rim = 120.5 - 0.0016 * sq(max(0.0, cuffAcross - 12.0));
+            bool isSkin = (cuffAlong > 105.0) && (c.r > 180 && c.g > 140 && c.b > 130);
+            bool outerHandStub = (cuffAcross > 38.0 && cuffAlong > rim - 8.0);
+            double sleeveKeep = (isSkin || outerHandStub) ? 0.0
+                              : ((cuffAlong < rim - 2.0) ? 1.0 : s(rim + 2.5, rim - 1.5, cuffAlong));
+            double handKeep   = (cuffAlong > rim - 1.0 || isSkin) ? 1.0 : s(rim - 9.0, rim - 1.5, cuffAlong);
+
+            if (sleeveKeep > 0.001) leftForeSleeve(x, y) = times(c, fKeep * sleeveKeep);
+            if (handKeep > 0.001)   leftForeHand(x, y)   = times(c, fKeep * handKeep);
+        }
+    }
+
+    // Solve left arm kinematics upfront so torsoBoth can compute grounded per-vertex AO before arm draws!
+    struct LeftArmKin {
+        V sh, shBase, el0, ha0;
+        double angU0, lenU0, angF0, lenF0;
+        double ex, ey, angF, foreLen, fEl, bendNorm, foreZBoost;
+    };
+
+    LeftArmKin solveLeftArm(const GigglePose &m) const {
+        LeftArmKin k;
+        double f = m.armL;
+        k.shBase = m.fabric(SX, SY);
+        k.sh = {k.shBase.x + m.shFwdL * 0.55, k.shBase.y - m.shLiftL * 0.55, k.shBase.z};
+        k.el0 = m.fabric(EX, EY);
+        k.ha0 = m.fabric(HX, HY);
+        auto mouth = m.surface(0, 628);
+
+        // Apply exact anticipation / settle wind-up rotation to the starting rest elbow & hand
+        // so the transition from pure-anticipation leftFree (#009 -> #010) and release (#073 -> #074)
+        // is mathematically C1-continuous with ZERO angle snap!
+        auto piv = m.fabric(410.0, 804.0);
+        double dIdle = rad(5.5 * m.antic - 1.6 * m.settleWave);
+        double wIdle = rad(4.0 * m.antic - 1.2 * m.settleWave);
+        auto rotIdle = [&](V pt) -> V {
+            double u = pt.x - piv.x, h = pt.y - piv.y;
+            double l = -0.63 * u + 0.777 * h;
+            double bend = wIdle * s(40.0, 200.0, l);
+            double ex = -0.63 * 107.0, ey = 0.777 * 107.0;
+            double dx = u - ex, dy = h - ey;
+            u = ex + dx * cos(bend) - dy * sin(bend);
+            h = ey + dx * sin(bend) + dy * cos(bend);
+            double bind = s(-10.0, 65.0, l + 20.0);
+            return V{mix(pt.x, piv.x + u * cos(dIdle) - h * sin(dIdle), bind),
+                     mix(pt.y, piv.y + u * sin(dIdle) + h * cos(dIdle), bind), pt.z};
+        };
+        V elStart = rotIdle(k.el0);
+        V haStart = rotIdle(k.ha0);
+
+        k.angU0 = atan2(k.el0.y - k.shBase.y, k.el0.x - k.shBase.x);
+        k.lenU0 = hypot(k.el0.x - k.shBase.x, k.el0.y - k.shBase.y);
+        k.angF0 = atan2(k.ha0.y - k.el0.y, k.ha0.x - k.el0.x);
+        k.lenF0 = hypot(k.ha0.x - k.el0.x, k.ha0.y - k.el0.y);
+
+        double startAngF = atan2(haStart.y - elStart.y, haStart.x - elStart.x);
+        double startLenF = hypot(haStart.x - elStart.x, haStart.y - elStart.y);
+
+        // Peak hand centered snugly over smiling mouth; elbow at CONSTANT forearm length (194px)
+        // so hand stays 100% locked to mouth and sleeve NEVER stretches during chuckles!
+        double peakHx = mouth.x - 4.0;
+        double peakHy = mouth.y + 3.0;
+        double nomEx = k.sh.x + 20.0;
+        double nomEy = k.sh.y + 62.0;
+        double dxM = peakHx - nomEx, dyM = peakHy - nomEy;
+        double distM = max(1e-6, hypot(dxM, dyM));
+        double peakForeLen = 194.0;
+        double peakEx = peakHx - (dxM / distM) * peakForeLen;
+        double peakEy = peakHy - (dyM / distM) * peakForeLen;
+        double peakAngF = atan2(peakHy - peakEy, peakHx - peakEx);
+
+        double rel = m.armRelease;
+
+        // 1. Shoulder lifts elbow UP-AND-OUTWARD early on lift (so forearm clears high above bow!),
+        //    and relaxes softly downward with gravity on release!
+        k.fEl = mix(pow(f, 0.78), pow(f, 1.15), rel);
+        k.ex = mix(elStart.x, peakEx, k.fEl) + mix(-24.0, -4.0, rel) * sin(PI * k.fEl);
+        k.ey = mix(elStart.y, peakEy, k.fEl) + mix(-24.0, +14.0, rel) * sin(PI * k.fEl);
+
+        // 2. Smooth monotonic forearm angle sweep (NO gimbal flip, C1 continuous from startAngF!)
+        double dAngTotal = peakAngF - startAngF;
+        while (dAngTotal > 0) dAngTotal -= 2.0 * PI;
+        double fAng = clamp(f + mix(0.06, -0.05, rel) * sin(PI * f), 0.0, 1.0);
+        k.angF = startAngF + dAngTotal * fAng;
+
+        // 3. Smooth 3D foreshortening length that NEVER collapses below ~98px (always plump puffy red sleeve!)
+        double dip = mix(0.24, 0.16, rel) * sin(PI * f);
+        k.foreLen = max(98.0, mix(startLenF, peakForeLen, f) * (1.0 - dip));
+        k.foreZBoost = 1.0 + 0.05 * sin(PI * f);
+
+        k.bendNorm = sat(fabs(k.angF - startAngF) / rad(165.0));
+        return k;
+    }
+
+    void paintRightArm(Raster &r, const GigglePose &m) const {
+        auto pivot = m.fabric(RSX, RSY);
+        r.draw(rightFree, 660, 718, 902, 1052, [&](double x, double y) {
+            V v = m.fabric(x, y);
+            double u = v.x - pivot.x, h = v.y - pivot.y;
+            double l = RAX * u + RAY * h;
+            double d = m.rightArm;
+            double bend = m.rightWrist * s(45.0, 210.0, l);
+            double ex = RAX * 105.0, ey = RAY * 105.0;
+            double dx = u - ex, dy = h - ey;
+            u = ex + dx * cos(bend) - dy * sin(bend);
+            h = ey + dx * sin(bend) + dy * cos(bend);
+            double bind = s(-15.0, 58.0, l);
+            return V{mix(v.x, pivot.x + u * cos(d) - h * sin(d), bind),
+                     mix(v.y, pivot.y + u * sin(d) + h * cos(d), bind), v.z};
+        }, 3);
+    }
+
+    void paintLeftArm(Raster &r, const GigglePose &m, const LeftArmKin &k) const {
+        double f = m.armL;
+        // Pure anticipation / final settle: seamless single-mesh leftFree matching rotIdle!
+        if (f <= 1e-6) {
+            auto pivot = m.fabric(410.0, 804.0);
+            double d = rad(5.5 * m.antic - 1.6 * m.settleWave);
+            double wBend = rad(4.0 * m.antic - 1.2 * m.settleWave);
+            r.draw(leftFree, 200, 715, 450, 1055, [&](double x, double y) {
+                V v = m.fabric(x, y);
+                double u = v.x - pivot.x, h = v.y - pivot.y;
+                double l = -0.63 * u + 0.777 * h;
+                double bend = wBend * s(40.0, 200.0, l);
+                double ex = -0.63 * 107.0, ey = 0.777 * 107.0;
+                double dx = u - ex, dy = h - ey;
+                u = ex + dx * cos(bend) - dy * sin(bend);
+                h = ey + dx * sin(bend) + dy * cos(bend);
+                double bind = s(-10.0, 65.0, l + 20.0);
+                return V{mix(v.x, pivot.x + u * cos(d) - h * sin(d), bind),
+                         mix(v.y, pivot.y + u * sin(d) + h * cos(d), bind), v.z};
+            }, 3);
+            return;
+        }
+
+        // 1. Upper Arm: smooth quadratic spine from lifted shoulder -> outer striped deltoid -> elbow
+        double c0 = cos(k.angU0), s0 = sin(k.angU0);
+        double p0x = k.sh.x, p0y = k.sh.y, p2x = k.ex, p2y = k.ey;
+        double p1x = mix(0.5 * (k.shBase.x + k.el0.x), k.sh.x - 46.0, k.fEl);
+        double p1y = mix(0.5 * (k.shBase.y + k.el0.y), k.sh.y + 44.0, k.fEl);
+        auto evalSpine = [&](double t) -> array<double, 4> {
+            double mt = 1.0 - t;
+            double bx = mt*mt*p0x + 2*mt*t*p1x + t*t*p2x;
+            double by = mt*mt*p0y + 2*mt*t*p1y + t*t*p2y;
+            double tx = 2*mt*(p1x - p0x) + 2*t*(p2x - p1x);
+            double ty = 2*mt*(p1y - p0y) + 2*t*(p2y - p1y);
+            double tl = max(1e-6, hypot(tx, ty));
+            return {bx, by, tx / tl, ty / tl};
+        };
+        auto startT = evalSpine(0.0);
+
+        r.draw(leftUpper, 200, 720, 450, 960, [&](double x, double y) {
+            V v = m.fabric(x, y);
+            double dx = v.x - k.shBase.x, dy = v.y - k.shBase.y;
+            double la = dx * c0 + dy * s0;
+            double lp = -dx * s0 + dy * c0;
+            double nx, ny;
+            if (la <= 0.0) {
+                double w = s(-26.0, 0.0, la);
+                double tx = mix(c0, startT[2], w), ty = mix(s0, startT[3], w);
+                double tl = hypot(tx, ty); tx /= tl; ty /= tl;
+                double ox = mix(k.shBase.x, p0x, w), oy = mix(k.shBase.y, p0y, w);
+                nx = ox + la * tx - lp * ty;
+                ny = oy + la * ty + lp * tx;
+            } else {
+                double t = clamp(la / k.lenU0, 0.0, 1.15), tc = min(t, 1.0);
+                auto sp = evalSpine(tc);
+                double bx = sp[0] + max(0.0, t - 1.0) * k.lenU0 * sp[2] * (1.0 - k.fEl);
+                double by = sp[1] + max(0.0, t - 1.0) * k.lenU0 * sp[3] * (1.0 - k.fEl);
+                double lpS = lp * mix(1.0, 0.46, k.fEl * s(0.48, 1.0, tc));
+                nx = bx - lpS * sp[3];
+                ny = by + lpS * sp[2];
+            }
+            return V{nx, ny, v.z * (1.0 - 0.16 * k.bendNorm * s(52.0, 108.0, la))};
+        }, 3);
+
+        // 2. Forearm: plump puffy red sleeve + crisp cuff + smoothly pronating hand
+        double cF0 = cos(k.angF0), sF0 = sin(k.angF0);
+        double cF  = cos(k.angF),  sFsin = sin(k.angF);
+        auto mapFore = [&](double la, double lp) -> pair<double, double> {
+            double sleeveEnd = 90.0;
+            double cuffLen = k.lenF0 - sleeveEnd;
+            double cuffScale = mix(1.0, 0.96, f) * k.foreZBoost;
+            double newCuff = cuffLen * cuffScale;
+            double newSleeve = max(48.0, k.foreLen - newCuff);
+            double laS;
+            if (la <= 0.0) {
+                laS = la * mix(1.0, 0.76, k.bendNorm);
+            } else if (la <= sleeveEnd) {
+                laS = la * (newSleeve / sleeveEnd);
+            } else {
+                laS = newSleeve + (la - sleeveEnd) * cuffScale;
+            }
+            double taper = mix(mix(1.0, 0.74, k.bendNorm), mix(1.0, 0.87, k.bendNorm) * k.foreZBoost, s(-16.0, 72.0, la));
+            double lpS = lp * ((la > sleeveEnd) ? (mix(1.0, 0.94, f) * k.foreZBoost) : taper);
+            return {k.ex + laS * cF - lpS * sFsin,
+                    k.ey + laS * sFsin + lpS * cF};
+        };
+        auto mapUV = [&](double x, double y) -> V {
+            V v = m.fabric(x, y);
+            double dx = v.x - k.el0.x, dy = v.y - k.el0.y;
+            double la = dx * cF0 + dy * sF0;
+            double lp = -dx * sF0 + dy * cF0;
+            auto [nx, ny] = mapFore(la, lp);
+            double shade = 1.0 + k.bendNorm * clamp(-lp / 58.0, -1.0, 1.0) * 0.14 * s(110.0, 72.0, la);
+            return V{nx, ny, v.z * shade};
+        };
+
+        double cupAlpha = s(0.46, 0.75, f);
+        double openAlpha = 1.0 - cupAlpha;
+
+        if (openAlpha > 0.999) {
+            r.draw(leftForeHand, 225, 920, 365, 1045, mapUV, 3);
+        } else if (openAlpha > 0.005) {
+            Img faded = scaleAlpha(leftForeHand, openAlpha, 225, 920, 365, 1045);
+            r.draw(faded, 225, 920, 365, 1045, mapUV, 3);
+        }
+        if (cupAlpha > 0.005) {
+            auto [cx, cy] = mapFore(110.0, 2.0);
+            auto [tx, ty] = mapFore(141.0, 2.0);
+            Pose::Brush h(r);
+            CGContextTranslateCTM(h.c, cx, cy);
+            CGContextRotateCTM(h.c, atan2(ty - cy, tx - cx));
+            double L = 52.0 * k.foreZBoost, W = 31.5 * k.foreZBoost;
+            auto handShape = [&]() {
+                h.M(-4, -W);
+                h.B(L * 0.48, -W * 1.22, L * 1.04, -W * 0.72, L, 2);
+                h.B(L * 0.96, W * 0.84, L * 0.52, W * 1.16, -4, W * 0.94);
+                h.Z();
+            };
+            handShape(); h.fill(0xffebe3, cupAlpha);
+            CGContextSaveGState(h.c); handShape(); CGContextClip(h.c);
+            h.M(-4, W * 0.42); h.Q(L * 0.50, W * 0.78, L * 0.93, 2); h.L(L + 8, W + 12); h.L(-8, W + 10); h.Z();
+            h.fill(0xf0c2b5, 0.48 * cupAlpha);
+            h.M(-6, -W - 4); h.L(11, -W - 4); h.Q(14, 0, 9, W + 4); h.L(-6, W + 4); h.Z();
+            h.fill(0xd99b91, 0.22 * cupAlpha);
+            CGContextRestoreGState(h.c);
+            handShape(); h.stroke(0x321612, 5.4, cupAlpha);
+        }
+
+        r.draw(leftForeSleeve, 210, 800, 440, 1030, mapUV, 3);
+
+        // Smooth elbow-overlap contour tied directly to real fold angle (fades in smoothly as fold begins)
+        double seamAlpha = s(0.18, 0.52, k.bendNorm);
+        if (seamAlpha > 0.001) {
+            Pose::Brush b(r);
+            const int N = 28;
+            for (int kpt = 0; kpt <= N; kpt++) {
+                double th = mix(-0.10, PI + 0.16, kpt / (double)N);
+                auto [px, py] = mapFore(5.0 - 31.5 * sin(th), -49.5 * cos(th));
+                if (kpt == 0) b.M(px, py); else b.L(px, py);
+            }
+            b.stroke(0x3a1814, 5.2, seamAlpha * 0.94);
+        }
+    }
+};
+
 int main(int argc,char **argv) {
     assert(argc==5);
     Parts p;p.init();
-    Sleeve sleeve(p.coat);
     Raster r(4);
     string key=argv[1];
-    for(int n=atoi(argv[2]);n<atoi(argv[3]);n++) {
+    int start=atoi(argv[2]), end=atoi(argv[3]);
+    if (key == "I05") {
+        DualSleeves sleeves(p.coat);
+        for (int n = start; n < end; n++) {
+            GigglePose a(n);
+            bool active = (n > 0 && n < 83);
+            DualSleeves::LeftArmKin armKin;
+            if (active && a.armL > 1e-6) {
+                armKin = sleeves.solveLeftArm(a);
+                a.shadowEx = armKin.ex;
+                a.shadowEy = armKin.ey;
+                a.shadowHx = armKin.ex + armKin.foreLen * cos(armKin.angF);
+                a.shadowHy = armKin.ey + armKin.foreLen * sin(armKin.angF);
+                a.shadowWeight = s(0.25, 0.85, a.armL);
+            }
+
+            p.features(a.close, a.gaze, a.wake, a.smile, a.fx * abs(a.dir));
+            if (a.grin > 0) {
+                Art blush(p.eye);
+                for (int sign : {-1, 1}) {
+                    for (int i = 0; i < 5; i++) blush.oval(552 + sign * 157, 628, 35 + 4 * i, 15 + 2 * i, 0xff666b, 0.068 * a.grin);
+                    for (int j = -1; j <= 1; j++) {
+                        double x = 552 + sign * 157 + 14 * j;
+                        blush.M(x - 3, 635); blush.L(x + 3, 624); blush.stroke(0xe95b63, 3, 0.52 * a.grin);
+                    }
+                }
+            }
+            r.canvas.clear();
+            a.undercap(r);
+            r.draw(p.locks, 91, 516, 1020, 1115, [&](double x, double y) { return a.locks(x, y); });
+            r.draw(p.legs, 340, 1080, 770, 1370, [&](double x, double y) {
+                return V{x + 8.0 * a.lean * s(1220.0, 1108.0, y), y, 1.0};
+            });
+            r.draw(active ? sleeves.torsoBoth : p.coat, 200, 675, 890, 1200,
+                   [&](double x, double y) { return a.fabric(x, y, active); });
+            if (active) sleeves.paintRightArm(r, a);
+            a.shoulders(r);
+            auto bow = [&](double x, double y, bool shadow) {
+                V q = a.bow(x, y, shadow);
+                q.x += a.cloth * s(830.0, 1000.0, y) * 0.30;
+                q.y += a.swing * s(848.0, 1000.0, y) * 0.18 + a.bowLag * s(792.0, 995.0, y)
+                       - a.hipSpring * 0.35;
+                return q;
+            };
+            r.draw(p.cast, 410, 762, 702, 1028, [&](double x, double y) { return bow(x, y, true); });
+            r.draw(p.knot, 410, 762, 702, 1028, [&](double x, double y) { return bow(x, y, false); });
+            a.jaw(r);
+            r.draw(p.shadow, 296, 361, 816, 696, [&](double x, double y) { return a.skull(x - 2 * a.dir, y + 2, 1); });
+            r.draw(p.eye, 294, 410, 810, 670, [&](double x, double y) { return a.skull(x, y, 0); });
+            r.draw(p.fringe, 84, 22, 1024, 766, [&](double x, double y) { return a.skull(x, y, 1); });
+            r.draw(p.trim, 292, 311, 822, 611, [&](double x, double y) {
+                double d = (x - (x < 552 ? 427 : 676)) / 56.0;
+                if (y > 520) y -= a.eyeLift * (23.0 * (1.0 - sq(clamp(d, -1.0, 1.0))) - 5.0) * s(520.0, 551.0, y);
+                return a.skull(x, y, 2);
+            });
+            if (active) sleeves.paintLeftArm(r, a, armKin);
+
+            char name[4096];
+            snprintf(name, sizeof(name), "%s/%03d.png", argv[4], n);
+            r.half().save(name);
+        }
+        return 0;
+    }
+    Sleeve sleeve(p.coat);
+    for(int n=start;n<end;n++) {
         Motion a(key,n);
         p.features(a.close,a.gaze,a.wake,a.smile,a.fx*abs(a.dir));
         if(a.grin>0) {
@@ -414,7 +772,7 @@ int main(int argc,char **argv) {
         a.undercap(r);
         r.draw(p.locks,91,516,1020,1115,[&](double x,double y){return a.locks(x,y);});
         r.draw(p.legs,340,1080,770,1370,[&](double x,double y){return V{x+8*a.lean*s(1220,1108,y),y,1};});
-        r.draw((a.arm || a.giggle)?sleeve.torso:p.coat,200,675,890,1200,[&](double x,double y){return a.fabric(x,y);});
+        r.draw(a.arm?sleeve.torso:p.coat,200,675,890,1200,[&](double x,double y){return a.fabric(x,y);});
 
         a.shoulders(r);
         auto bow=[&](double x,double y,bool shadow){
@@ -433,7 +791,6 @@ int main(int argc,char **argv) {
             if(y>520)y-=a.grin*(23*(1-sq(clamp(d,-1.,1.)))-5)*s(520,551,y);
             return a.skull(x,y,2);});
         if(a.arm)sleeve.paint(r,a);
-        if(a.giggle)sleeve.cover(r,a);
         char name[4096];
         snprintf(name,sizeof(name),"%s/%03d.png",argv[4],n);
         r.half().save(name);
