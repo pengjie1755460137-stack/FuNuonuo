@@ -2,13 +2,13 @@
 
 弗糯糯是以《鸣潮》角色弗洛洛为原型制作的非官方 macOS 桌宠。角色待机时会呼吸、眨眼，点击会挥手并发出语音回应，按住可以拖动。
 
-[下载 macOS 版 v0.0.14](https://github.com/pengjie1755460137-stack/FuNuonuo/releases/download/v0.0.14/FuNuonuo-v0.0.14-macOS-arm64.zip)　 · 　[全部版本](https://github.com/pengjie1755460137-stack/FuNuonuo/releases)　 · 　[反馈问题](https://github.com/pengjie1755460137-stack/FuNuonuo/issues)
+[下载 macOS 版 v0.0.40](https://github.com/pengjie1755460137-stack/FuNuonuo/releases/download/v0.0.40/FuNuonuo-v0.0.40-macOS-arm64.zip)　 · 　[全部版本](https://github.com/pengjie1755460137-stack/FuNuonuo/releases)　 · 　[反馈问题](https://github.com/pengjie1755460137-stack/FuNuonuo/issues)
 
-当前为 v0.0.14 体验版，仅提供 Apple Silicon Mac 安装包（约 70 MB）。应用可离线运行，无需另装 Python。
+当前为 v0.0.40 体验版，仅提供 Apple 芯片 Mac 安装包（约 181 MiB）。应用可离线运行，无需另装 Python。
 
 ## 本版更新
 
-v0.0.14 汇总 v0.0.9–v0.0.14：新增互动动画、分类动作库、macOS 玻璃界面和三种播放模式；点击会发出语音，连击间隔延长至 5 秒。中间版本不单独发布。详见[发布说明](https://github.com/pengjie1755460137-stack/FuNuonuo/releases/tag/v0.0.14)。
+v0.0.40 汇总 v0.0.15–v0.0.40：新增菲比啾比与胖糯糯形象、拖动跟跑与贴边、待机与互动动作，并重做吃薯片动画、改善点击语音。详见[发布说明](https://github.com/pengjie1755460137-stack/FuNuonuo/releases/tag/v0.0.40)。
 
 ## 运行截图
 
@@ -39,6 +39,7 @@ v0.0.14 汇总 v0.0.9–v0.0.14：新增互动动画、分类动作库、macOS �
 
 | 版本 | 主题 | 本版变化 | Mac 应用 |
 | --- | --- | --- | --- |
+| [v0.0.40](https://github.com/pengjie1755460137-stack/FuNuonuo/releases/tag/v0.0.40) | 三套形象与吃薯片重做 | 汇总 v0.0.15–v0.0.40 更新 | [下载 ZIP · 约 181 MiB](https://github.com/pengjie1755460137-stack/FuNuonuo/releases/download/v0.0.40/FuNuonuo-v0.0.40-macOS-arm64.zip) |
 | [v0.0.14](https://github.com/pengjie1755460137-stack/FuNuonuo/releases/tag/v0.0.14) | 互动动作与点击语音 | 汇总 v0.0.9–v0.0.14 更新 | [下载 ZIP · 约 70 MB](https://github.com/pengjie1755460137-stack/FuNuonuo/releases/download/v0.0.14/FuNuonuo-v0.0.14-macOS-arm64.zip) |
 | [v0.0.8](https://github.com/pengjie1755460137-stack/FuNuonuo/releases/tag/v0.0.8) | 设置、装扮与更新 | 合并 v0.0.5–v0.0.8 更新 | [下载 ZIP · 约 42 MB](https://github.com/pengjie1755460137-stack/FuNuonuo/releases/download/v0.0.8/FuNuonuo-v0.0.8-macOS-arm64.zip) |
 | [v0.0.4](https://github.com/pengjie1755460137-stack/FuNuonuo/releases/tag/v0.0.4) | 窗口与偏好 | 加入七档缩放、置顶开关、菜单栏和重启记忆 | [下载 ZIP · 41.1 MB](https://github.com/pengjie1755460137-stack/FuNuonuo/releases/download/v0.0.4/FuNuonuo-v0.0.4-macOS-arm64.zip) |
