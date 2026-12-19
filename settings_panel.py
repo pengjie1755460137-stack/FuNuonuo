@@ -41,6 +41,18 @@ QSlider::sub-page:horizontal {background:#ad4054;border-radius:2px}
 QSlider::handle:horizontal {background:white;border:2px solid #9d3147;width:14px;margin:-7px 0;border-radius:9px}
 QSlider::handle:horizontal:focus {background:#f9e0e5}
 QPushButton:focus {border:1px solid #a22c40}
+QPushButton#edgeChip {padding:4px 10px;border-radius:10px;font-size:12px;border:1px solid rgba(121,93,103,45);background:rgba(255,255,255,176)}
+QPushButton#edgeChip:hover:!checked {background:#f9e8e7}
+QPushButton#edgeChip:checked {background:#a32f4b;color:#fff;border-color:#a32f4b;font-weight:600}
+QComboBox#idleMode {padding:4px 24px 4px 10px;border-radius:12px;border:1px solid rgba(188,162,172,140);background:rgba(255,255,255,210);font-size:13px;color:#29272b;min-width:96px}
+QComboBox#idleMode:hover {background:rgba(255,255,255,240);border-color:#c68798}
+QComboBox#idleMode::drop-down {border:0;width:20px}
+QComboBox#idleMode QAbstractItemView {background:rgba(255,255,255,245);border:1px solid #e2cdd4;border-radius:10px;selection-background-color:#a32f4b;selection-color:#fff;padding:4px}
+QScrollBar:vertical {background:transparent;width:8px;margin:2px 0 2px 0}
+QScrollBar::handle:vertical {background:rgba(130,104,116,95);border-radius:4px;min-height:36px}
+QScrollBar::handle:vertical:hover {background:rgba(163,47,75,145)}
+QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical {height:0;background:none;border:0}
+QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {background:transparent}
 """
 
 
@@ -162,7 +174,7 @@ class Panel(QWidget):
             self.run_styles.addButton(choice, i)
             line.addWidget(choice)
         self.run_styles.idClicked.connect(self.pet.settings.set_whirlwind)
-        self.run_row = row('拖动跑姿', '左右拖动时使用，下次拖动生效', styles)
+        self.run_row = row('拖动移动方式', '左右拖动角色时的跑姿，切换后下次拖动生效', styles)
         box.addWidget(self.run_row)
         self.warning = label('', 'alert')
         box.addWidget(self.warning)
@@ -184,11 +196,31 @@ class Panel(QWidget):
         self.through = Switch('鼠标穿透')
         for control, title, hint, slot in (
                 (self.pin, '始终置顶', '在普通窗口上方显示', s.set_top),
-                (self.lock, '锁定位置', '禁止拖动，仍可点击角色', s.set_locked),
-                (self.edge_dock, '贴边嵌入', '拖到屏幕左右边缘松手时自动嵌入，靠近时探头', s.set_edge_dock),
-                (self.through, '鼠标穿透', '本次运行有效，可从菜单栏关闭', s.set_through)):
+                (self.lock, '锁定位置', '禁止拖动，仍可点击角色', s.set_locked)):
             control.clicked.connect(slot)
             box.addWidget(row(title, hint, control))
+        self.edge_dock.clicked.connect(s.set_edge_dock)
+        edge_ctrl = QWidget()
+        edge_line = QHBoxLayout(edge_ctrl)
+        edge_line.setContentsMargins(0, 0, 0, 0)
+        edge_line.setSpacing(6)
+        self.dock_left_button = QPushButton('贴左')
+        self.dock_left_button.setObjectName('edgeChip')
+        self.dock_left_button.setCheckable(True)
+        self.dock_left_button.setAccessibleName('贴到左边缘')
+        self.dock_left_button.clicked.connect(lambda: self._toggle_dock('left'))
+        self.dock_right_button = QPushButton('贴右')
+        self.dock_right_button.setObjectName('edgeChip')
+        self.dock_right_button.setCheckable(True)
+        self.dock_right_button.setAccessibleName('贴到右边缘')
+        self.dock_right_button.clicked.connect(lambda: self._toggle_dock('right'))
+        edge_line.addWidget(self.dock_left_button)
+        edge_line.addWidget(self.dock_right_button)
+        edge_line.addSpacing(4)
+        edge_line.addWidget(self.edge_dock)
+        box.addWidget(row('贴边嵌入', '拖到屏幕左右边缘松手时自动嵌入，靠近时探头', edge_ctrl))
+        self.through.clicked.connect(s.set_through)
+        box.addWidget(row('鼠标穿透', '本次运行有效，可从菜单栏关闭', self.through))
         actions = QHBoxLayout()
         actions.addWidget(button('回到主屏', self.pet.find_pet))
         actions.addWidget(button('移到下一屏', s.next_screen))
@@ -198,6 +230,13 @@ class Panel(QWidget):
         box.addLayout(actions)
         self.window_warning = label('', 'alert')
         box.addWidget(self.window_warning)
+
+    def _toggle_dock(self, side):
+        if self.pet.dock.side == side:
+            self.pet.undock_from_edge()
+        else:
+            self.pet.dock_to(side)
+        self.sync()
 
     def defaults(self):
         s = self.pet.settings
@@ -330,7 +369,7 @@ class Panel(QWidget):
             key = PANG if idle.is_nuonuo else PHOEBE
             self.static_portrait.setPixmap(self.portraits[key])
             self.static_title.setText(APPEARANCES[PANG] if idle.is_nuonuo else NAMES[PHOEBE])
-            self.static_hint.setText('自然呼吸与眨眼 · 待机每隔 5 秒吃薯片 · 点击有语音，按住可拖动' if idle.is_nuonuo else
+            self.static_hint.setText('自然呼吸与眨眼 · 待机每隔 5 秒开吃 4–5 片薯片 · 点击有语音，按住可拖动' if idle.is_nuonuo else
                                      '静态形象 · 暂无动作和语音')
             self.sections.setCurrentWidget(self.static_page)
             self.character_note.setText(idle.message)
@@ -458,6 +497,11 @@ class Panel(QWidget):
         self.opacity.sync(p.settings.opacity)
         self.lock.setChecked(p.settings.locked)
         self.edge_dock.setChecked(p.settings.edge_dock)
+        if hasattr(self, 'dock_left_button'):
+            self.dock_left_button.setEnabled(p.settings.edge_dock)
+            self.dock_right_button.setEnabled(p.settings.edge_dock)
+            self.dock_left_button.setChecked(p.dock.side == 'left')
+            self.dock_right_button.setChecked(p.dock.side == 'right')
         self.through.setChecked(p.settings.through)
         self.through.setEnabled(p.can_hide() or p.settings.through)
         self.next_button.setEnabled(len(QApplication.screens()) > 1)

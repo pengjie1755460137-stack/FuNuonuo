@@ -99,13 +99,14 @@ class EdgeDockWindowTests(unittest.TestCase):
 
     def test_menu_actions_settings_sync_and_persistence(self):
         p = self.p
+        # Right-click menu no longer lists 边缘贴靠 separately.
+        self.assertNotIn('边缘贴靠', [a.text() for a in p.menu.actions()])
         p.open_panel(1)
         self.addCleanup(p.panel.close)
         self.assertTrue(p.panel.edge_dock.isChecked())
-        p.dock_right_action.trigger()
+        p.panel.dock_right_button.click()
         self.assertEqual(p.dock.side, 'right')
-        self.assertTrue(p.dock_right_action.isChecked())
-        self.assertTrue(p.undock_action.isEnabled())
+        self.assertTrue(p.panel.dock_right_button.isChecked())
         self.assertEqual(p.panel.status.text(), '贴边嵌入')
         extras = {}
         load_settings(self.path, extras)
@@ -118,12 +119,14 @@ class EdgeDockWindowTests(unittest.TestCase):
         second.show()
         self.assertEqual(second.dock.side, 'right')
         self.assertEqual(second.dock.peek, 0.0)
-        # Menu undock returns inside desktop
-        p.undock_action.trigger()
+        # Clicking active chip returns inside desktop
+        p.panel.dock_right_button.click()
         self.assertIsNone(p.dock.side)
-        self.assertFalse(p.undock_action.isEnabled())
-        # Toggle off persists
+        self.assertFalse(p.panel.dock_right_button.isChecked())
+        # Toggle off disables quick chips and persists
         p.panel.edge_dock.click()
+        self.assertFalse(p.panel.dock_left_button.isEnabled())
+        self.assertFalse(p.panel.dock_right_button.isEnabled())
         extras2 = {}
         load_settings(self.path, extras2)
         self.assertFalse(extras2['edge_dock'])

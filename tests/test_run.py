@@ -204,7 +204,7 @@ class WindowRunTests(unittest.TestCase):
             config = self.path.read_bytes()
             pos = p.pos()
             with patch('run_motion.time.monotonic', return_value=10.) as clock:
-                p.motion_items[key].trigger()
+                p.idle.actions.manual_play(key)
                 self.assertTrue(self.clips.manual)
                 self.assertEqual(self.runner.gait.whirlwind, wheel)
                 poses = set()

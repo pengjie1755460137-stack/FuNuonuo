@@ -118,11 +118,9 @@ def start(pet, folder):
         report['pang_alpha'] = pet.pointer.hit(point) and not pet.pointer.hit(QPoint(2, 2))
         pet.panel.grab().save(str(folder/'pang-settings.png'))
         pet.grab().save(str(folder/'pang-desktop.png'))
-        # Verify the chip-eating pose directly through the live plush renderer as well.
+        # Verify the chip-eating pose directly through the live plush renderer synchronously.
         saved_pic = pet.picture
-        pet.picture = a.plush.frame(6.34, 0.0, 1.34, large=pet.width() > 220)
-        pet.update()
-        yield 40
+        pet.picture = a.plush.frame(6.5, 0.0, 1.35, large=pet.width() > 220, chips=4)
         pet.grab().save(str(folder/'pang-snack.png'))
         pet.picture = saved_pic
         pet.update()

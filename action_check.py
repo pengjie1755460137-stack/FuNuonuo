@@ -56,7 +56,7 @@ def start(pet, folder):
             capture('auto-giggle')
             yield from until(lambda: clips.active is None)
             assert not idle.message
-        pet.motion_items['I05'].trigger()
+        clips.manual_play('I05')
         yield from until(lambda: clips.index >= 25)
         assert clips.active=='I05' and pet.panel is None
         drag()
@@ -64,7 +64,7 @@ def start(pet, folder):
         release()
         yield from until(lambda: clips.active is None)
         report['giggle_drag_interrupt'] = True
-        pet.motion_items['I02'].trigger()
+        clips.manual_play('I02')
         yield 120
         assert clips.active == 'I02' and pet.panel is None
         drag()
@@ -82,88 +82,70 @@ def start(pet, folder):
             from mac_mouse import message, window
             report['title_hidden'] = message('titleVisibility', ctypes.c_long)(window(int(pet.panel.winId()))) == 1
             assert report['title_hidden']
-        for i, count in enumerate((17,4,7,1,2,3)):
+        for i, count in enumerate((15, 6, 7, 4)):
             ui.filters.button(i).click()
             yield 45
             assert sum(card.isVisible() for card in ui.clips.values()) == count
             if i == 2:
                 pet.panel.grab().save(str(folder/'click-library.png'))
             elif i == 3:
-                pet.panel.grab().save(str(folder/'pet-library.png'))
-            elif i == 4:
                 pet.panel.grab().save(str(folder/'interactive-library.png'))
-        pet.panel.grab().save(str(folder/'drag-library.png'))
         ui.filters.button(0).click()
-        ui.clips['A03a'].click()
-        for key in ('A03a','A03b','A04',None):
-            yield from until(lambda: clips.active == key)
-            assert ui.clips['A03a'].isChecked() == bool(key)
         pet.panel.close()
         report['library'] = True
         pet.menu.popup(pet.pos()-QPoint(230,50))
         yield 200
         assert pet.motion_menu.isEnabled()
+        assert '边缘贴靠' not in [a.text() for a in pet.menu.actions()]
         pet.menu.grab().save(str(folder/'menu.png'))
         report['menu_material'] = pet.menu.glass
         pet.menu.setActiveAction(pet.motion_menu.menuAction())
         yield from until(pet.motion_menu.isVisible, 2)
+        assert [a.text() for a in pet.motion_menu.actions()] == ['待机', '点击回应', '互动动作']
         pet.motion_menu.grab().save(str(folder/'categories.png'))
         group=pet.motion_menu.actions()[0].menu()
         pet.motion_menu.setActiveAction(group.menuAction())
         yield from until(group.isVisible, 2)
+        report['idle_mode_menu'] = [a.text() for a in group.actions() if a.text()]
+        assert report['idle_mode_menu'] == ['自动轮播','自然呼吸','吃薯片','偷吃大福','掩嘴偷笑','左右寻声','好奇歪头','困到点头']
+        assert all(a.isCheckable() for a in group.actions() if a.text())
         group.grab().save(str(folder/'idle.png'))
         group.hide()
         group = next(item.menu() for item in pet.motion_menu.actions() if item.text() == '点击回应')
         pet.motion_menu.setActiveAction(group.menuAction())
         yield from until(group.isVisible, 2)
-        report['click_menu'] = [a.text() for a in group.actions()]
+        report['click_menu'] = [a.text() for a in group.actions() if a.text()]
         assert report['click_menu'] == ['挥手','俏皮眨眼歪头','双手开心轻晃','小害羞低头脸红','惊喜小跳眨眼','气鼓鼓抗议','超生气抗议']
         group.grab().save(str(folder/'click-menu.png'))
-        group.hide()
-        group = next(item.menu() for item in pet.motion_menu.actions() if item.text() == '抚摸')
-        pet.motion_menu.setActiveAction(group.menuAction())
-        yield from until(group.isVisible, 2)
-        report['pet_menu'] = [a.text() for a in group.actions()]
-        assert report['pet_menu'] == ['摸头眯眼享受']
-        group.grab().save(str(folder/'pet-menu.png'))
         group.hide()
         group = next(item.menu() for item in pet.motion_menu.actions() if item.text() == '互动动作')
         pet.motion_menu.setActiveAction(group.menuAction())
         yield from until(group.isVisible, 2)
         report['interactive_menu'] = [a.text() for a in group.actions()]
-        assert report['interactive_menu'] == ['偷吃大福', '大吃特吃']
+        assert report['interactive_menu'] == ['摸头眯眼享受', '吃薯片', '偷吃大福', '大吃特吃']
         group.grab().save(str(folder/'interactive-menu.png'))
-        group.hide()
-        group = next(item.menu() for item in pet.motion_menu.actions() if item.text() == '拖拽')
-        pet.motion_menu.setActiveAction(group.menuAction())
-        yield from until(group.isVisible, 2)
-        report['drag_menu'] = [a.text() for a in group.actions()]
-        assert report['drag_menu'] == ['提起与落地','正常小跑','旋风腿']
-        group.grab().save(str(folder/'drag-menu.png'))
         for menu in (group,pet.motion_menu,pet.menu):
             menu.hide()
-        for key, action in pet.motion_items.items():
-            action.trigger()
+        for key in ('R01', 'R02'):
+            clips.manual_play(key)
             yield 100
-            assert clips.active == key and not pet.panel.isVisible()
-            if key in ('R01', 'R02'):
-                pos, style = pet.pos(), pet.settings.whirlwind
-                g = clips.run.gait
-                assert g.whirlwind == (key == 'R02')
-                for side in (1, -1):
-                    yield from until(lambda: g.state == 'run' and g.yaw == side)
-                    yield 180
-                    capture(key+('-right' if side == 1 else '-left'))
-                    assert pet.pos() == pos and pet.offset is None
-                yield from until(lambda: clips.run.gait is None)
-                assert not clips.active and idle.timer.isActive() and not pet.panel.isVisible()
-                assert pet.settings.whirlwind == style and pet.pos() == pos
-                report[key] = True
+            pos, style = pet.pos(), pet.settings.whirlwind
+            g = clips.run.gait
+            assert g.whirlwind == (key == 'R02')
+            for side in (1, -1):
+                yield from until(lambda: g.state == 'run' and g.yaw == side)
+                yield 180
+                capture(key+('-right' if side == 1 else '-left'))
+                assert pet.pos() == pos and pet.offset is None
+            yield from until(lambda: clips.run.gait is None)
+            assert not clips.active and idle.timer.isActive() and not pet.panel.isVisible()
+            assert pet.settings.whirlwind == style and pet.pos() == pos
+            report[key] = True
         assert pet.voice.count == 0
         report['menu_without_settings'] = True
         pos = pet.pos()
         assert not pet.settings.whirlwind
-        pet.motion_items['R02'].trigger()
+        clips.manual_play('R02')
         yield from until(lambda: clips.run.gait is not None and clips.run.gait.state == 'run')
         assert clips.run.gait.whirlwind and clips.run.demo_start is not None
         press()
@@ -181,7 +163,7 @@ def start(pet, folder):
         report['manual_run_drag_interrupt'] = True
         pet.open_panel(2)
         report['menu_entries']=len(pet.motion_items)
-        for key, target in [('I05',30),('I02',29),('I01',38),('I04',58),
+        for key, target in [('E03',34),('I05',30),('I02',29),('I01',38),('I04',58),
                             ('A02',24),('A06',22),('A07',22),('A08',26),('A09',11),('A05',21),('A11',20),('A10',22),
                             ('E01',37),('E02',22)]:
             ui.clips[key].click()
@@ -194,7 +176,7 @@ def start(pet, folder):
             if key=='I02':
                 yield from until(lambda: clips.index>=68)
                 capture('I02-right')
-            yield from until(lambda: not clips.active)
+            yield from until(lambda: not clips.active, 13 if key == 'E03' else 7)
             if key=='I02':
                 report['listen_duration'] = round(time.monotonic()-start_at, 3)
                 assert 4.35 < report['listen_duration'] < 4.8
@@ -238,7 +220,7 @@ def start(pet, folder):
         expected = 'I02' if '--natural' in sys.argv else 'I05'
         yield from until(lambda: clips.active==expected)
         if expected != 'I02':
-            pet.motion_items['I02'].trigger()
+            clips.manual_play('I02')
         assert clips.active == 'I02'
         press()
         release()
@@ -257,12 +239,12 @@ def start(pet, folder):
             # the cycle by scheduling only the remaining idle gaps early.
             # Deadlines are relative to the end of the previous gesture.
             report['rotation'] = ['I05','I02']
-            for key in ('I01', 'I04', 'E01', 'I05'):
+            for key in ('I01', 'I04', 'E01', 'E03', 'I05'):
                 clips.due = idle.slot - clips.origin + 3
                 yield from until(lambda: clips.active is not None)
                 report['rotation'].append(clips.active)
                 assert clips.active == key
-                yield from until(lambda: not clips.active)
+                yield from until(lambda: not clips.active, 13 if key == 'E03' else 7)
         if report['backend'] == 'cocoa':
             from click_voice import NORMAL, PROTEST
             voice = pet.voice

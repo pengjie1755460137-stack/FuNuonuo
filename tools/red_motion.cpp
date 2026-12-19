@@ -1679,6 +1679,137 @@ void drawDango(Raster &r, double x, double y, double ang, double scale, double a
     CGContextRestoreGState(b.c);
 }
 
+// Red-orange foil chip packet & golden ridged crisps matching the plush look's snack style.
+void drawChipBagBack(Raster &r, double x, double y, double ang, double scale, double alpha) {
+    if (alpha <= 0.01 || scale <= 0.05) return;
+    Pose::Brush b(r);
+    CGContextSaveGState(b.c);
+    CGContextTranslateCTM(b.c, x, y);
+    CGContextRotateCTM(b.c, ang);
+    CGContextScaleCTM(b.c, scale, scale);
+    // Dark inner pouch mouth cavity & gold rear rim.
+    b.M(-68, -76);
+    b.Q(0, -90, 68, -76);
+    b.L(72, -32);
+    b.Q(0, -24, -72, -32);
+    b.Z();
+    b.fill(0x522112, alpha);
+    b.M(-68, -76);
+    b.Q(0, -90, 68, -76);
+    b.stroke(0xffdf7c, 7.5, alpha);
+    b.M(-69, -79);
+    b.Q(0, -93, 69, -79);
+    b.stroke(0x3a1e1a, 4.2, alpha);
+    CGContextRestoreGState(b.c);
+}
+
+void drawChipBagFront(Raster &r, double x, double y, double ang, double scale, double alpha) {
+    if (alpha <= 0.01 || scale <= 0.05) return;
+    Pose::Brush b(r);
+    CGContextSaveGState(b.c);
+    CGContextTranslateCTM(b.c, x, y);
+    CGContextRotateCTM(b.c, ang);
+    CGContextScaleCTM(b.c, scale, scale);
+    auto bagShape = [&]() {
+        b.M(-66, -62);
+        b.Q(0, -48, 66, -62);
+        b.B(76, -12, 74, 34, 70, 74);
+        b.L(-70, 74);
+        b.B(-74, 34, -76, -12, -66, -62);
+        b.Z();
+    };
+    bagShape(); b.fill(0xdd3628, alpha);
+    CGContextSaveGState(b.c); bagShape(); CGContextClip(b.c);
+    // Warm crimson bottom gradient & orange lower band.
+    b.M(-84, 18); b.Q(0, 32, 84, 18); b.L(84, 82); b.L(-84, 82); b.Z();
+    b.fill(0xf78624, alpha);
+    b.M(-84, 52); b.L(84, 52); b.L(84, 84); b.L(-84, 84); b.Z();
+    b.fill(0xfdc03a, alpha);
+    // Gold front lip highlight stripe.
+    b.M(-80, -64); b.Q(0, -48, 80, -64); b.L(80, -46); b.Q(0, -32, -80, -46); b.Z();
+    b.fill(0xffcf50, alpha);
+    b.M(-78, -45); b.Q(0, -31, 78, -45); b.stroke(0xfff1a4, 3.0, alpha);
+    b.M(-78, 52); b.L(78, 52); b.stroke(0xfff1a4, 3.0, alpha);
+    // Glossy foil highlight bands.
+    b.M(-48, -48); b.B(-32, -4, -36, 22, -44, 54); b.stroke(0xffffff, 8.0, 0.16 * alpha);
+    b.M(42, -42); b.B(34, 0, 36, 26, 44, 54); b.stroke(0x7c1524, 9.0, 0.16 * alpha);
+    // Center cream emblem with two golden chips.
+    b.oval(0, -4, 48, 36, 0xffd760, alpha);
+    b.oval(0, -4, 42, 31, 0xfff7cc, alpha);
+    for (int i = 0; i < 2; i++) {
+        CGContextSaveGState(b.c);
+        CGContextTranslateCTM(b.c, i ? 14 : -14, i ? 2 : -8);
+        CGContextRotateCTM(b.c, i ? -0.45 : 0.42);
+        b.oval(0, 0, 22, 15, 0xffbe2f, alpha);
+        b.M(-14, -7); b.L(-14, 7); b.M(-4, -12); b.L(-4, 12);
+        b.M(6, -12); b.L(6, 12); b.M(14, -6); b.L(14, 6);
+        b.stroke(0xd87b16, 2.5, 0.65 * alpha);
+        CGContextSetRGBStrokeColor(b.c, 0xa8 / 255.0, 0x4b / 255.0, 0x14 / 255.0, alpha);
+        CGContextSetLineWidth(b.c, 2.8);
+        CGContextStrokeEllipseInRect(b.c, CGRectMake(-22, -15, 44, 30));
+        CGContextRestoreGState(b.c);
+    }
+    CGContextRestoreGState(b.c);
+    bagShape(); b.stroke(0x3a1e1a, 4.8, alpha);
+    // Soft bottom crimp teeth ticks.
+    for (int k = -6; k <= 6; k++) {
+        b.M(k * 10, 62); b.L(k * 10, 72); b.stroke(0xd68416, 2.2, 0.72 * alpha);
+    }
+    CGContextRestoreGState(b.c);
+}
+
+void drawCrisp(Raster &r, double x, double y, double ang, double scale, double alpha, double bitten) {
+    if (alpha <= 0.01 || scale <= 0.05) return;
+    Pose::Brush b(r);
+    CGContextSaveGState(b.c);
+    CGContextTranslateCTM(b.c, x, y);
+    CGContextRotateCTM(b.c, ang);
+    CGContextScaleCTM(b.c, scale, scale);
+    auto shape = [&]() {
+        if (bitten < 0.15) {
+            b.M(-34, -4);
+            b.B(-32, -26, 28, -28, 34, -4);
+            b.B(36, 20, -28, 24, -34, -4);
+            b.Z();
+        } else {
+            // Bite notch carved from upper-right edge.
+            b.M(-34, -4);
+            b.B(-30, -26, 4, -28, 12, -14);
+            b.B(8, -2, 16, 8, 28, 4);
+            b.B(24, 22, -28, 24, -34, -4);
+            b.Z();
+        }
+    };
+    shape(); b.fill(0xffc940, alpha);
+    CGContextSaveGState(b.c); shape(); CGContextClip(b.c);
+    b.oval(-6, 12, 34, 16, 0xee9620, 0.45 * alpha);
+    for (int i = -2; i <= 2; i++) {
+        double rx = i * 12;
+        b.M(rx - 3, -24); b.Q(rx + 2, 0, rx - 3, 24);
+        b.stroke(0xda7e1a, 3.0, 0.50 * alpha);
+        b.M(rx + 2, -24); b.Q(rx + 7, 0, rx + 2, 24);
+        b.stroke(0xffe88c, 2.4, 0.52 * alpha);
+    }
+    CGContextRestoreGState(b.c);
+    shape(); b.stroke(0x6e3510, 4.2, alpha);
+    CGContextRestoreGState(b.c);
+}
+
+void drawChipCrumbs(Raster &r, double mx, double my, double t, int chipIdx) {
+    if (t < 0.0 || t > 1.0) return;
+    Pose::Brush b(r);
+    for (int i = 0; i < 5; i++) {
+        double u = (t - 0.05 * i) / 0.72;
+        if (u <= 0.0 || u >= 1.0) continue;
+        double side = ((i + chipIdx) % 2) ? 1.0 : -1.0;
+        double x = mx + side * (16.0 + (42.0 + 10.0 * i) * u);
+        double y = my - (24.0 + 8.0 * i) * u + 128.0 * u * u;
+        double rad = (4.2 + 0.9 * (i % 3)) * (1.0 - s(0.45, 1.0, u));
+        double alpha = s(0.0, 0.14, u) * s(1.0, 0.55, u);
+        b.oval(x, y, rad, rad * 0.85, (i % 2) ? 0xfcc84a : 0xd47d20, alpha);
+    }
+}
+
 // Standalone articulated right-arm helper built from DualSleeves::rightFree (leaves DualSleeves untouched).
 struct FoodSleeves {
     const DualSleeves &ds;
@@ -1927,14 +2058,148 @@ struct FoodPose : Pose {
     double rightLift = 0, rightTx = 0, rightTy = 0, rightIdle = 0, rightWrist = 0;
     double daifukuAlpha = 0, daifukuScale = 1.0, daifukuXOff = 0, daifukuYOff = 0;
     double dangoAlpha = 0, dangoScale = 1.0; int dangoBalls = 3;
+    double chipBagAlpha = 0, chipBagScale = 1.0, chipBagX = 636.0, chipBagY = 936.0, chipBagAng = -0.14;
+    double crispAlpha = 0, crispScale = 1.0, crispBitten = 0.0, crispX = 0, crispY = 0, crispAng = 0;
+    bool crispInBag = false, leftInBag = false;
+    double chipCrumbT = -1.0;
+    int chipIdx = 0;
     double trail = 0, curl = 0, lagY = 0, cloth = 0, swing = 0, bowLag = 0;
     bool neutral = false;
 
     FoodPose(const string &key, int n) : Pose(0) {
-        if (n <= 0 || n >= 95) { neutral = true; return; }
+        int end = (key == "E03") ? 239 : 95;
+        if (n <= 0 || n >= end) { neutral = true; return; }
         fx = 0.0;
         if (key == "E01") initSneak(n);
+        else if (key == "E03") initChips(n);
         else initFeast(n);
+    }
+
+    // E03: 吃薯片 (240f = 10s, 24fps) — holds foil chip bag and eats 5 consecutive ridged crisps!
+    void initChips(int n) {
+        double env = stay(n, 2, 14, 222, 236);
+        double introStar = stay(n, 6, 12, 16, 22);
+        double nod = stay(n, 217, 223, 223, 232);
+        double endBlink = stay(n, 226, 230, 231, 236);
+
+        // Bag rises smoothly from lower-right waist and stays held across all 5 chips.
+        chipBagAlpha = stay(n, 2, 13, 223, 236);
+        chipBagScale = mix(0.86, 1.08, stay(n, 2, 14, 222, 236));
+        chipBagX = mix(668.0, 616.0, env);
+        chipBagY = mix(1038.0, 922.0, env);
+        chipBagAng = mix(0.18, -0.14, env);
+
+        double scoopDip = 0, look = 0, openAah = 0, chewEnv = 0, chewBounce = 0, happy = 0;
+        double reach = 0, carry = 0, alt = 1.0, reachLift = 0, carryLift = 0;
+        auto m = surface(0, 628);
+        double bagLipX = chipBagX - 10.0;
+        double bagLipY = chipBagY - 62.0;
+        double readyTx = 420.0, readyTy = 936.0;
+        double lTx = readyTx, lTy = readyTy, lLift = 0.25 * env;
+
+        if (n >= 16 && n < 216) {
+            int local = n - 16;
+            chipIdx = local / 40;
+            int u = local % 40;
+            bool last = (chipIdx == 4);
+            alt = (chipIdx % 2 == 0) ? 1.0 : -1.0;
+
+            reach = stay(u, 0, 7, 9, 14);
+            carry = stay(u, 9, 17, 21, 26);
+            scoopDip = stay(u, 3, 8, 9, 13);
+            look = stay(u, 0, 6, 10, 15);
+            openAah = stay(u, 14, 18, 20, 23);
+            double chewEnd = last ? 39 : 37;
+            chewEnv = stay(u, 22, 25, chewEnd - 5, chewEnd);
+            double c1 = stay(u, 24, 27, 27, 30);
+            double c2 = stay(u, 30, 33, 33, 36);
+            chewBounce = c1 + 0.90 * c2;
+            happy = sat(stay(u, 22, 25, chewEnd - 6, chewEnd));
+
+            // 3-layer bag occlusion while dipping into mouth & pulling crisp upward.
+            leftInBag = (u >= 3 && u <= 11);
+            crispInBag = (u >= 6 && u <= 11);
+            chipBagY += 6.0 * scoopDip + 2.5 * chewBounce;
+            chipBagAng += 0.04 * scoopDip;
+            bagLipX = chipBagX - 10.0;
+            bagLipY = chipBagY - 62.0;
+
+            // Left red arm smoothly loops: gentle ready -> dip in bag -> lift to mouth -> ready.
+            double baseL = 0.25 * env;
+            reachLift = mix(baseL, 0.94, reach);
+            carryLift = mix(baseL, 1.0, carry);
+            lLift = max(reachLift, carryLift);
+            lTx = mix(readyTx, bagLipX - 6.0, reach);
+            lTy = mix(readyTy, bagLipY + 24.0, reach);
+            lTx = mix(lTx, m.x - 16.0, carry);
+            lTy = mix(lTy, m.y + 42.0, carry);
+
+            // Crisp rises from inside bag opening, clears lip, arcs to mouth, bitten & eaten.
+            if (u >= 6 && u <= 24) {
+                crispAlpha = stay(u, 6, 8, 21, 24);
+                double pRise = s(6.0, 12.0, (double)u);
+                double pCarry = s(11.0, 18.0, (double)u);
+                crispX = mix(bagLipX + 2.0, bagLipX - 14.0, pRise);
+                crispY = mix(bagLipY + 26.0, bagLipY - 36.0, pRise);
+                crispX = mix(crispX, m.x - 2.0, pCarry);
+                crispY = mix(crispY, m.y + 12.0 - 24.0 * sin(PI * pCarry), pCarry);
+                crispAng = mix(-0.32, 0.30 + 0.14 * sin(chipIdx * 2.1), pCarry);
+                crispBitten = s(19.0, 21.5, (double)u);
+                crispScale = mix(1.22, 0.70, s(19.5, 23.5, (double)u));
+            }
+            if (u >= 19 && u <= 35) {
+                chipCrumbT = (u - 19) / 16.0;
+            }
+        }
+
+        double dLean = -0.22 * look + 0.12 * carry + 0.18 * alt * chewBounce;
+        double dTwist = rad(5.2 * look + 2.4 * carry + 3.2 * alt * chewBounce);
+        double dSpine = rad(-2.0 * look + 2.2 * alt * chewBounce);
+        double dShrug = rad(2.2 * env + 1.8 * openAah + 2.0 * chewBounce);
+        double dResp = -5.5 * env - 3.8 * carry - 3.2 * chewBounce + 3.0 * nod;
+        double dDir = -0.10 * look + 0.05 * alt * chewBounce;
+
+        lean += dLean; twist += dTwist; spine += dSpine; shrug += dShrug; resp += dResp;
+        dir += dDir; turn += dTwist + rad(12.0) * dDir;
+        socket.x += 17.0 * dLean + 3.0 * dDir; socket.y -= dResp;
+        pitch += dShrug + rad(-2.8 * look - 2.6 * openAah + 2.2 * chewBounce - 4.0 * nod);
+        roll += dSpine + rad(-3.8 * look + 3.4 * alt * chewBounce);
+        hipSpring = 2.6 * env + 2.4 * chewBounce;
+        shLiftL = 5.5 * carry + 2.2 * env;
+        shLiftR = 3.2 * env + 2.0 * scoopDip;
+
+        leftLift = lLift;
+        leftTx = lTx;
+        leftTy = lTy;
+        leftIdle = rad(8.0 * env);
+        rightLift = 0.62 * env;
+        rightTx = chipBagX + 62.0;
+        rightTy = chipBagY + 34.0;
+        rightIdle = rad(-8.0 * env);
+
+        gaze += 0.55 * look;
+        starEyes = introStar;
+        closeL = closeR = sat(happy + endBlink);
+        eyeLiftL = eyeLiftR = happy;
+        browInner = -8.0 * introStar - 5.0 * happy;
+        browOuter = -6.0 * introStar - 5.0 * happy;
+        if (openAah > 0.18) {
+            mouthMode = 4; mouthAmt = sat(openAah);
+        } else if (chewEnv > 0.15) {
+            mouthMode = 5; mouthAmt = chewEnv;
+        } else {
+            mouthMode = 0; smileAmt = 1.4 * env + 0.8 * nod;
+        }
+        puff = clamp(0.88 * chewEnv + 0.25 * chewBounce, 0.0, 1.22);
+        blushAmt = 0.82 * env;
+        blushBoost = 0.65 * chewEnv;
+
+        trail = 16.0 * dLean;
+        curl = 4.0 * env + 3.0 * chewBounce;
+        lagY = 8.0 * (chewBounce - 0.5 * env);
+        swing = 4.2 * env + 4.0 * chewBounce;
+        cloth = 8.5 * dLean;
+        bowLag = 5.5 * chewBounce;
     }
 
     // E01: 偷吃大福 (96f) — look left & right sneakily -> sneak strawberry daifuku to mouth -> puffy happy chew
@@ -2316,12 +2581,13 @@ int main(int argc,char **argv) {
     Raster r(4);
     string key=argv[1];
     int start=atoi(argv[2]), end=atoi(argv[3]);
-    if (key == "E01" || key == "E02") {
+    if (key == "E01" || key == "E02" || key == "E03") {
         DualSleeves sleeves(p.coat);
         FoodSleeves fs(sleeves);
+        int endFrame = (key == "E03") ? 239 : 95;
         for (int n = start; n < end; n++) {
             FoodPose a(key, n);
-            bool active = (n > 0 && n < 95);
+            bool active = (n > 0 && n < endFrame);
             foodFeatures(p, a);
             r.canvas.clear();
             a.undercap(r);
@@ -2353,19 +2619,52 @@ int main(int argc,char **argv) {
             r.draw(p.eye, 294, 410, 810, 670, [&](double x, double y) { return a.skull(x, y, 0); });
             r.draw(p.fringe, 84, 22, 1024, 766, [&](double x, double y) { return a.fringeWarp(x, y); });
             r.draw(p.trim, 292, 311, 822, 611, [&](double x, double y) { return a.skull(x, y, 2); });
-            if (active && a.rightLift > 1e-6) {
-                fs.paintArm(r, +1, [&](double x, double y) { return a.fabric(x, y); },
-                            a.rightLift, a.rightTx, a.rightTy, a.rightIdle, a.rightWrist,
-                            [&](double hx, double hy, double ang) {
-                                if (a.dangoAlpha > 0.01) drawDango(r, hx, hy - 32.0, ang, a.dangoScale, a.dangoAlpha, a.dangoBalls);
-                            });
-            }
-            if (active) {
-                fs.paintArm(r, -1, [&](double x, double y) { return a.fabric(x, y); },
-                            a.leftLift, a.leftTx, a.leftTy, a.leftIdle, a.leftWrist,
-                            [&](double hx, double hy, double ang) {
-                                if (a.daifukuAlpha > 0.01) drawDaifuku(r, hx, hy + a.daifukuYOff, ang, a.daifukuScale, a.daifukuAlpha);
-                            });
+            if (key == "E03") {
+                if (active) {
+                    // 3-layer chip bag occlusion: back -> (crisp + dipping left arm) -> front -> (pulled crisp + left arm) -> right arm -> crumbs.
+                    drawChipBagBack(r, a.chipBagX, a.chipBagY, a.chipBagAng, a.chipBagScale, a.chipBagAlpha);
+                    if (a.crispInBag && a.crispAlpha > 0.01) {
+                        drawCrisp(r, a.crispX, a.crispY, a.crispAng, a.crispScale, a.crispAlpha, a.crispBitten);
+                    }
+                    if (a.leftInBag) {
+                        fs.paintArm(r, -1, [&](double x, double y) { return a.fabric(x, y); },
+                                    a.leftLift, a.leftTx, a.leftTy, a.leftIdle, a.leftWrist,
+                                    [&](double, double, double) {});
+                    }
+                    drawChipBagFront(r, a.chipBagX, a.chipBagY, a.chipBagAng, a.chipBagScale, a.chipBagAlpha);
+                    if (!a.leftInBag) {
+                        fs.paintArm(r, -1, [&](double x, double y) { return a.fabric(x, y); },
+                                    a.leftLift, a.leftTx, a.leftTy, a.leftIdle, a.leftWrist,
+                                    [&](double, double, double) {});
+                    }
+                    if (!a.crispInBag && a.crispAlpha > 0.01) {
+                        drawCrisp(r, a.crispX, a.crispY, a.crispAng, a.crispScale, a.crispAlpha, a.crispBitten);
+                    }
+                    if (a.rightLift > 1e-6) {
+                        fs.paintArm(r, +1, [&](double x, double y) { return a.fabric(x, y); },
+                                    a.rightLift, a.rightTx, a.rightTy, a.rightIdle, a.rightWrist,
+                                    [&](double, double, double) {});
+                    }
+                    if (a.chipCrumbT >= 0.0) {
+                        auto mc = a.skull(555, 636, 0);
+                        drawChipCrumbs(r, mc.x, mc.y, a.chipCrumbT, a.chipIdx);
+                    }
+                }
+            } else {
+                if (active && a.rightLift > 1e-6) {
+                    fs.paintArm(r, +1, [&](double x, double y) { return a.fabric(x, y); },
+                                a.rightLift, a.rightTx, a.rightTy, a.rightIdle, a.rightWrist,
+                                [&](double hx, double hy, double ang) {
+                                    if (a.dangoAlpha > 0.01) drawDango(r, hx, hy - 32.0, ang, a.dangoScale, a.dangoAlpha, a.dangoBalls);
+                                });
+                }
+                if (active) {
+                    fs.paintArm(r, -1, [&](double x, double y) { return a.fabric(x, y); },
+                                a.leftLift, a.leftTx, a.leftTy, a.leftIdle, a.leftWrist,
+                                [&](double hx, double hy, double ang) {
+                                    if (a.daifukuAlpha > 0.01) drawDaifuku(r, hx, hy + a.daifukuYOff, ang, a.daifukuScale, a.daifukuAlpha);
+                                });
+                }
             }
 
             char name[4096];

@@ -10,7 +10,7 @@ from run_motion import DragRun, RUN_MODES
 from PySide6.QtCore import QObject, QTimer
 from PySide6.QtGui import QPixmap
 
-from snapshots import read_json
+from snapshots import atomic_json, read_json
 from wardrobe import BUILTIN, decode, file_bytes
 
 POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix='landing')
@@ -18,10 +18,13 @@ ACTION_CACHE_LIMIT = 72
 DRAG = ('A03a','A03b','A04')
 COUNTS = {'A03a': 12, 'A03b': 48, 'A04': 24, 'A02': 48, 'A05': 54,
           'A06': 48, 'A07': 54, 'A08': 56, 'A09': 46, 'A10': 60, 'A11': 56,
-          'E01': 96, 'E02': 96,
+          'E01': 96, 'E02': 96, 'E03': 240,
           'I01': 72, 'I02': 108, 'I04': 120, 'I05': 84}
 # Category, title, representative frame. Shared by the menu and the library.
+CATEGORIES = ('待机', '点击回应', '互动动作')
 CATALOG = {
+    'E03': ('待机', '吃薯片', 34),
+    'E01': ('待机', '偷吃大福', 37),
     'I05': ('待机', '掩嘴偷笑', 30),
     'I02': ('待机', '左右寻声', 29),
     'I01': ('待机', '好奇歪头', 38),
@@ -33,14 +36,25 @@ CATALOG = {
     'A09': ('点击回应', '惊喜小跳眨眼', 11),
     'A05': ('点击回应', '气鼓鼓抗议', 21),
     'A11': ('点击回应', '超生气抗议', 20),
-    'A10': ('抚摸', '摸头眯眼享受', 22),
-    'E01': ('互动动作', '偷吃大福', 37),
+    'A10': ('互动动作', '摸头眯眼享受', 22),
     'E02': ('互动动作', '大吃特吃', 22),
-    'A03a': ('拖拽', '提起与落地', 9),
-    'R01': ('拖拽', '正常小跑', None),
-    'R02': ('拖拽', '旋风腿', None),
 }
-IDLE_ROTATION = ('I05', 'I02', 'I01', 'I04', 'E01')
+MENU_INTERACTIVE = ('A10', 'E03', 'E01', 'E02')
+IDLE_ROTATION = ('I05', 'I02', 'I01', 'I04', 'E01', 'E03')
+IDLE_AUTO = 'auto'
+IDLE_REST = 'rest'
+IDLE_MODES = (
+    (IDLE_AUTO, '自动轮播'),
+    (IDLE_REST, '自然呼吸'),
+    ('E03', '吃薯片'),
+    ('E01', '偷吃大福'),
+    ('I05', '掩嘴偷笑'),
+    ('I02', '左右寻声'),
+    ('I01', '好奇歪头'),
+    ('I04', '困到点头'),
+)
+IDLE_MODE_KEYS = {k for k, _ in IDLE_MODES}
+IDLE_MODE_LABELS = dict(IDLE_MODES)
 CLICK_NORMAL = ('A02', 'A06', 'A07', 'A08', 'A09')
 CLICK_PROTEST = 'A05'
 CLICK_FURIOUS = 'A11'
@@ -49,12 +63,34 @@ HEAD_PET = 'A10'
 # body pose as the cached loop. Preserve the cadence across interruptions.
 BLINKS = ((75,), (37,94), (75,), (37,), (75,), (94,), (37,), (75,))
 BLINK_FRAMES = {i:centre for centre in (37,75,94) for i in range(centre-2,centre+4)}
-CATEGORIES = tuple(dict.fromkeys(row[0] for row in CATALOG.values()))
 LABELS = {k: row[1] for k, row in CATALOG.items()}
-LABELS.update(A01='自然待机', A03a='提起', A03b='悬空轻晃', A04='轻轻落地')
+LABELS.update(A01='自然待机', A03a='提起', A03b='悬空轻晃', A04='轻轻落地',
+              R01='正常小跑', R02='旋风腿')
 # The last lift frame is the first pose of the swing.
 LIFT_END = COUNTS['A03a'] - 1
 DRAG_LENGTH = LIFT_END + COUNTS['A03b'] + COUNTS['A04']
+
+
+def matches_category(key, category):
+    if category == '互动动作':
+        return key in MENU_INTERACTIVE
+    return CATALOG.get(key, (None,))[0] == category
+
+
+def load_idle_mode(root):
+    if not root:
+        return IDLE_AUTO
+    prefs = read_json(root / 'idle_mode.json')
+    if isinstance(prefs, dict):
+        value = prefs.get(BUILTIN)
+        if isinstance(value, str) and value in IDLE_MODE_KEYS:
+            return value
+    return IDLE_AUTO
+
+
+def save_idle_mode(root, mode):
+    if root and mode in IDLE_MODE_KEYS:
+        atomic_json(root / 'idle_mode.json', {BUILTIN: mode})
 
 
 class Actions:
@@ -64,6 +100,8 @@ class Actions:
         self.hashes = read_json(folder/'actions.json', {})
         self.recovery = None
         self.auto = True
+        root = getattr(getattr(idle, 'library', None), 'root', None)
+        self.idle_mode = load_idle_mode(root)
         self.rotation = cycle(IDLE_ROTATION)
         self.blinks = cycle(BLINKS)
         self.eyes = read_json(folder/'eyes.json', {})
@@ -114,9 +152,42 @@ class Actions:
         self.start = self.origin = 0
         self.defer(0)
 
+    def set_idle_mode(self, mode):
+        if mode not in IDLE_MODE_KEYS:
+            return False
+        self.idle_mode = mode
+        root = getattr(getattr(self.idle, 'library', None), 'root', None)
+        try:
+            save_idle_mode(root, mode)
+        except OSError:
+            self.idle.message = '待机模式保存失败，仅本次有效'
+        if mode == IDLE_REST:
+            if self.active and self.active not in DRAG:
+                self.cancel()
+            else:
+                self.idle.changed.emit()
+            return True
+        if mode == IDLE_AUTO:
+            self.defer(max(0, self.idle.slot) - self.origin)
+            self.idle.changed.emit()
+            return True
+        # Specific idle action selected: play it immediately when possible, then repeat every 5s.
+        if self.playable() and self.idle.timer.isActive():
+            dock = getattr(self.idle.pet, 'dock', None)
+            if dock and dock.docked:
+                self.idle.pet.undock_from_edge(animate=False)
+            self.begin(mode, manual=False)
+            return True
+        self.defer(max(0, self.idle.slot) - self.origin)
+        self.idle.changed.emit()
+        return True
+
     def defer(self, slot):
         # Always start spontaneous gestures at the resting pose of A01.
-        self.due = (slot//120 + random.randint(2, 4))*120
+        if self.idle_mode not in (IDLE_AUTO, IDLE_REST):
+            self.due = (slot // 120 + 1) * 120
+        else:
+            self.due = (slot//120 + random.randint(2, 4))*120
 
     def available(self):
         a = self.idle
@@ -130,7 +201,7 @@ class Actions:
 
     def manual_play(self, key):
         a = self.idle
-        if key not in CATALOG or not self.playable() or not a.timer.isActive():
+        if (key not in CATALOG and key not in RUN_MODES and key != 'A03a') or not self.playable() or not a.timer.isActive():
             return False
         dock = getattr(a.pet, 'dock', None)
         if dock and dock.docked:
@@ -253,13 +324,14 @@ class Actions:
         if a.key != BUILTIN:
             return a.frames[slot % len(a.frames)]
         local = slot-self.origin
-        if self.auto and not self.active and local >= self.due:
+        if self.auto and self.idle_mode != IDLE_REST and not self.active and local >= self.due:
             p = a.pet
             dock = getattr(p, 'dock', None)
             if p.offset is not None or p.feedback.state != 'idle' or p.menu.isVisible() or (dock and dock.active) or local-self.due>3:
                 self.defer(local)
             else:
-                self.active, self.start = next(self.rotation), slot
+                next_key = next(self.rotation) if self.idle_mode == IDLE_AUTO else self.idle_mode
+                self.active, self.start = next_key, slot
                 a.changed.emit()
         key = self.active
         if not key:

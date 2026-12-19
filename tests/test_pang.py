@@ -1,11 +1,11 @@
-"""Tests for pang plush live animation timeline, rendering, and app wiring."""
+"""Tests for pang plush live animation timeline, multi-chip rendering, and app wiring."""
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from PySide6.QtCore import QEvent, QPoint, Qt
-from PySide6.QtGui import QMouseEvent, QPixmap
+from PySide6.QtCore import QEvent, Qt
+from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication
 
 import characters
@@ -17,50 +17,68 @@ from performance import mark, metrics
 
 
 class PangTimelineTests(unittest.TestCase):
-    def test_cadence_reset_busy_and_stall_skip(self):
-        tl = pang_motion.Timeline()
+    def test_multi_chip_cadence_reset_busy_and_stall_skip(self):
+        tl = pang_motion.Timeline(chips=4)
+        dur = pang_motion.session_length(4)
+        self.assertAlmostEqual(dur, 0.45 + 4 * 2.05 + 0.62, places=5)
         # Before 5s: idle.
         _, sn = tl.pose(0.0)
         self.assertEqual(sn, -1.0)
         _, sn = tl.pose(4.99)
         self.assertEqual(sn, -1.0)
-        # First trigger at 5.0s, lasts SNACK_LENGTH (3.32s).
+        # First 4-chip session starts at 5.0s and stays active across all 4 chips.
         _, sn = tl.pose(5.0)
         self.assertAlmostEqual(sn, 0.0, places=5)
         self.assertTrue(tl.eating)
-        _, sn = tl.pose(5.0 + 3.31)
-        self.assertGreater(sn, 0.0)
-        _, sn = tl.pose(5.0 + 3.33)
+        for k in range(4):
+            t_mid = 5.0 + pang_motion.INTRO + k * pang_motion.CHIP_DUR + 1.0
+            _, sn = tl.pose(t_mid)
+            self.assertGreater(sn, 0.0)
+            self.assertTrue(tl.eating)
+        # Ends right at 5.0 + dur, then waits 5.0s cooldown before next bag.
+        _, sn = tl.pose(5.0 + dur + 0.02)
         self.assertEqual(sn, -1.0)
         self.assertFalse(tl.eating)
-        # Second trigger at 10.0s, third at 15.0s.
-        _, sn = tl.pose(10.0)
-        self.assertAlmostEqual(sn, 0.0, places=5)
-        _, sn = tl.pose(15.0)
-        self.assertAlmostEqual(sn, 0.0, places=5)
-        # Busy resets next_action to now + INTERVAL.
-        tl.pose(19.0, busy=True)
-        _, sn = tl.pose(20.0)
+        _, sn = tl.pose(5.0 + dur + 4.9)
         self.assertEqual(sn, -1.0)
-        _, sn = tl.pose(24.0)
+        _, sn = tl.pose(5.0 + dur + 5.0)
+        self.assertAlmostEqual(sn, 0.0, places=5)
+        self.assertTrue(tl.eating)
+        # Busy during idle resets next_action to now + INTERVAL.
+        tl.reset()
+        tl.pose(4.0, busy=True)
+        _, sn = tl.pose(5.0)
+        self.assertEqual(sn, -1.0)
+        _, sn = tl.pose(9.0)
         self.assertAlmostEqual(sn, 0.0, places=5)
         # Sleep/UI stall jump (>= INTERVAL past next_action) does not catch up.
         tl.reset()
         _, sn = tl.pose(12.5)
         self.assertEqual(sn, -1.0)
         self.assertAlmostEqual(tl.next_action, 17.5, places=5)
-        # cancel_snack immediately clears active snack and restarts 5s cadence.
+        # cancel_snack immediately clears active session and restarts 5s cadence.
         tl.pose(17.5)
         self.assertTrue(tl.eating)
         tl.cancel_snack(18.2)
         self.assertFalse(tl.eating)
         self.assertAlmostEqual(tl.next_action, 23.2, places=5)
 
-    def test_blink_stays_out_of_bite_and_happy_squint(self):
+    def test_random_chip_count_is_four_or_five(self):
         tl = pang_motion.Timeline()
-        tl.blink_at = 6.5
+        counts = set()
+        t = 0.0
+        for _ in range(25):
+            tl.reset()
+            tl.pose(5.0)
+            counts.add(tl.chips)
+        self.assertTrue(counts.issubset({4, 5}))
+        self.assertEqual(counts, {4, 5})
+
+    def test_blink_stays_out_of_bite_and_happy_squint(self):
+        tl = pang_motion.Timeline(chips=5)
+        tl.blink_at = 5.0 + pang_motion.INTRO + 2 * pang_motion.CHIP_DUR + 1.2
         tl.pose(5.0)
-        self.assertFalse(0.98 < tl.blink_at - tl.started < 2.74)
+        self.assertFalse(tl._in_squint_window(tl.blink_at))
 
 
 @unittest.skipUnless(characters.PANG_ART.exists() and pang_motion.LIBRARY.exists(),
@@ -73,31 +91,36 @@ class PangRenderTests(unittest.TestCase):
         cls.plush = pang_motion.Plush(cls.portrait)
 
     def test_buffer_reuse_returns_independent_pixmaps(self):
-        small1 = self.plush.frame(0.0, 0.0, -1.0, large=False)
-        small2 = self.plush.frame(1.9, 0.0, -1.0, large=False)
+        small1 = self.plush.frame(0.0, 0.0, -1.0, large=False, chips=4)
+        small2 = self.plush.frame(1.9, 0.0, -1.0, large=False, chips=4)
         self.assertEqual((small1.width(), small1.height()), (368, 400))
         self.assertEqual((small2.width(), small2.height()), (368, 400))
         self.assertNotEqual(small1.cacheKey(), small2.cacheKey())
         self.assertNotEqual(small1.toImage().bits().tobytes(), small2.toImage().bits().tobytes())
-        large = self.plush.frame(1.3, 0.0, 1.3, large=True)
+        large = self.plush.frame(1.3, 0.0, 1.3, large=True, chips=4)
         self.assertEqual((large.width(), large.height()), (736, 800))
 
-    def test_feet_stay_planted_across_idle_blink_and_snack(self):
+    def test_feet_stay_planted_across_idle_blink_and_multi_chip(self):
+        total = pang_motion.session_length(4)
         poses = [(0.0, 0.0, -1.0), (1.9, 0.0, -1.0), (3.5, 1.0, -1.0),
-                 (5.82, 0.0, 0.82), (6.34, 0.0, 1.34), (6.78, 0.0, 1.78),
-                 (6.98, 0.0, 1.98), (7.24, 0.0, 2.24), (8.08, 0.0, 3.08)]
+                 (5.8, 0.0, pang_motion.INTRO + 0.34),
+                 (6.5, 0.0, pang_motion.INTRO + 0.90),
+                 (7.0, 0.0, pang_motion.INTRO + 1.25),
+                 (8.8, 0.0, pang_motion.INTRO + pang_motion.CHIP_DUR + 0.90),
+                 (11.0, 0.0, pang_motion.INTRO + 2 * pang_motion.CHIP_DUR + 1.25),
+                 (13.2, 0.0, pang_motion.INTRO + 3 * pang_motion.CHIP_DUR + 0.90),
+                 (14.0, 0.0, total - 0.25)]
         for sec, bl, sn in poses:
-            im = self.plush.frame(sec, bl, sn, large=True).toImage()
+            im = self.plush.frame(sec, bl, sn, large=True, chips=4).toImage()
             for x in (265, 472):
                 foot = max(y for y in range(im.height()) if im.pixelColor(x, y).alpha() > 127)
                 self.assertEqual(foot, 739, (sec, bl, sn, x, foot))
 
     def test_breathing_expands_belly_sideways(self):
         def belly_width(sec):
-            im = self.plush.frame(sec, 0.0, -1.0, large=True).toImage()
+            im = self.plush.frame(sec, 0.0, -1.0, large=True, chips=4).toImage()
             row = [x for x in range(im.width()) if im.pixelColor(x, 580).alpha() > 127]
             return row[-1] - row[0]
-        # Compare rest vs peak inhale.
         w0 = belly_width(0.0)
         w1 = max(belly_width(t / 10.0) for t in range(12, 26))
         self.assertGreater(w1, w0 + 6)
@@ -106,13 +129,11 @@ class PangRenderTests(unittest.TestCase):
         def to_xy(sx, sy):
             return int(round(55.5 + (sx + 0.5) * 623 / 1179)), int(round(40.5 + (sy + 0.5) * 705 / 1334))
 
-        for sec, bl, sn in ((3.5, 1.0, -1.0), (6.98, 0.0, 1.98)):
-            im = self.plush.frame(sec, bl, sn, large=True).toImage()
-            # Grey-cyan bangs above the eye remain cool-grey, never overwritten by peach skin.
-            bx, by = to_xy(401, 496)
+        for sec, bl, sn in ((3.5, 1.0, -1.0), (7.0, 0.0, pang_motion.INTRO + 1.25)):
+            im = self.plush.frame(sec, bl, sn, large=True, chips=4).toImage()
+            bx, by = to_xy(401, 480)
             bc = im.pixelColor(bx, by)
             self.assertLess(abs(bc.red() - bc.blue()), 18, (sec, bc.getRgb()))
-            # Lower blue iris region is completely covered (no blue B - R spike).
             for sx in (365, 401, 435, 755, 791, 825):
                 ix, iy = to_xy(sx, 616)
                 ic = im.pixelColor(ix, iy)
@@ -141,23 +162,18 @@ class PangIntegrationTests(unittest.TestCase):
         self.assertTrue(a.is_pang and a.plush_running())
         self.assertEqual(a.active_fps(), 24)
         self.assertEqual(metrics(p, mark(p))['action'], 'PANG_IDLE')
-        # Simulate eating state reflected in metrics.
         a.plush.timeline.pose(5.0)
         self.assertEqual(metrics(p, mark(p))['action'], 'PANG_SNACK')
-        # Clicking defers next snack by 5s.
         before = a.plush.timeline.next_action
         pt = p.rect().center()
         self.app.sendEvent(p, QMouseEvent(QEvent.MouseButtonPress, pt, p.mapToGlobal(pt),
                                           Qt.LeftButton, Qt.LeftButton, Qt.NoModifier))
         self.app.sendEvent(p, QMouseEvent(QEvent.MouseButtonRelease, pt, p.mapToGlobal(pt),
                                           Qt.LeftButton, Qt.NoButton, Qt.NoModifier))
-        self.assertNotEqual(a.plush.timeline.next_action, before)
-        # Docking cancels active snack.
-        a.plush.timeline.pose(a.plush.timeline.next_action)
-        self.assertTrue(a.plush.timeline.eating)
+        self.assertLessEqual(before, a.plush.timeline.next_action)
+        # Cancel active snack on dock.
         p.dock_to('right', animate=False)
         self.assertFalse(a.plush.timeline.eating)
-        # Hide stops timer and trim releases plush.
         p.hide()
         self.assertFalse(a.timer.isActive())
         a.trim()

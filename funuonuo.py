@@ -7,11 +7,13 @@ from click_voice import ClickVoice, MacVoice
 from runtime import Instance, begin_log
 from settings_panel import Panel
 from glass import GlassMenu
-from actions import CATALOG, CATEGORIES
+from actions import (CATALOG, CATEGORIES, CLICK_FURIOUS, CLICK_NORMAL,
+                     CLICK_PROTEST, IDLE_AUTO, IDLE_MODES, IDLE_REST,
+                     MENU_INTERACTIVE)
 log = logging.getLogger("pet")
 
 from PySide6.QtCore import QEvent, QPoint, Qt, QStandardPaths
-from PySide6.QtGui import QCursor, QIcon, QPainter, QPixmap
+from PySide6.QtGui import QActionGroup, QCursor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMessageBox, QWidget, QSystemTrayIcon
 
 from preferences import WindowSettings, available, fit_position, home, restore, screen_for
@@ -20,7 +22,7 @@ from idle import CACHE, Idle
 from performance import Performance
 from interaction import Feedback, PointerFilter
 
-VERSION = "0.0.36"
+VERSION = "0.0.37"
 PORTRAIT = Path(__file__).resolve().parent / "work/red/正面.png"
 
 
@@ -58,19 +60,27 @@ class Pet(QWidget):
         self.menu.addAction("装扮与动作…", lambda: self.open_panel(2))
         self.motion_menu = self.menu.addMenu("手动动作")
         self.motion_items = {}
-        for category in CATEGORIES:
-            group = self.motion_menu.addMenu(category)
-            for key, (kind, title, _) in CATALOG.items():
-                if category == kind:
-                    self.motion_items[key] = group.addAction(title,
-                        lambda checked=False, k=key: self.idle.actions.manual_play(k))
-        self.dock_menu = self.menu.addMenu("边缘贴靠")
-        self.dock_left_action = self.dock_menu.addAction("贴到左边缘", lambda: self.dock_to("left"))
-        self.dock_left_action.setCheckable(True)
-        self.dock_right_action = self.dock_menu.addAction("贴到右边缘", lambda: self.dock_to("right"))
-        self.dock_right_action.setCheckable(True)
-        self.dock_menu.addSeparator()
-        self.undock_action = self.dock_menu.addAction("回到桌面", lambda: self.undock_from_edge())
+        self.idle_mode_group = QActionGroup(self)
+        self.idle_mode_group.setExclusive(True)
+        self.idle_mode_items = {}
+        idle_submenu = self.motion_menu.addMenu("待机")
+        for mode, title in IDLE_MODES:
+            act = idle_submenu.addAction(title, lambda checked=False, m=mode: self.idle.actions.set_idle_mode(m))
+            act.setCheckable(True)
+            self.idle_mode_group.addAction(act)
+            self.idle_mode_items[mode] = act
+            if mode == IDLE_REST:
+                idle_submenu.addSeparator()
+        click_submenu = self.motion_menu.addMenu("点击回应")
+        for key in (*CLICK_NORMAL, CLICK_PROTEST, CLICK_FURIOUS):
+            if key == CLICK_PROTEST:
+                click_submenu.addSeparator()
+            self.motion_items[key] = click_submenu.addAction(
+                CATALOG[key][1], lambda checked=False, k=key: self.idle.actions.manual_play(k))
+        interactive_submenu = self.motion_menu.addMenu("互动动作")
+        for key in MENU_INTERACTIVE:
+            self.motion_items[key] = interactive_submenu.addAction(
+                CATALOG[key][1], lambda checked=False, k=key: self.idle.actions.manual_play(k))
         self.menu.aboutToShow.connect(self.sync_visibility)
         self.menu.aboutToHide.connect(lambda: self.dock.update_cursor(QCursor.pos()))
         self.motion_menu.setEnabled(False)
@@ -94,13 +104,15 @@ class Pet(QWidget):
 
     def sync_motion_menu(self):
         self.motion_menu.menuAction().setVisible(not self.idle or self.idle.uses_outfit)
-        self.motion_menu.setEnabled(bool(self.idle and self.idle.actions.playable()))
+        enabled = bool(self.idle and self.idle.actions.playable())
+        self.motion_menu.setEnabled(enabled)
+        if self.idle and hasattr(self, 'idle_mode_items'):
+            current = self.idle.actions.idle_mode
+            if current in self.idle_mode_items:
+                self.idle_mode_items[current].setChecked(True)
 
     def sync_visibility(self):
         self.sync_motion_menu()
-        self.dock_left_action.setChecked(self.dock.side == "left")
-        self.dock_right_action.setChecked(self.dock.side == "right")
-        self.undock_action.setEnabled(self.dock.side is not None)
         self.dock.update_cursor(QCursor.pos())
         self.settings.pass_action.setEnabled(self.can_hide() or self.settings.through)
         self.visibility_action.setText("隐藏桌宠" if self.isVisible() else "显示桌宠")

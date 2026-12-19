@@ -29,28 +29,21 @@ def start(pet, folder):
     def sequence():
         yield from until(lambda: pet.idle.timer.isActive() and bool(pet.idle.frames))
         pet.pointer.timer.stop()
-        # 1. Verify Window Settings switch
+        # 1. Verify Window Settings switch & quick chips
         pet.open_panel(1)
         yield 220
         assert pet.panel.edge_dock.isChecked()
         pet.panel.grab().save(str(folder / 'window-settings.png'))
         pet.panel.edge_dock.click()
-        assert not pet.settings.edge_dock
+        assert not pet.settings.edge_dock and not pet.panel.dock_left_button.isEnabled()
         pet.panel.edge_dock.click()
-        assert pet.settings.edge_dock
+        assert pet.settings.edge_dock and pet.panel.dock_left_button.isEnabled()
         pet.panel.close()
         report['settings_switch'] = True
 
-        # 2. Verify right-click 边缘贴靠 submenu
-        pet.menu.popup(pet.pos() - QPoint(220, 40))
-        yield 180
-        pet.menu.setActiveAction(pet.dock_menu.menuAction())
-        yield from until(pet.dock_menu.isVisible, 2)
-        report['dock_menu'] = [a.text() for a in pet.dock_menu.actions() if a.text()]
-        assert report['dock_menu'] == ['贴到左边缘', '贴到右边缘', '回到桌面']
-        pet.dock_menu.grab().save(str(folder / 'dock-menu.png'))
-        pet.dock_menu.hide()
-        pet.menu.hide()
+        # 2. Verify right-click menu no longer contains 边缘贴靠
+        assert '边缘贴靠' not in [a.text() for a in pet.menu.actions()]
+        report['dock_menu_removed'] = True
 
         # 3. Drag to right edge -> auto-dock
         c = pet.rect().center()
@@ -127,7 +120,7 @@ def start(pet, folder):
         yield from until(lambda: pet.dock.peek == 0.0, 4)
         pet.grab().save(str(folder / 'left-tucked.png'))
         report['left_auto_dock'] = True
-        pet.undock_action.trigger()
+        pet.undock_from_edge()
         yield from until(lambda: not pet.dock.active, 4)
         assert pet.dock.side is None and pet.x() > area.left() + 20
         report['menu_undock'] = True
@@ -148,7 +141,7 @@ def start(pet, folder):
         assert clips.run.gait is None and pet.dock.side == 'right'
         yield from until(lambda: pet.dock.amount == 1.0, 3)
         report['wall_whirlwind_hold_and_dock'] = True
-        pet.undock_action.trigger()
+        pet.undock_from_edge()
         yield from until(lambda: not pet.dock.active, 4)
         pet.settings.set_whirlwind(False)
 
@@ -166,7 +159,7 @@ def start(pet, folder):
         assert clips.run.gait is None and pet.dock.side == 'left'
         yield from until(lambda: pet.dock.amount == 1.0, 3)
         report['wall_normal_hold_and_dock'] = True
-        pet.undock_action.trigger()
+        pet.undock_from_edge()
         yield from until(lambda: not pet.dock.active, 4)
 
         # 13. Vertical lift held at right wall keeps looping until release -> docks

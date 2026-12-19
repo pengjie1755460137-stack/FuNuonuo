@@ -14,7 +14,7 @@ from updates import require, sha, number, UpdateError
 
 APP = '弗糯糯.app'
 PROFILE = ('window.json','window-v2.json','wardrobe/selection.json','wardrobe/character.json',
-           'wardrobe/appearance.json','updates/options.json','performance.json')
+           'wardrobe/appearance.json','wardrobe/idle_mode.json','updates/options.json','performance.json')
 BUNDLE_ID = 'local.funuonuo.pet'
 
 

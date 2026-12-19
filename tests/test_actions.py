@@ -40,7 +40,7 @@ class ActionTests(unittest.TestCase):
             self.skipTest('local masters required')
         a=self.actions
         self.idle.frames[0] = QPixmap(str(CACHE/'000.webp'))
-        for key in ['I05','I02','I01','I04','E01','I05']:
+        for key in ['I05','I02','I01','I04','E01','E03','I05']:
             self.assertIn(a.due,range(240,481,120))
             n=a.origin+a.due
             self.assertEqual(a.picture(n-1),119)
@@ -83,9 +83,9 @@ class ActionTests(unittest.TestCase):
             self.skipTest('local masters required')
         import hashlib
         rest = hashlib.sha256((CACHE/'000.webp').read_bytes()).hexdigest()
-        for key in ('I01', 'I02', 'I04', 'I05', 'A02', 'A05', 'A06', 'A07', 'A08', 'A09', 'A10', 'A11', 'E01', 'E02', 'A03a'):
+        for key in ('I01', 'I02', 'I04', 'I05', 'A02', 'A05', 'A06', 'A07', 'A08', 'A09', 'A10', 'A11', 'E01', 'E02', 'E03', 'A03a'):
             self.assertEqual(a.hashes[key][0], rest, key)
-        for key in ('I01', 'I04', 'I05', 'A02', 'A05', 'A06', 'A07', 'A08', 'A09', 'A10', 'A11', 'E01', 'E02', 'A04'):
+        for key in ('I01', 'I04', 'I05', 'A02', 'A05', 'A06', 'A07', 'A08', 'A09', 'A10', 'A11', 'E01', 'E02', 'E03', 'A04'):
             self.assertEqual(a.hashes[key][-1], rest, key)
         self.assertEqual(a.hashes['A03a'][-1], a.hashes['A03b'][0])
         self.assertEqual(a.hashes['A03b'][0], a.hashes['A04'][0])
@@ -346,6 +346,55 @@ class ActionTests(unittest.TestCase):
                 face_diff = sum(ImageStat.Stat(ImageChops.difference(
                     frame(0).crop((110, 110, 260, 250)), frame(peak).crop((110, 110, 260, 250)))).mean) / 3
                 self.assertGreater(face_diff, 8.0, (key, face_diff))
+        # E03: 吃薯片 (240f = 10s, 5 consecutive chips)
+        with self.subTest(key='E03'):
+            self.assertEqual(COUNTS['E03'], 240)
+            self.assertEqual(len(a.hashes['E03']), 240)
+            def e03(i):
+                return Image.alpha_composite(matte, Image.open(a.folder/f'E03-{i:03}.webp').convert('RGBA')).convert('RGB')
+            for i, j in ((0, 1), (238, 239)):
+                mean = sum(ImageStat.Stat(ImageChops.difference(e03(i), e03(j))).mean) / 3
+                self.assertLess(mean, 2.5, ('E03', i, j, mean))
+            bag_diff = sum(ImageStat.Stat(ImageChops.difference(
+                e03(0).crop((170, 220, 270, 320)), e03(34).crop((170, 220, 270, 320)))).mean) / 3
+            self.assertGreater(bag_diff, 12.0, bag_diff)
+
+    def test_idle_mode_persistence_rest_and_locked_repeat(self):
+        from actions import IDLE_AUTO, IDLE_REST, load_idle_mode
+        from snapshots import snapshot, restore_settings
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'wardrobe'
+            self.idle.library = SimpleNamespace(root=root)
+            self.idle.job = None
+            self.idle.timer = Mock()
+            self.idle.timer.isActive.return_value = True
+            self.idle.clock = Mock()
+            self.idle.tick = Mock()
+            a = Actions(self.idle, CACHE.parent/'actions')
+            self.assertEqual(a.idle_mode, IDLE_AUTO)
+            # Rest mode stops automatic insertions.
+            self.assertTrue(a.set_idle_mode(IDLE_REST))
+            self.assertEqual(load_idle_mode(root), IDLE_REST)
+            a.due = 0
+            a.picture(10)
+            self.assertIsNone(a.active)
+            # Locked mode plays immediately then repeats every 5s (120 slots).
+            self.idle.frames[0] = QPixmap(str(CACHE/'000.webp'))
+            self.assertTrue(a.set_idle_mode('E03'))
+            self.assertEqual(a.active, 'E03')
+            self.assertEqual(load_idle_mode(root), 'E03')
+            saved = snapshot(Path(tmp))
+            self.assertEqual(saved['wardrobe/idle_mode.json'], {'red': 'E03'})
+            a.set_idle_mode(IDLE_AUTO)
+            restore_settings(Path(tmp), saved)
+            self.assertEqual(load_idle_mode(root), 'E03')
+            a.idle_mode = 'E03'
+            a.active = None
+            a.origin = 0
+            a.defer(0)
+            self.assertEqual(a.due, 120)
+            self.assertFalse(a.picture(120).isNull())
+            self.assertEqual(a.active, 'E03')
 
     def test_lift_boundary(self):
         a=self.actions

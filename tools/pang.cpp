@@ -11,6 +11,7 @@ using namespace std;
 using V = simd_float4;
 using Pixel = simd_uchar4;
 constexpr float PI = 3.14159265f, K = 705.f / 1334.f;
+constexpr float INTRO = 0.45f, CHIP_DUR = 2.05f, OUTRO = 0.62f;
 constexpr int W = 736, H = 800;
 const V ink = {50, 32, 35, 255};
 
@@ -51,12 +52,14 @@ inline Point rot(Point p, float a) {
 struct Pose {
     float t, breath, lift, hair, dx, dy, tilt, eyes, joy, open, chew, puff;
     float hold, bagAlpha, bagScale, leftActive, rightActive;
-    float reach, bring, bite, grip, scoop, into, emerge;
+    float reach, bring, bite, grip, scoop, into, emerge, crumbsT, bitten;
+    int chipIdx;
     Point bag, left, right, chip;
     float bagAngle, chipAngle, chipSize;
     V skinLeft, skinRight, pawLeft, pawRight;
 
-    Pose(const Pixel* src, float time, float blink, float snack) : t(snack) {
+    Pose(const Pixel* src, float time, float blink, float snack, int chipCount)
+        : t(snack), crumbsT(-1.f), bitten(0.f), chipIdx(0) {
         // The belly leads the head, and the tips of the hair settle last.
         float phase = 1.61f * time + .23f * sinf(.93f * time);
         auto wave = [&](float lag) { return .5f - .5f * cosf(phase - lag); };
@@ -64,88 +67,9 @@ struct Pose {
         lift = wave(.19f);
         hair = wave(.54f);
 
-        auto beat = [&](float a, float b, float c, float d) { return S(a, b, t) * S(d, c, t); };
-        if (t >= 0.f && t < 3.32f) {
-            hold = beat(.02f, .44f, 2.86f, 3.28f);
-            bagAlpha = beat(.04f, .28f, 2.94f, 3.26f);
-            bagScale = mix(.82f, 1.f, beat(.02f, .48f, 2.82f, 3.28f));
-            reach = beat(.40f, .82f, .92f, 1.32f);
-            bring = beat(.88f, 1.34f, 2.04f, 2.52f);
-            bite = beat(1.42f, 1.76f, 1.94f, 2.20f);
-            grip = beat(.76f, .96f, 1.77f, 2.03f);
-            scoop = beat(.56f, .88f, 1.00f, 1.24f);
-            into = beat(1.42f, 1.88f, 1.95f, 2.34f);
-            emerge = S(.80f, 1.06f, t);
-
-            // Fast handoff from original static paw to solid plush paw (no ghost double-paw).
-            leftActive = (t > .34f && t < 2.66f) ? 1.f : 0.f;
-            if (t <= .34f) leftActive = 0.f;
-            rightActive = (t > .06f && t < 3.26f) ? 1.f : 0.f;
-
-            float look = beat(.08f, .48f, .92f, 1.32f);
-            float expect = beat(.94f, 1.38f, 1.47f, 1.82f);
-            chew = beat(1.84f, 1.97f, 2.75f, 3.06f) * (.5f + .5f * cosf((t - 2.f) * 20.f));
-            puff = beat(1.79f, 1.94f, 2.66f, 3.02f) * (.48f + .52f * chew);
-            joy = beat(1.74f, 1.88f, 2.30f, 2.54f);
-            open = beat(1.36f, 1.65f, 1.77f, 1.96f);
-
-            dx = 20.f * look - 14.f * expect - 7.f * bite + 5.f * puff;
-            dy = -16.f * lift + 20.f * look - 8.f * expect + 13.f * bite - 12.f * chew
-                 + 8.f * beat(2.76f, 2.94f, 2.96f, 3.22f);
-            tilt = .042f * look - .052f * expect - .022f * bite + .018f * puff;
-        } else {
-            hold = bagAlpha = bagScale = 0.f;
-            reach = bring = bite = grip = scoop = into = emerge = 0.f;
-            leftActive = rightActive = 0.f;
-            chew = puff = joy = open = 0.f;
-            dx = 0.f;
-            dy = -16.f * lift;
-            tilt = 0.f;
-        }
-
-        eyes = max(blink, joy);
-
-        // Smooth bag rise from lower-right belly instead of growing from a tiny stamp.
-        Point bagOff = {838.f, 1228.f};
-        Point bagHold = {696.f, 1018.f - 9.f * breath + 5.f * chew};
-        bag = blend(bagOff, bagHold, hold);
-        bag.x += 8.f * scoop;
-        bag.y += 12.f * scoop;
-        bagAngle = mix(.22f, -.14f, hold) + .05f * scoop - .04f * reach;
-
-        // Right paw smoothly slides from rest down to hug the right side of the bag.
-        Point rightRest = {864.f + 7.f * breath, 849.f - 13.f * lift};
-        Point rightHold = {828.f + 6.f * scoop, 998.f - 8.f * breath + 5.f * chew};
-        right = blend(rightRest, rightHold, hold);
-
-        // Left paw: rest -> dip into bag opening -> pull up showing chip -> bring to mouth -> return.
-        Point mouth = {598.f + dx, 656.f + dy};
-        Point bagLipLocal = {-24.f, -150.f};
-        Point bagLipOffset = rot(bagLipLocal, bagAngle);
-        Point lipCenter = {bag.x + bagLipOffset.x * bagScale, bag.y + bagLipOffset.y * bagScale};
-        Point dipInside = {lipCenter.x + 8.f, lipCenter.y + 42.f};
-        Point pullOut = {lipCenter.x - 16.f, lipCenter.y - 36.f};
-
-        Point leftRest = {310.f - 8.f * breath, 854.f - 12.f * lift};
-        Point present = {394.f, 756.f - 7.f * lift};
-        left = blend(leftRest, dipInside, reach);
-        left = blend(left, pullOut, S(.82f, 1.04f, t) * S(1.36f, 1.04f, t));
-        left = blend(left, present, bring);
-        left = blend(left, {mouth.x - 102.f, mouth.y + 72.f}, into);
-
-        // Crisp starts hidden inside the bag mouth, rises cleanly through the opening, arcs to mouth.
-        Point chipInBag = {lipCenter.x + 12.f, lipCenter.y + 52.f};
-        Point chipRise = {lipCenter.x - 4.f, lipCenter.y - 68.f};
-        Point chipShow = {468.f, 668.f - 8.f * lift};
-        float uRise = S(.76f, 1.06f, t);
-        float uCarry = S(1.00f, 1.38f, t);
-        chip = blend(chipInBag, chipRise, uRise);
-        chip = blend(chip, chipShow, uCarry);
-        chip.y -= 32.f * sinf(PI * uCarry);
-        chip = blend(chip, mouth, into);
-
-        chipAngle = mix(-.35f, .35f, uCarry) - .60f * into;
-        chipSize = grip * (1.f - .46f * S(1.68f, 1.98f, t));
+        int chips = chipCount > 0 ? chipCount : 4;
+        float bodyLen = chips * CHIP_DUR;
+        float total = INTRO + bodyLen + OUTRO;
 
         // Sample actual plush face & paw lighting separately for left/right sides.
         skinLeft = mix(unpremul(at(src, 308.f, 595.f)), unpremul(at(src, 498.f, 595.f)), .5f);
@@ -156,6 +80,120 @@ struct Pose {
         pawLeft.w = 255.f;
         pawRight = unpremul(at(src, 864.f, 845.f));
         pawRight.w = 255.f;
+
+        if (t < 0.f || t >= total) {
+            hold = bagAlpha = bagScale = 0.f;
+            reach = bring = bite = grip = scoop = into = emerge = 0.f;
+            leftActive = rightActive = 0.f;
+            chew = puff = joy = open = 0.f;
+            dx = 0.f;
+            dy = -16.f * lift;
+            tilt = 0.f;
+            eyes = blink;
+            bag = {838.f, 1228.f};
+            bagAngle = .22f;
+            left = {310.f - 8.f * breath, 854.f - 12.f * lift};
+            right = {864.f + 7.f * breath, 849.f - 13.f * lift};
+            chip = {0.f, 0.f};
+            chipAngle = chipSize = 0.f;
+            return;
+        }
+
+        hold = S(.02f, .44f, t) * S(total - .04f, total - .46f, t);
+        bagAlpha = S(.04f, .28f, t) * S(total - .06f, total - .38f, t);
+        bagScale = mix(.82f, 1.f, S(.02f, .45f, t) * S(total - .04f, total - .46f, t));
+        rightActive = (t > .06f && t < total - .06f) ? 1.f : 0.f;
+        leftActive = (t > INTRO - .08f && t < INTRO + bodyLen + .42f) ? 1.f : 0.f;
+
+        float ct = t - INTRO;
+        float look = 0.f, expect = 0.f, pull = 0.f;
+        float varAng = 0.f, alt = 1.f, u = 0.f;
+        reach = bring = bite = grip = scoop = into = emerge = 0.f;
+        chew = puff = joy = open = 0.f;
+
+        if (ct >= 0.f && ct < bodyLen) {
+            chipIdx = min(chips - 1, int(ct / CHIP_DUR));
+            u = ct - chipIdx * CHIP_DUR;
+            bool last = (chipIdx == chips - 1);
+            alt = (chipIdx % 2 == 0) ? 1.f : -1.f;
+            varAng = .14f * sinf(float(chipIdx) * 2.1f + .5f);
+
+            reach = S(.00f, .34f, u) * S(.58f, .38f, u);
+            pull = S(.32f, .50f, u) * S(.76f, .52f, u);
+            bring = S(.38f, .72f, u) * S(1.18f, .96f, u);
+            into = S(.68f, .94f, u) * S(1.12f, 1.00f, u);
+            emerge = S(.28f, .50f, u);
+            grip = S(.24f, .38f, u) * S(1.06f, .88f, u);
+            bite = S(.74f, .90f, u) * S(1.10f, .96f, u);
+            open = S(.62f, .78f, u) * S(.96f, .84f, u);
+            scoop = S(.14f, .34f, u) * S(.54f, .40f, u);
+            look = S(.00f, .28f, u) * S(.58f, .36f, u);
+            expect = S(.38f, .68f, u) * S(.94f, .74f, u);
+            bitten = S(.82f, .94f, u);
+            crumbsT = u - .86f;
+
+            float chewEnd = last ? 1.98f : 1.84f;
+            float chewFade = last ? 1.72f : 1.62f;
+            float chewEnv = S(.96f, 1.08f, u) * S(chewEnd, chewFade, u);
+            chew = chewEnv * (.5f + .5f * cosf((u - 1.05f) * 20.f));
+            puff = chewEnv * (.52f + .48f * chew);
+            joy = S(.94f, 1.08f, u) * S(last ? 1.92f : 1.74f, last ? 1.62f : 1.48f, u);
+        }
+
+        float settleNod = S(INTRO + bodyLen, INTRO + bodyLen + .18f, t)
+                        * S(INTRO + bodyLen + .46f, INTRO + bodyLen + .22f, t);
+        eyes = max(blink, joy);
+        dx = 19.f * look - 13.f * expect - 6.f * bite + 5.f * alt * puff;
+        dy = -16.f * lift + 19.f * look - 8.f * expect + 12.f * bite - 12.f * chew + 9.f * settleNod;
+        tilt = .040f * look - .048f * expect - .020f * bite + .020f * alt * puff;
+
+        // Smooth bag rise from lower-right belly and hold steadily across all chips.
+        Point bagOff = {838.f, 1228.f};
+        Point bagHold = {696.f, 1018.f - 9.f * breath + 5.f * chew};
+        bag = blend(bagOff, bagHold, hold);
+        bag.x += 8.f * scoop;
+        bag.y += 12.f * scoop;
+        bagAngle = mix(.22f, -.14f, hold) + .05f * scoop - .04f * reach;
+
+        // Right paw hugs the right side of the bag throughout the session.
+        Point rightRest = {864.f + 7.f * breath, 849.f - 13.f * lift};
+        Point rightHold = {828.f + 6.f * scoop, 998.f - 8.f * breath + 5.f * chew};
+        right = blend(rightRest, rightHold, hold);
+
+        Point mouth = {598.f + dx, 656.f + dy};
+        Point bagLipLocal = {-24.f, -150.f};
+        Point bagLipOffset = rot(bagLipLocal, bagAngle);
+        Point lipCenter = {bag.x + bagLipOffset.x * bagScale, bag.y + bagLipOffset.y * bagScale};
+        Point dipInside = {lipCenter.x + 8.f, lipCenter.y + 42.f};
+        Point pullOut = {lipCenter.x - 16.f, lipCenter.y - 36.f};
+
+        Point leftRest = {310.f - 8.f * breath, 854.f - 12.f * lift};
+        Point readyPos = {356.f - 5.f * breath, 840.f - 10.f * lift};
+        Point present = {394.f, 756.f - 7.f * lift};
+
+        float sessionIn = S(INTRO - .08f, INTRO + .10f, t);
+        float sessionOut = S(INTRO + bodyLen + .02f, INTRO + bodyLen + .40f, t);
+        Point baseLeft = blend(leftRest, readyPos, sessionIn);
+        baseLeft = blend(baseLeft, leftRest, sessionOut);
+
+        left = blend(baseLeft, dipInside, reach);
+        left = blend(left, pullOut, pull);
+        left = blend(left, present, bring);
+        left = blend(left, {mouth.x - 102.f, mouth.y + 72.f}, into);
+
+        // Crisp starts hidden inside the bag opening, rises cleanly through lip, arcs to mouth.
+        Point chipInBag = {lipCenter.x + 12.f, lipCenter.y + 52.f};
+        Point chipRise = {lipCenter.x - 4.f, lipCenter.y - 68.f};
+        Point chipShow = {468.f, 668.f - 8.f * lift};
+        float uRise = S(.26f, .52f, u);
+        float uCarry = S(.46f, .76f, u);
+        chip = blend(chipInBag, chipRise, uRise);
+        chip = blend(chip, chipShow, uCarry);
+        chip.y -= 30.f * sinf(PI * uCarry);
+        chip = blend(chip, mouth, into);
+
+        chipAngle = mix(-.35f, .35f + varAng, uCarry) - .58f * into;
+        chipSize = grip * (1.f - .46f * S(.80f, 1.00f, u));
     }
 };
 
@@ -488,19 +526,19 @@ struct Canvas {
         });
     }
 
-    // Soft small rounded golden potato-chip crumbs fluttering down after the bite.
+    // Soft small rounded golden potato-chip crumbs fluttering down after each bite.
     void crumbs(const Pose& p) {
-        if (p.t < 1.78f || p.t > 2.40f) return;
+        if (p.crumbsT < -.02f || p.crumbsT > .60f) return;
         for (int i = 0; i < 5; ++i) {
-            float t = (p.t - 1.82f - .028f * i) / .44f;
+            float t = (p.crumbsT - .028f * i) / .44f;
             if (t <= 0.f || t >= 1.f) continue;
-            float side = (i % 2 ? 1.f : -1.f);
+            float side = ((i + p.chipIdx) % 2 ? 1.f : -1.f);
             float x = 597.f + p.dx + side * (28.f + (64.f + 15.f * i) * t);
             float y = 662.f + p.dy - (96.f + 18.f * i) * t + 320.f * t * t;
             float r = (6.f + 1.4f * (i % 3)) * (1.f - S(.48f, 1.f, t));
             float alpha = S(0.f, .12f, t) * S(1.f, .52f, t);
             box(x, y, 16.f, 16.f, [&](V d, float u, float v) {
-                float wobble = 1.f + .16f * sinf(float(i) * 2.1f + atan2f(v, u) * 3.f);
+                float wobble = 1.f + .16f * sinf(float(i + p.chipIdx) * 2.1f + atan2f(v, u) * 3.f);
                 float dist = sqrtf(sq(u * .95f) + sq(v * 1.15f)) / max(.5f, r * wobble);
                 float aa = step / max(1.f, r);
                 if (dist > 1.f + aa) return d;
@@ -514,21 +552,21 @@ struct Canvas {
 } // namespace
 
 extern "C" void render_plush(const Pixel* source, Pixel* output, int scale,
-                             double seconds, double blink, double snack) {
-    Pose p(source, float(seconds), float(blink), float(snack));
+                             double seconds, double blink, double snack, int chips) {
+    Pose p(source, float(seconds), float(blink), float(snack), chips);
     Canvas frame(output, scale);
     frame.body(source, p);
     if (p.bagAlpha > .005f || p.leftActive > 0.f || p.rightActive > 0.f) {
         frame.packetBack(p);
         // Layer 1 (inside bag): draw chip and left paw behind packetFront until they clear the lip.
         if (p.emerge < .92f) {
-            frame.crisp(p.chip, p.chipAngle, p.chipSize, S(1.69f, 1.82f, p.t));
+            frame.crisp(p.chip, p.chipAngle, p.chipSize, p.bitten);
             frame.plushArm(source, p, true);
         }
         frame.packetFront(p);
         // Layer 2 (above bag): chip and left paw clear the opening and move smoothly to the mouth.
         if (p.emerge >= .92f) {
-            frame.crisp(p.chip, p.chipAngle, p.chipSize, S(1.69f, 1.82f, p.t));
+            frame.crisp(p.chip, p.chipAngle, p.chipSize, p.bitten);
             frame.plushArm(source, p, true);
         }
         frame.plushArm(source, p, false);
