@@ -83,3 +83,17 @@ class PerformanceTests(TestCase):
         ui.tabs.button(0).click()
         self.assertFalse(ui.sampler.isActive())
         self.assertFalse(ui.export.isEnabled())
+
+    def test_proc_api_and_pointer_cache(self):
+        from performance import proc_api, resident
+        import sys
+        if sys.platform == 'darwin':
+            self.assertIs(proc_api(), proc_api())
+            self.assertIsNotNone(resident())
+        self.pet.show()
+        pf = self.pet.pointer
+        self.assertTrue(pf.hit(self.pet.rect().center()) in (True, False))
+        self.assertIsNotNone(pf._hit_cache[0])
+        pf.stop()
+        self.assertEqual(pf._hit_cache, (None, None))
+        self.assertIsNone(pf._last_state)

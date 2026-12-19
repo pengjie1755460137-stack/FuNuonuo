@@ -1,4 +1,5 @@
 """Short native red-outfit clips. Only decode frames actually displayed."""
+from collections import OrderedDict
 import logging
 import random
 from itertools import cycle
@@ -6,12 +7,14 @@ from concurrent.futures import ThreadPoolExecutor
 from landing import lift, loop, BASE, Recovery
 from run_motion import DragRun, RUN_MODES
 
+from PySide6.QtCore import QObject, QTimer
 from PySide6.QtGui import QPixmap
 
 from snapshots import read_json
 from wardrobe import BUILTIN, decode, file_bytes
 
 POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix='landing')
+ACTION_CACHE_LIMIT = 72
 DRAG = ('A03a','A03b','A04')
 COUNTS = {'A03a': 12, 'A03b': 48, 'A04': 24, 'A02': 48, 'A05': 54,
           'A06': 48, 'A07': 54, 'A08': 56, 'A09': 46, 'A10': 60, 'A11': 56,
@@ -63,7 +66,35 @@ class Actions:
         self.eyes = read_json(folder/'eyes.json', {})
         self.run = DragRun(idle)
         self.last_click = None
+        self._cache = OrderedDict()
+        self._eye_cache = {}
+        self._cache_trim = QTimer(idle if isinstance(idle, QObject) else None)
+        self._cache_trim.setSingleShot(True)
+        self._cache_trim.timeout.connect(self.trim_actions)
         self.reset()
+
+    def trim_actions(self):
+        self._cache_trim.stop()
+        self._cache.clear()
+
+    def trim(self):
+        self.trim_actions()
+        self._eye_cache.clear()
+        self.run.trim()
+
+    def frame_pixmap(self, key, i):
+        digest = self.hashes[key][i]
+        cache_key = (key, i, digest)
+        pix = self._cache.get(cache_key)
+        if pix is not None:
+            self._cache.move_to_end(cache_key)
+            return pix
+        data = file_bytes(self.folder/f'{key}-{i:03}.webp')
+        pix = QPixmap.fromImage(decode(data, digest, i))
+        self._cache[cache_key] = pix
+        while len(self._cache) > ACTION_CACHE_LIMIT:
+            self._cache.popitem(last=False)
+        return pix
 
     def release_work(self):
         if self.recovery:
@@ -136,6 +167,7 @@ class Actions:
         return self.play(HEAD_PET)
 
     def begin(self, key, manual=False):
+        self._cache_trim.stop()
         self.run.cancel()
         self.manual = manual
         a = self.idle
@@ -189,6 +221,8 @@ class Actions:
         self.idle.pet.update()
         self.idle.changed.emit()
         self.defer(max(0,self.idle.slot)-self.origin)
+        if self._cache:
+            self._cache_trim.start(15000)
 
     def resting(self, local):
         lap, i = divmod(local, len(self.idle.frames))
@@ -198,8 +232,14 @@ class Actions:
         centre = BLINK_FRAMES.get(i)
         if centre is not None and ((centre in self.pattern) != (centre == 75)):
             try:
-                data = file_bytes(self.folder/f'eye-{i:03}.webp')
-                return QPixmap.fromImage(decode(data, self.eyes[str(i)], i))
+                digest = self.eyes[str(i)]
+                cache_key = (i, digest)
+                pix = self._eye_cache.get(cache_key)
+                if pix is None:
+                    data = file_bytes(self.folder/f'eye-{i:03}.webp')
+                    pix = QPixmap.fromImage(decode(data, digest, i))
+                    self._eye_cache[cache_key] = pix
+                return pix
             except (OSError, ValueError, KeyError, TypeError):
                 # Retain the complete base loop if a variant is unavailable.
                 pass
@@ -245,10 +285,9 @@ class Actions:
                         return a.pet.picture
                     self.index = i
                     return QPixmap.fromImage(image)
-                data = file_bytes(self.folder/f'{key}-{i:03}.webp')
-                image = decode(data, self.hashes[key][i], i)
+                pix = self.frame_pixmap(key, i)
                 self.index = i
-                return QPixmap.fromImage(image)
+                return pix
             except (OSError, AttributeError, ValueError, KeyError, IndexError, TypeError):
                 logging.getLogger('pet').warning('动作 %s 第 %d 帧不可用', key, i)
                 a.message = LABELS.get(key, '拖动')+'资源异常，已恢复自然待机'

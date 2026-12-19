@@ -241,6 +241,8 @@ class PointerFilter(QObject):
         self.pet = pet
         self.passthrough = False
         self.rub = HeadRub()
+        self._hit_cache = (None, None)
+        self._last_state = None
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
         if sys.platform == 'darwin' and QApplication.platformName() == 'cocoa':
@@ -248,6 +250,13 @@ class PointerFilter(QObject):
             self.mac = MacMouse()
         else:
             self.mac = None
+
+    def _hit_image(self):
+        pic = self.pet.picture
+        key = pic.cacheKey()
+        if self._hit_cache[0] != key:
+            self._hit_cache = (key, pic.toImage())
+        return self._hit_cache[1]
 
     def hit(self, local):
         p = self.pet
@@ -259,14 +268,14 @@ class PointerFilter(QObject):
             x, y = pt.x(), pt.y()
             if not (0 <= x < p.width() and 0 <= y < p.height()):
                 return False
-            im = p.picture.toImage()
+            im = self._hit_image()
             return im.pixelColor(int(x * im.width() / p.width()), int(y * im.height() / p.height())).alpha() >= 16
         if p.feedback.state == 'tap':
             local = p.feedback.to_source.map(QPointF(local))
         x, y = local.x(), local.y() + p.feedback.offset_y()
         if not (0 <= x < p.width() and 0 <= y < p.height()):
             return False
-        im = p.picture.toImage()
+        im = self._hit_image()
         return im.pixelColor(int(x*im.width()/p.width()), int(y*im.height()/p.height())).alpha() >= 16
 
     def apply(self, ignore):
@@ -288,29 +297,38 @@ class PointerFilter(QObject):
             self.timer.stop()
             self.apply(True)
             return
-        gpos = QCursor.pos()
-        self.pet.dock.update_cursor(gpos)
-        point = self.pet.mapFromGlobal(gpos)
-        self.update_point(point)
         p = self.pet
-        if (p.offset is None and not p.menu.isVisible() and not p.dock.active
-                and p.feedback.state == 'idle' and p.idle and p.idle.actions.playable()
-                and self.rub.feed(point.x(), point.y(), p.width(), p.height(),
-                                  self.hit(point), time.monotonic_ns() // 1_000_000)):
-            p.idle.actions.pet_head()
+        gpos = QCursor.pos()
+        p.dock.update_cursor(gpos)
+        point = p.mapFromGlobal(gpos)
+        quiet = (p.offset is None and not p.menu.isVisible() and not p.dock.active
+                 and p.feedback.state == 'idle')
+        state = (gpos.x(), gpos.y(), p.x(), p.y(), p.picture.cacheKey())
+        if quiet and state == self._last_state:
+            pass
         else:
-            if p.offset is not None or p.menu.isVisible() or p.dock.active or p.feedback.state != 'idle':
+            is_hit = self.hit(point)
+            self.apply(p.offset is None and not p.menu.isVisible() and not is_hit)
+            if quiet and p.idle and p.idle.actions.playable():
+                if self.rub.feed(point.x(), point.y(), p.width(), p.height(),
+                                 is_hit, time.monotonic_ns() // 1_000_000):
+                    p.idle.actions.pet_head()
+                self._last_state = state
+            else:
                 self.rub.reset()
-        near = self.pet.rect().adjusted(-48, -48, 48, 48).contains(point)
-        mid = self.pet.rect().adjusted(-250, -250, 250, 250).contains(point)
-        if self.pet.dock.docked and self.pet.rect().adjusted(-180, -100, 180, 100).contains(point):
+                self._last_state = None
+        near = p.rect().adjusted(-48, -48, 48, 48).contains(point)
+        mid = p.rect().adjusted(-250, -250, 250, 250).contains(point)
+        if p.dock.docked and p.rect().adjusted(-180, -100, 180, 100).contains(point):
             delay = 16
         else:
-            delay = 12 if near else (48 if mid else 90)
+            delay = 16 if near else (50 if mid else 120)
         if self.timer.interval() != delay or not self.timer.isActive():
             self.timer.start(delay)
 
     def stop(self):
         self.timer.stop()
         self.rub.reset()
+        self._hit_cache = (None, None)
+        self._last_state = None
         self.apply(False)

@@ -257,12 +257,24 @@ class WindowRunTests(unittest.TestCase):
         self.assertTrue(self.clips.manual_play('A02'))
 
     def test_wheel_frame_closes_and_differs_from_normal(self):
+        from run_rig import clear_wheel_cache, img
         rig = Rig(CACHE.parent/'run', True)
         w0 = rig.frame(0., .8, 400, 1., 0., 0., True, 1., True)
         w1 = rig.frame(1., .8, 400, 1., 0., 0., True, 1., True)
         plain = rig.frame(0., .8, 400, 1., 0., 0., True, 1., False)
+        scratch = img(round(400 * .92), 400)
+        reused = rig.render_into(scratch, 0., .8, 1., 0., 0., True, 1., False)
         self.assertEqual(w0, w1)
         self.assertNotEqual(w0, plain)
+        self.assertEqual(reused, plain)
+        clear_wheel_cache()
+        self.assertEqual(rig.frame(0., .8, 400, 1., 0., 0., True, 1., True), w0)
+        self.runner._scratch = scratch
+        self.runner.turn_hashes = ['dummy']
+        self.runner.gait = None
+        self.runner.trim()
+        self.assertIsNone(self.runner._scratch)
+        self.assertIsNone(self.runner.turn_hashes)
 
     def test_style_is_manual_persistent_and_isolated_per_drag(self):
         self.assertFalse(self.p.settings.whirlwind)

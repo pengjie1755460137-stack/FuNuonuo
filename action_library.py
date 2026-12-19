@@ -107,13 +107,12 @@ class ActionLibrary(QWidget):
                 try:
                     if key in RUN_MODES:
                         if rig is None:
-                            rig = Rig(clips.folder.parent/'run', True)
+                            rig = clips.run.rigs.get(1) or Rig(clips.folder.parent/'run', True)
                         wheel = RUN_MODES[key]
                         pix = QPixmap.fromImage(rig.frame(.29 if wheel else .03,
                                                 1. if wheel else .52, 376, whirlwind=wheel))
                     else:
-                        data=file_bytes(clips.folder/f'{key}-{i:03}.webp')
-                        pix=QPixmap.fromImage(decode(data,clips.hashes[key][i],i))
+                        pix = clips.frame_pixmap(key, i)
                 except (OSError,ValueError,TypeError,KeyError,IndexError):
                     pass
                 thumb=pix.scaled(176,188,Qt.KeepAspectRatio,Qt.SmoothTransformation)

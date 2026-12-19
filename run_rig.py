@@ -193,6 +193,134 @@ def turn(p, x, y, a):
     p.rotate(a)
     p.translate(-x, -y)
 
+
+@lru_cache(1)
+def _static_assets():
+    def mk_pen(color, width):
+        pp = QPen(C(color), width)
+        pp.setJoinStyle(Qt.RoundJoin)
+        pp.setCapStyle(Qt.RoundCap)
+        return pp
+    return {
+        'leg_grad': grad(0, 1160, 0, 1344, (0, '#e8b0a9'), (.48, '#ffd7cb'), (.73, '#ffe0d9'), (1, '#ffebe4')),
+        'leg_pen': mk_pen('#291619', 7),
+        'sock_grad': grad(-77, -150, 78, -100, (0, '#e4c3bd'), (.52, '#fff4ed'), (1, '#ebcac6')),
+        'sock_path': path((-74, -126), (-27, -125, 26, -117, 67, -126), (65, -64), (-69, -64)),
+        'far_leg_tint': C(64, 26, 35, 23),
+        'arm_grad': grad(-62, 1, 63, 1, (0, '#d2aaa6'), (.4, '#f7dfdb'), (.8, '#fff2e9'), (1, '#e6c1b8')),
+        'arm_pen': mk_pen('#491f22', 6),
+        'cap_grad': grad(-52, 0, 34, -14, (0, '#ecd1cd'), (.5, '#fff2eb'), (1, '#f7e6df')),
+        'cap_path': path((-53, 39), (-69, 13, -76, -15, -58, -41), (-34, -64, 9, -48, 18, -45),
+                         (42, -37, 55, -20, 57, 5), (43, 0, 9, 9, -23, 25)),
+        'cap_shade_col': C('#e3bebb'),
+        'cap_shade_path': path((-56, 18), (-44, 26, -21, 36, -8, 36), (-31, 38, -49, 33, -56, 26)),
+        'piping_col': C('#982e46'),
+        'piping_paths': tuple(
+            path((-56, y), (-18, y-4, 25, y-4, 59, y+4), (59, y+w+4),
+                 (23, y+w-2, -25, y+w-3, -56, y+w))
+            for y, w in [(57, 6), (84, 10)]
+        ),
+        'sleeve_grad': grad(-60, 92, 57, 92, (0, '#9c1d29'), (.5, '#e24651'), (1, '#ba222f')),
+        'sleeve_pen': mk_pen('#752337', 4),
+        'sleeve_path': path((-56, 93), (-10, 88, 23, 91, 59, 97), (58, 162), (35, 228, -25, 223, -54, 173)),
+        'ribbon_col': C('#ffebe3'),
+        'ribbon_pen': mk_pen('#8e2735', 4),
+        'ribbon_path': path((-12, 104), (57, 109), (52, 148)),
+        'far_sh_grad': grad(550, 775, 633, 866, (0, '#f6dfda'), (.58, '#fff3ea'), (1, '#c49491')),
+        'far_sh_pen': mk_pen('#512327', 5),
+        'far_sh_path': path((583, 894), (563, 857, 569, 813, 590, 790), (613, 764, 656, 786, 667, 841), (636, 918)),
+        'far_pipe_col': C('#9e2d44'),
+        'far_pipe_path': path((576, 813), (571, 819), (603, 841), (604, 832)),
+        'waist_col': C('#a82b35'),
+        'waist_pen': mk_pen('#291619', 5),
+        'waist_cream': C('#f5ded6'),
+        'waist_path': path((642, 887), (830, 863), (883, 930, 903, 954, 890, 995),
+                           (813, 1029, 646, 1061, 605, 1049), (592, 1008)),
+        'torso_grad': grad(585, 785, 830, 968, (0, '#ebd0ca'), (.5, '#fff1e9'), (1, '#efd9d2')),
+        'torso_pen': mk_pen('#291619', 6),
+        'torso_path': path((608, 764), (744, 718), (830, 765), (879, 896), (905, 946), (899, 963),
+                           (819, 1014, 665, 1043, 594, 1029), (538, 978, 560, 925, 586, 873)),
+        'shadow_col': C('#3834151a'),
+        'arm_rect': QRectF(-57, -49, 118, 262),
+        'waist_oval': QRectF(602, 932, 282, 153),
+    }
+
+
+@lru_cache(2)
+def _wheel_sprites(high_res=False):
+    """Sweet-spot oversampled layers (~0.75x draw scale) so Qt bilinear stays silky-smooth & fast."""
+    S = 460 if high_res else 240
+    HALF = S * 0.5
+    R = 180.0 if high_res else 90.0
+    sw = R / 260.0
+
+    wash = img(S, S)
+    pw = painter(wash)
+    pw.translate(HALF, HALF)
+    pw.scale(R * 1.01, R * 1.01)
+    rg = QRadialGradient(0, 0, 1)
+    rg.setColorAt(0.00, C(230, 178, 166, 36))
+    rg.setColorAt(0.42, C(240, 192, 180, 68))
+    rg.setColorAt(0.66, C(248, 232, 224, 96))
+    rg.setColorAt(0.82, C(78, 48, 42, 82))
+    rg.setColorAt(0.94, C(48, 29, 26, 34))
+    rg.setColorAt(1.00, C(48, 29, 26, 0))
+    pw.setPen(Qt.NoPen)
+    pw.setBrush(rg)
+    pw.drawEllipse(QRectF(-1, -1, 2, 2))
+    pw.end()
+
+    ring_a0 = img(S, S)
+    p0 = painter(ring_a0)
+    # Inner thigh/skin sweep smears
+    for shift, f, w, sweep, col in (
+        (0.05, .42, 62, 2.25, '#8ee8b3a5'),
+        (pi + .25, .49, 52, 2.05, '#9ef7d4c6'),
+        (1.65, .55, 42, 1.45, '#80d89d90'),
+    ):
+        arc_ribbon(p0, HALF, HALF, R * f, R * f, shift, sweep, w * sw, col, steps=36)
+    # Bright swirling white-sock crescents
+    for shift, f, w, sweep, col in (
+        (0.00, .64, 48, 2.35, '#d0fff6ee'),
+        (pi + .18, .67, 42, 2.05, '#d8fffaf5'),
+        (1.25, .71, 24, 1.30, '#a0e7ccc5'),
+        (4.35, .73, 22, 1.20, '#c8fff8f2'),
+    ):
+        arc_ribbon(p0, HALF, HALF, R * f, R * f, shift, sweep, w * sw, col, steps=36)
+    # Brown boot smears + ink arcs on a0
+    for shift, f, w, sweep, col in (
+        (0.00, .86, 58, 2.10, '#e23a2320'),
+        (pi + .22, .88, 52, 1.90, '#d0543730'),
+        (1.85, .80, 34, 1.20, '#a8472e29'),
+        (4.95, .82, 28, 1.10, '#96472e29'),
+        (-0.14, .88, 20, 1.25, '#bc826055'),
+        (pi + .06, .89, 17, 1.05, '#bc826055'),
+        (0.15, .96, 10, 1.80, '#e42a171a'),
+        (pi + .45, .98, 9, 1.50, '#dc2a171a'),
+    ):
+        arc_ribbon(p0, HALF, HALF, R * f, R * f, shift, sweep, w * sw, col, steps=36)
+    # Outer cyclone speed lines on a0
+    for shift, fx, fy, w, sweep, col in (
+        (0.45, 1.08, 1.03, 10, 1.35, '#e8fffdf8'),
+        (4.45, 1.13, 1.04, 7, 0.95, '#ccfffdf8'),
+        (1.25, 1.09, 1.05, 6, 1.15, '#c4341b20'),
+    ):
+        arc_ribbon(p0, HALF, HALF, R * fx, R * fy, shift, sweep, w * sw, col, steps=36)
+    p0.end()
+
+    ring_a2 = img(S, S)
+    p2 = painter(ring_a2)
+    arc_ribbon(p2, HALF, HALF, R * 1.01, R * 1.01, 2.25, 1.05, 7 * sw, '#ca2a171a', steps=36)
+    arc_ribbon(p2, HALF, HALF, R * 1.11, R * 1.06, 2.75, 1.10, 8 * sw, '#d8fffdf8', steps=36)
+    arc_ribbon(p2, HALF, HALF, R * 1.14, R * 1.06, 3.90, 0.95, 5 * sw, '#b2341b20', steps=36)
+    p2.end()
+
+    return wash, ring_a0, ring_a2, QRectF(-HALF, -HALF, S, S), R
+
+
+def clear_wheel_cache():
+    _wheel_sprites.cache_clear()
+
 def place(p, layer):
     p.drawImage(*layer)
 
@@ -228,84 +356,37 @@ class Rig:
         place(p, self.boot)
         p.restore()
 
-    def spin_wheel(self, p, phase, u, pelvis, drive):
-        # High-speed circular motion-blur wheel built strictly from the
-        # character's own blurred leg/sock/boot palette and anime speed lines.
-        # Integer multiples of 2*pi keep frame(0) == frame(1) exact.
-        a0 = 6 * pi * phase
-        a1 = 4 * pi * phase
-        a2 = 8 * pi * phase
+    def spin_wheel(self, p, phase, u, pelvis, drive, high_res=False):
+        # Fast matched-scale sprite composition of the exact same layered
+        # circular motion-blur wheel. Modulo 2*pi preserves frame(0)==frame(1).
+        a0 = (6 * pi * phase) % (2 * pi)
+        a1 = (4 * pi * phase) % (2 * pi)
+        a2 = (8 * pi * phase) % (2 * pi)
         cx = 724 + 9 * sin(a1)
         cy = 1216 + (pelvis.y() - 1063) * .28 + 5 * cos(a1)
         sc = .70 + .30 * ease(drive / .60)
         wobble = .042 * sin(a1 + .6)
         rx = (232 + 22 * u) * sc * (1 + wobble)
         ry = (188 + 10 * u) * sc * (1 - wobble)
+        wash, ring_a0, ring_a2, target, ref_r = _wheel_sprites(high_res)
         p.save()
         p.setOpacity(ease(drive / .45))
         turn(p, cx, cy, -9.5 * drive)
-
-        # Pass 1: Airy translucent wash (kept light so the wheel reads as
-        # motion blur rather than a solid glossy disc/tire).
         p.save()
         p.translate(cx, cy)
-        p.scale(rx * 1.01, ry * 1.01)
-        rg = QRadialGradient(0, 0, 1)
-        rg.setColorAt(0.00, C(230, 178, 166, 36))
-        rg.setColorAt(0.42, C(240, 192, 180, 68))
-        rg.setColorAt(0.66, C(248, 232, 224, 96))
-        rg.setColorAt(0.82, C(78, 48, 42, 82))
-        rg.setColorAt(0.94, C(48, 29, 26, 34))
-        rg.setColorAt(1.00, C(48, 29, 26, 0))
-        p.setPen(Qt.NoPen)
-        p.setBrush(rg)
-        p.drawEllipse(QRectF(-1, -1, 2, 2))
+        p.scale(rx / ref_r, ry / ref_r)
+        p.drawImage(target, wash)
+        p.save()
+        p.rotate(-m.degrees(a0))
+        p.drawImage(target, ring_a0)
         p.restore()
-
-        # Pass 2: Inner thigh/skin sweep smears with clear angular gaps.
-        for shift, f, w, sweep, col in (
-            (0.05, .42, 62 * sc, 2.25, '#8ee8b3a5'),
-            (pi + .25, .49, 52 * sc, 2.05, '#9ef7d4c6'),
-            (1.65, .55, 42 * sc, 1.45, '#80d89d90'),
-        ):
-            arc_ribbon(p, cx, cy, rx * f, ry * f, a0 + shift, sweep, w, col)
-
-        # Pass 3: Bright swirling white-sock crescents (2 dominant opposing arcs).
-        for shift, f, w, sweep, col in (
-            (0.00, .64, 48 * sc, 2.35, '#d0fff6ee'),
-            (pi + .18, .67, 42 * sc, 2.05, '#d8fffaf5'),
-            (1.25, .71, 24 * sc, 1.30, '#a0e7ccc5'),
-            (4.35, .73, 22 * sc, 1.20, '#c8fff8f2'),
-        ):
-            arc_ribbon(p, cx, cy, rx * f, ry * f, a0 + shift, sweep, w, col)
-
-        # Pass 4: Broken, high-energy dark-brown boot smears + rotating ink arcs.
-        for ang, shift, f, w, sweep, col in (
-            (a0, 0.00, .86, 58 * sc, 2.10, '#e23a2320'),
-            (a0, pi + .22, .88, 52 * sc, 1.90, '#d0543730'),
-            (a0, 1.85, .80, 34 * sc, 1.20, '#a8472e29'),
-            (a0, 4.95, .82, 28 * sc, 1.10, '#96472e29'),
-            (a0, -0.14, .88, 20 * sc, 1.25, '#bc826055'),
-            (a0, pi + .06, .89, 17 * sc, 1.05, '#bc826055'),
-            (a0, 0.15, .96, 10 * sc, 1.80, '#e42a171a'),
-            (a0, pi + .45, .98, 9 * sc, 1.50, '#dc2a171a'),
-            (a2, 2.25, 1.01, 7 * sc, 1.05, '#ca2a171a'),
-        ):
-            arc_ribbon(p, cx, cy, rx * f, ry * f, ang + shift, sweep, w, col)
-
-        # Pass 5: Sweeping outer cyclone speed lines & trailing wind whips.
-        for ang, shift, fx, fy, w, sweep, col in (
-            (a0, 0.45, 1.08, 1.03, 10 * sc, 1.35, '#e8fffdf8'),
-            (a2, 2.75, 1.11, 1.06, 8 * sc, 1.10, '#d8fffdf8'),
-            (a0, 4.45, 1.13, 1.04, 7 * sc, 0.95, '#ccfffdf8'),
-            (a0, 1.25, 1.09, 1.05, 6 * sc, 1.15, '#c4341b20'),
-            (a2, 3.90, 1.14, 1.06, 5 * sc, 0.95, '#b2341b20'),
-        ):
-            arc_ribbon(p, cx, cy, rx * fx, ry * fy, ang + shift, sweep, w, col)
-
-        # Pass 6: Soft under-skirt contact shadow.
+        p.save()
+        p.rotate(-m.degrees(a2))
+        p.drawImage(target, ring_a2)
+        p.restore()
+        p.restore()
         p.setPen(Qt.NoPen)
-        p.setBrush(C('#3834151a'))
+        p.setBrush(_static_assets()['shadow_col'])
         p.drawEllipse(QRectF(cx - rx * .68, cy - ry * .76, rx * 1.36, ry * .34))
         p.restore()
 
@@ -346,24 +427,28 @@ class Rig:
         outline.cubicTo(ankle+B-vec(a, d), knee+A+vec(ka, d), knee+A)
         outline.cubicTo(knee+A-vec(ka, 51), hip+H+F(0, 57), hip+H)
         outline.closeSubpath()
-        brush(p, grad(0, 1160, 0, 1344, (0, '#e8b0a9'), (.48, '#ffd7cb'), (.73, '#ffe0d9'), (1, '#ffebe4')), 7)
+        st = _static_assets()
+        p.setPen(st['leg_pen'])
+        p.setBrush(st['leg_grad'])
         p.drawPath(outline)
         p.save()
         p.setClipPath(outline)
         p.translate(anchor)
         p.rotate(a)
-        brush(p, grad(-77, -150, 78, -100, (0, '#e4c3bd'), (.52, '#fff4ed'), (1, '#ebcac6')))
-        p.drawPath(path((-74, -126), (-27, -125, 26, -117, 67, -126), (65, -64), (-69, -64)))
+        p.setPen(Qt.NoPen)
+        p.setBrush(st['sock_grad'])
+        p.drawPath(st['sock_path'])
         p.restore()
         self.shoe(p, x, y, a)
         if not near:
             p.save()
             p.setCompositionMode(QPainter.CompositionMode_SourceAtop)
-            p.fillPath(outline, C(64, 26, 35, 23))
+            p.fillPath(outline, st['far_leg_tint'])
             p.restore()
 
     def front_arm(self, p, swing, u, drive):
         # Upper arm, bent elbow, fabric and wrist. Positive swing is backward.
+        st = _static_assets()
         shoulder = F(810, 801)
         back = -33-32*u
         front = -2+38*u
@@ -375,25 +460,27 @@ class Rig:
         p.save()
         p.translate(shoulder)
         p.rotate(upper)
-        brush(p, grad(-62, 1, 63, 1, (0, '#d2aaa6'), (.4, '#f7dfdb'), (.8, '#fff2e9'), (1, '#e6c1b8')), 6, '#491f22')
-        p.drawRoundedRect(QRectF(-57, -49, 118, 262), 57, 55)
+        p.setPen(st['arm_pen'])
+        p.setBrush(st['arm_grad'])
+        p.drawRoundedRect(st['arm_rect'], 57, 55)
         # Continuous cap without an articulated doll's ring around the shoulder.
-        brush(p, grad(-52, 0, 34, -14, (0, '#ecd1cd'), (.5, '#fff2eb'), (1, '#f7e6df')))
-        p.drawPath(path((-53, 39), (-69, 13, -76, -15, -58, -41), (-34, -64, 9, -48, 18, -45),
-                        (42, -37, 55, -20, 57, 5), (43, 0, 9, 9, -23, 25)))
-        brush(p, '#e3bebb')
-        p.drawPath(path((-56, 18), (-44, 26, -21, 36, -8, 36), (-31, 38, -49, 33, -56, 26)))
+        p.setPen(Qt.NoPen)
+        p.setBrush(st['cap_grad'])
+        p.drawPath(st['cap_path'])
+        p.setBrush(st['cap_shade_col'])
+        p.drawPath(st['cap_shade_path'])
         # Two piping bands at the top, then a red sleeve or a white sleeve
         # with crossed ribbon, according to this side's original drawing.
-        for y, w in [(57, 6), (84, 10)]:
-            brush(p, '#982e46')
-            p.drawPath(path((-56, y), (-18, y-4, 25, y-4, 59, y+4), (59, y+w+4),
-                             (23, y+w-2, -25, y+w-3, -56, y+w)))
-        brush(p, grad(-60, 92, 57, 92, (0, '#9c1d29'), (.5, '#e24651'), (1, '#ba222f')), 4, '#752337')
-        p.drawPath(path((-56, 93), (-10, 88, 23, 91, 59, 97), (58, 162), (35, 228, -25, 223, -54, 173)))
+        p.setBrush(st['piping_col'])
+        for band in st['piping_paths']:
+            p.drawPath(band)
+        p.setPen(st['sleeve_pen'])
+        p.setBrush(st['sleeve_grad'])
+        p.drawPath(st['sleeve_path'])
         if not self.right:
-            brush(p, '#ffebe3', 4, '#8e2735')
-            p.drawPath(path((-12, 104), (57, 109), (52, 148)))
+            p.setPen(st['ribbon_pen'])
+            p.setBrush(st['ribbon_col'])
+            p.drawPath(st['ribbon_path'])
         p.restore()
         # Draw the elbow cap under the cuff and forearm.
         p.save()
@@ -448,7 +535,7 @@ class Rig:
                 self.leg(p, (t + .5) % 1, u, pelvis + F(-47, 0), False, drive * .35, near_behind, reach)
                 self.leg(p, t, u, pelvis + F(47, 0), True, drive * .35, near_behind, reach)
                 p.restore()
-            self.spin_wheel(p, t, u, pelvis, drive)
+            self.spin_wheel(p, t, u, pelvis, drive, high_res=rect.height() > 520)
         else:
             self.leg(p, (t+.5)%1, u, pelvis+F(-47, 0), False, drive, near_behind, reach)
             self.leg(p, t, u, pelvis+F(47, 0), True, drive, near_behind, reach)
@@ -460,19 +547,22 @@ class Rig:
         far = mix(-71-39*u, -33+36*u, .5+.5*swing)
         joint(p, 610, 828, mix(-62, far, drive), self.far)
         # Round off the far shoulder at its socket as the elbow recedes.
-        brush(p, grad(550, 775, 633, 866, (0, '#f6dfda'), (.58, '#fff3ea'), (1, '#c49491')), 5, '#512327')
-        p.drawPath(path((583, 894), (563, 857, 569, 813, 590, 790), (613, 764, 656, 786, 667, 841), (636, 918)))
-        brush(p, '#9e2d44')
-        p.drawPath(path((576, 813), (571, 819), (603, 841), (604, 832)))
+        st = _static_assets()
+        p.setPen(st['far_sh_pen'])
+        p.setBrush(st['far_sh_grad'])
+        p.drawPath(st['far_sh_path'])
+        p.setPen(Qt.NoPen)
+        p.setBrush(st['far_pipe_col'])
+        p.drawPath(st['far_pipe_path'])
         p.restore()
         p.save()
         p.translate(root)
         # Underpainting at waist keeps body continuous during opposing rotations.
-        brush(p, '#a82b35', 5)
-        p.drawEllipse(QRectF(602, 932, 282, 153))
-        brush(p, '#f5ded6', 5)
-        p.drawPath(path((642, 887), (830, 863), (883, 930, 903, 954, 890, 995),
-                  (813, 1029, 646, 1061, 605, 1049), (592, 1008)))
+        p.setPen(st['waist_pen'])
+        p.setBrush(st['waist_col'])
+        p.drawEllipse(st['waist_oval'])
+        p.setBrush(st['waist_cream'])
+        p.drawPath(st['waist_path'])
         p.save()
         p.translate(pelvis.x()-733, 0)
         hem = (1.4+1.6*u)*sin(w-1.0)+(1.2+1.2*u)*sin(2*w-2.54)+5.5*(1-u)
@@ -481,9 +571,9 @@ class Rig:
         p.restore()
         p.translate(lean+F(8*twist, 0))
         turn(p, 730, 932, pitch*.62)
-        brush(p, grad(585, 785, 830, 968, (0, '#ebd0ca'), (.5, '#fff1e9'), (1, '#efd9d2')), 6)
-        p.drawPath(path((608, 764), (744, 718), (830, 765), (879, 896), (905, 946), (899, 963),
-                       (819, 1014, 665, 1043, 594, 1029), (538, 978, 560, 925, 586, 873)))
+        p.setPen(st['torso_pen'])
+        p.setBrush(st['torso_grad'])
+        p.drawPath(st['torso_path'])
         place(p, self.shirt)
         joint(p, 637, 964, (1.6*sin(2*w-2.37)+1.4*sin(w-.25))*drive+trail*4, self.bow)
         self.front_arm(p, swing, u, drive)
@@ -495,12 +585,18 @@ class Rig:
         p.restore()
         p.restore()
 
+    def render_into(self, target, phase, u, drive=1., dip=0., trail=0., near_behind=True,
+                    reach=1., whirlwind=False):
+        target.setDevicePixelRatio(1.0)
+        target.fill(0)
+        p = painter(target)
+        self.draw(p, phase, u, QRectF(0, 0, target.width(), target.height()),
+                  drive, dip, trail, near_behind, reach, whirlwind)
+        p.end()
+        return target
+
     def frame(self, phase, u, h=400, drive=1., dip=0., trail=0., near_behind=True,
               reach=1., whirlwind=False):
         w = round(h*.92)
-        result = img(w, h)
-        p = painter(result)
-        self.draw(p, phase, u, QRectF(0, 0, w, h), drive, dip, trail, near_behind,
-                  reach, whirlwind)
-        p.end()
-        return result
+        return self.render_into(img(w, h), phase, u, drive, dip, trail, near_behind,
+                                reach, whirlwind)

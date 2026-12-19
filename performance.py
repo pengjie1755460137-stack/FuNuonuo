@@ -44,13 +44,18 @@ def power():
     return 'unknown'
 
 
+@cache
+def proc_api():
+    return c.CDLL('/usr/lib/libproc.dylib')
+
+
 def resident():
     if sys.platform == 'darwin':
         try:
             # PROC_PIDTASKINFO starts with virtual and resident byte counts.
             fields = (c.c_uint64 * 12)()
             size = c.sizeof(fields)
-            if c.CDLL('/usr/lib/libproc.dylib').proc_pidinfo(os.getpid(), 4, 0, fields, size) == size:
+            if proc_api().proc_pidinfo(os.getpid(), 4, 0, fields, size) == size:
                 return round(fields[1]/2**20, 2)
         except (OSError, AttributeError):
             pass

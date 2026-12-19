@@ -10,7 +10,7 @@ import tempfile
 import zipfile
 
 from PySide6.QtCore import QBuffer, QIODevice, QSize
-from PySide6.QtGui import QImageReader
+from PySide6.QtGui import QImage, QImageReader
 
 SOURCE = 'c81292411b25345ed666ca8ab308f6e347a4634eb10ba30fedf124562b2a3435'
 BUDGET = 128 * 1024**2
@@ -74,6 +74,8 @@ def decode(data, digest, index):
     image = reader.read()
     check(not image.isNull() and image.hasAlphaChannel() and image.depth() == 32,
           f'第 {index+1} 帧无法读取透明通道')
+    if image.format() != QImage.Format_ARGB32_Premultiplied:
+        image.convertTo(QImage.Format_ARGB32_Premultiplied)
     image.setDevicePixelRatio(2)
     return image
 

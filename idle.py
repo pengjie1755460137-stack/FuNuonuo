@@ -145,6 +145,7 @@ class Idle(QObject):
     def clear(self):
         self.stop()
         self.release.stop()
+        self.actions.trim()
         self.frames.clear()
         self.still = self.pet.picture = self.original
         self.pet.update()
@@ -234,8 +235,10 @@ class Idle(QObject):
         self.release.start(15000)
 
     def trim(self):
+        self.actions.trim_actions()
         self.actions.run.trim()
         if not self.enabled or not self.pet.isVisible():
+            self.actions.trim()
             self.pet.picture = self.still
             self.pet.update()
             if not self.previewing:

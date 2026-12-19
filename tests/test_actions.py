@@ -293,6 +293,41 @@ class ActionTests(unittest.TestCase):
                  for i, fx in enumerate((0.30, 0.70, 0.30, 0.70))]
         self.assertTrue(any(fired), fired)
 
+    def test_bounded_action_and_blink_cache(self):
+        from unittest.mock import patch
+        from actions import ACTION_CACHE_LIMIT
+        a = self.actions
+        if not a.hashes or not a.eyes:
+            self.skipTest('local masters required')
+        with patch('actions.file_bytes', wraps=__import__('wardrobe').file_bytes) as fb:
+            p1 = a.frame_pixmap('A02', 10)
+            p2 = a.frame_pixmap('A02', 10)
+            self.assertIs(p1, p2)
+            self.assertEqual(fb.call_count, 1)
+        # Fill beyond ACTION_CACHE_LIMIT and confirm bounded eviction
+        for i in range(48):
+            a.frame_pixmap('A02', i)
+        for i in range(40):
+            a.frame_pixmap('A05', i)
+        self.assertEqual(len(a._cache), ACTION_CACHE_LIMIT)
+        # Blink cache hits on repeated resting blink frame
+        from actions import BLINKS
+        from itertools import cycle
+        a.auto = False
+        a.beat = None
+        a.blinks = cycle([(37, 94)])
+        with patch('actions.file_bytes', wraps=__import__('wardrobe').file_bytes) as fb:
+            b1 = a.resting(120 + 37)
+            b2 = a.resting(120 + 37)
+            self.assertIs(b1, b2)
+            self.assertEqual(fb.call_count, 1)
+        # trim_actions clears action cache only; trim clears both
+        a.trim_actions()
+        self.assertEqual(len(a._cache), 0)
+        self.assertGreater(len(a._eye_cache), 0)
+        a.trim()
+        self.assertEqual(len(a._eye_cache), 0)
+
     def test_lift_boundary(self):
         a=self.actions
         if not a.hashes:

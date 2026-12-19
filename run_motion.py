@@ -8,7 +8,7 @@ from PySide6.QtGui import QPixmap
 
 from edge_dock import snap_edge
 from preferences import available, screen_for
-from run_rig import Rig, cadence, ease, foot, mix, sat, stance, stride, wheel_foot
+from run_rig import Rig, cadence, clear_wheel_cache, ease, foot, img, mix, sat, stance, stride, wheel_foot
 from wardrobe import decode, file_bytes
 
 
@@ -171,6 +171,8 @@ class DragRun:
         self.rigs = {}
         self.pivots = {}
         self.turns = {}
+        self.turn_hashes = None
+        self._scratch = None
         self.failed = False
 
     def move(self, dx, height):
@@ -236,6 +238,9 @@ class DragRun:
             self.rigs.clear()
             self.pivots.clear()
             self.turns.clear()
+            self.turn_hashes = None
+            self._scratch = None
+            clear_wheel_cache()
 
     def turning_frame(self, g):
         """Use a directional weight transfer, loading only visible poses."""
@@ -243,9 +248,10 @@ class DragRun:
         if index not in self.turns:
             folder = self.idle.actions.folder.parent / 'run'
             try:
-                hashes = json.loads((folder/'turn.json').read_text())
+                if self.turn_hashes is None:
+                    self.turn_hashes = json.loads((folder/'turn.json').read_text())
                 data = file_bytes(folder/f'turn-{index:02}.webp')
-                self.turns[index] = QPixmap.fromImage(decode(data, hashes[index], index))
+                self.turns[index] = QPixmap.fromImage(decode(data, self.turn_hashes[index], index))
             except (OSError, KeyError, IndexError, ValueError, TypeError):
                 self.turns[index] = None
         return self.turns[index]
@@ -263,10 +269,15 @@ class DragRun:
             ids = PIVOT[1 if g.yaw > 0 else -1]
             return self.pivots[ids[index-1]]
         rig = self.rigs[1 if g.yaw > 0 else -1]
-        image = rig.frame(g.phase, g.speed, min(800, max(400, height*2)),
-                          ease(g.drive), g.dip, g.trail, g.near_behind, g.reach, g.whirlwind)
-        image.setDevicePixelRatio(2)
-        return QPixmap.fromImage(image)
+        h = min(800, max(400, height*2))
+        w = round(h * .92)
+        if self._scratch is None or self._scratch.width() != w or self._scratch.height() != h:
+            self._scratch = img(w, h)
+        image = rig.render_into(self._scratch, g.phase, g.speed, ease(g.drive),
+                                g.dip, g.trail, g.near_behind, g.reach, g.whirlwind)
+        pixmap = QPixmap.fromImage(image)
+        pixmap.setDevicePixelRatio(2)
+        return pixmap
 
     def at_wall(self):
         """Keep running against a screen edge while the user holds the drag."""

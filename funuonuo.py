@@ -20,11 +20,13 @@ from idle import CACHE, Idle
 from performance import Performance
 from interaction import Feedback, PointerFilter
 
-VERSION = "0.0.30"
+VERSION = "0.0.31"
 PORTRAIT = Path(__file__).resolve().parent / "work/red/正面.png"
 
 
 class Pet(QWidget):
+    offset = None
+
     def __init__(self, portrait=PORTRAIT, idle_folder=None, settings_path=None, resource_root=None):
         super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
         self.setWindowTitle("弗糯糯")
@@ -206,7 +208,7 @@ class Pet(QWidget):
 
     def event(self, event):
         if (event.type() in (QEvent.UngrabMouse, QEvent.WindowDeactivate)
-                and getattr(self, 'offset', None) is not None):
+                and self.offset is not None):
             self.cancel_gesture()
         return super().event(event)
 
