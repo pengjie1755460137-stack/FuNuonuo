@@ -178,7 +178,7 @@ def start(pet, folder):
         report['manual_run_drag_interrupt'] = True
         pet.open_panel(2)
         report['menu_entries']=len(pet.motion_items)
-        for key, target in [('E03',46),('I05',30),('I02',29),('I01',38),('I04',58),
+        for key, target in [('E03',76),('I05',30),('I02',29),('I01',38),('I04',58),
                             ('A02',24),('A06',22),('A07',22),('A08',26),('A09',11),('A05',21),('A11',20),('A10',22),
                             ('E01',62),('E02',41)]:
             ui.clips[key].click()

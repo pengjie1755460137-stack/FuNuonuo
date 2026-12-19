@@ -346,18 +346,22 @@ class ActionTests(unittest.TestCase):
                 face_diff = sum(ImageStat.Stat(ImageChops.difference(
                     frame(0).crop((110, 110, 260, 250)), frame(peak).crop((110, 110, 260, 250)))).mean) / 3
                 self.assertGreater(face_diff, 8.0, (key, face_diff))
-        # E03: 吃薯片 (348f = 14.50s, 5 consecutive chips)
+        # E03: 吃薯片 (432f = 18.00s, continuous varied 4-chip narrative)
         with self.subTest(key='E03'):
-            self.assertEqual(COUNTS['E03'], 348)
-            self.assertEqual(len(a.hashes['E03']), 348)
+            self.assertEqual(COUNTS['E03'], 432)
+            self.assertEqual(len(a.hashes['E03']), 432)
             def e03(i):
                 return Image.alpha_composite(matte, Image.open(a.folder/f'E03-{i:03}.webp').convert('RGBA')).convert('RGB')
-            for i, j in ((0, 1), (346, 347)):
+            for i, j in ((0, 1), (430, 431)):
                 mean = sum(ImageStat.Stat(ImageChops.difference(e03(i), e03(j))).mean) / 3
                 self.assertLess(mean, 2.5, ('E03', i, j, mean))
             bag_diff = sum(ImageStat.Stat(ImageChops.difference(
-                e03(0).crop((170, 220, 270, 320)), e03(46).crop((170, 220, 270, 320)))).mean) / 3
+                e03(0).crop((170, 220, 270, 320)), e03(76).crop((170, 220, 270, 320)))).mean) / 3
             self.assertGreater(bag_diff, 12.0, bag_diff)
+            # Confirm chip 1 vs chip 3 are genuinely varied (not copy-pasted loops).
+            chip_var = sum(ImageStat.Stat(ImageChops.difference(
+                e03(76).crop((80, 100, 290, 340)), e03(260).crop((80, 100, 290, 340)))).mean) / 3
+            self.assertGreater(chip_var, 2.0, chip_var)
 
     def test_idle_mode_persistence_rest_and_locked_repeat(self):
         from actions import IDLE_AUTO, IDLE_INTERVAL_DEFAULT, IDLE_REST, load_idle_mode

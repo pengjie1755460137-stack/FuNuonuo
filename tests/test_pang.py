@@ -20,7 +20,7 @@ class PangTimelineTests(unittest.TestCase):
     def test_multi_chip_cadence_reset_busy_and_stall_skip(self):
         tl = pang_motion.Timeline(chips=4)
         dur = pang_motion.session_length(4)
-        self.assertAlmostEqual(dur, 0.65 + 4 * 2.85 + 0.85, places=5)
+        self.assertAlmostEqual(dur, 0.80 + 4 * 3.40 + 1.00, places=5)
         # Before 5s: idle.
         _, sn = tl.pose(0.0)
         self.assertEqual(sn, -1.0)
@@ -103,13 +103,13 @@ class PangRenderTests(unittest.TestCase):
     def test_feet_stay_planted_across_idle_blink_and_multi_chip(self):
         total = pang_motion.session_length(4)
         poses = [(0.0, 0.0, -1.0), (1.9, 0.0, -1.0), (3.5, 1.0, -1.0),
-                 (5.8, 0.0, pang_motion.INTRO + 0.48),
-                 (6.5, 0.0, pang_motion.INTRO + 1.25),
-                 (7.0, 0.0, pang_motion.INTRO + 1.75),
-                 (9.8, 0.0, pang_motion.INTRO + pang_motion.CHIP_DUR + 1.25),
-                 (12.6, 0.0, pang_motion.INTRO + 2 * pang_motion.CHIP_DUR + 1.75),
-                 (15.4, 0.0, pang_motion.INTRO + 3 * pang_motion.CHIP_DUR + 1.25),
-                 (17.5, 0.0, total - 0.35)]
+                 (5.8, 0.0, pang_motion.INTRO + 0.58),
+                 (6.5, 0.0, pang_motion.INTRO + 1.50),
+                 (7.0, 0.0, pang_motion.INTRO + 2.20),
+                 (10.2, 0.0, pang_motion.INTRO + pang_motion.CHIP_DUR + 1.50),
+                 (13.8, 0.0, pang_motion.INTRO + 2 * pang_motion.CHIP_DUR + 2.20),
+                 (17.2, 0.0, pang_motion.INTRO + 3 * pang_motion.CHIP_DUR + 1.50),
+                 (19.8, 0.0, total - 0.40)]
         for sec, bl, sn in poses:
             im = self.plush.frame(sec, bl, sn, large=True, chips=4).toImage()
             for x in (265, 472):
@@ -129,7 +129,7 @@ class PangRenderTests(unittest.TestCase):
         def to_xy(sx, sy):
             return int(round(55.5 + (sx + 0.5) * 623 / 1179)), int(round(40.5 + (sy + 0.5) * 705 / 1334))
 
-        for sec, bl, sn in ((3.5, 1.0, -1.0), (7.0, 0.0, pang_motion.INTRO + 1.75)):
+        for sec, bl, sn in ((3.5, 1.0, -1.0), (7.0, 0.0, pang_motion.INTRO + 2.20)):
             im = self.plush.frame(sec, bl, sn, large=True, chips=4).toImage()
             bx, by = to_xy(401, 480)
             bc = im.pixelColor(bx, by)
@@ -138,6 +138,17 @@ class PangRenderTests(unittest.TestCase):
                 ix, iy = to_xy(sx, 616)
                 ic = im.pixelColor(ix, iy)
                 self.assertLess(ic.blue() - ic.red(), 10, (sec, sx, ic.getRgb()))
+
+    def test_four_chips_are_genuinely_varied(self):
+        im1 = self.plush.frame(6.5, 0.0, pang_motion.INTRO + 1.50, large=False, chips=4).toImage()
+        im3 = self.plush.frame(6.5, 0.0, pang_motion.INTRO + 2 * pang_motion.CHIP_DUR + 1.50, large=False, chips=4).toImage()
+        self.assertNotEqual(im1.bits().tobytes(), im3.bits().tobytes())
+
+
+    def test_four_chips_are_genuinely_varied(self):
+        im1 = self.plush.frame(6.5, 0.0, pang_motion.INTRO + 1.50, large=False, chips=4).toImage()
+        im3 = self.plush.frame(6.5, 0.0, pang_motion.INTRO + 2 * pang_motion.CHIP_DUR + 1.50, large=False, chips=4).toImage()
+        self.assertNotEqual(im1.bits().tobytes(), im3.bits().tobytes())
 
 
 @unittest.skipUnless(characters.PANG_ART.exists() and pang_motion.LIBRARY.exists()

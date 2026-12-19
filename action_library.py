@@ -67,7 +67,7 @@ class ActionLibrary(QWidget):
             elif key == HEAD_PET:
                 hint = '互动动作 · 在头顶轻搓抚摸触发'
             elif key == 'E03':
-                hint = '待机 / 互动动作 · 一次连吃 5 片薯片'
+                hint = '待机 / 互动动作 · 连续悠闲吃 4 片薯片'
             elif key == 'E01':
                 hint = '待机 / 互动动作 · 待机时也会悄悄触发'
             elif key == 'E02':

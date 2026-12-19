@@ -90,7 +90,7 @@ QSlider#intervalSlider::groove:horizontal {height:4px; background:#dfd5d9; borde
 QSlider#intervalSlider::sub-page:horizontal {background:#a32f4b; border-radius:2px}
 QSlider#intervalSlider::handle:horizontal {
     background:#ffffff; border:2px solid #a32f4b;
-    width:12px; margin:-5px 0; border-radius:8px;
+    width:12px; height:12px; margin:-6px 0; border-radius:7px;
 }
 QSlider#intervalSlider::handle:horizontal:disabled {border-color:#b8aeb2; background:#f2eef0}
 """

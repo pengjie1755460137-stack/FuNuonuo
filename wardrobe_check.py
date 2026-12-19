@@ -120,7 +120,7 @@ def start(pet, folder):
         pet.grab().save(str(folder/'pang-desktop.png'))
         # Verify the chip-eating pose directly through the live plush renderer synchronously.
         saved_pic = pet.picture
-        pet.picture = a.plush.frame(6.5, 0.0, 1.90, large=pet.width() > 220, chips=4)
+        pet.picture = a.plush.frame(6.5, 0.0, 2.30, large=pet.width() > 220, chips=4)
         pet.grab().save(str(folder/'pang-snack.png'))
         pet.picture = saved_pic
         pet.update()

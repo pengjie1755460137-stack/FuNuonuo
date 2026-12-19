@@ -11,7 +11,7 @@ using namespace std;
 using V = simd_float4;
 using Pixel = simd_uchar4;
 constexpr float PI = 3.14159265f, K = 705.f / 1334.f;
-constexpr float INTRO = 0.65f, CHIP_DUR = 2.85f, OUTRO = 0.85f;
+constexpr float INTRO = 0.80f, CHIP_DUR = 3.40f, OUTRO = 1.00f;
 constexpr int W = 736, H = 800;
 const V ink = {50, 32, 35, 255};
 
@@ -99,15 +99,16 @@ struct Pose {
             return;
         }
 
-        hold = S(.03f, .62f, t) * S(total - .05f, total - .66f, t);
-        bagAlpha = S(.05f, .40f, t) * S(total - .08f, total - .54f, t);
+        hold = S(.04f, .76f, t) * S(total - .06f, total - .82f, t);
+        bagAlpha = S(.06f, .48f, t) * S(total - .10f, total - .68f, t);
         bagScale = mix(.82f, 1.f, hold);
-        rightActive = (t > .08f && t < total - .08f) ? 1.f : 0.f;
-        leftActive = (t > INTRO - .10f && t < INTRO + bodyLen + .58f) ? 1.f : 0.f;
+        rightActive = (t > .10f && t < total - .10f) ? 1.f : 0.f;
+        leftActive = (t > INTRO - .14f && t < INTRO + bodyLen + .70f) ? 1.f : 0.f;
 
         float ct = t - INTRO;
         float look = 0.f, expect = 0.f, pull = 0.f;
-        float varAng = 0.f, alt = 1.f, u = 0.f;
+        float varAng = 0.f, alt = 1.f, u = 0.f, chipScaleVar = 1.f;
+        float shake = 0.f, deepDip = 0.f, bagTiltVar = 0.f;
         reach = bring = bite = grip = scoop = into = emerge = 0.f;
         chew = puff = joy = open = 0.f;
 
@@ -116,63 +117,86 @@ struct Pose {
             u = ct - chipIdx * CHIP_DUR;
             bool last = (chipIdx == chips - 1);
             alt = (chipIdx % 2 == 0) ? 1.f : -1.f;
-            varAng = .14f * sinf(float(chipIdx) * 2.1f + .5f);
+            varAng = (chipIdx % 2 == 0 ? -.22f : .26f) + .08f * sinf(float(chipIdx) * 1.9f);
 
-            reach = S(.00f, .48f, u) * S(.82f, .54f, u);
-            pull = S(.45f, .70f, u) * S(1.06f, .74f, u);
-            bring = S(.54f, 1.00f, u) * S(1.64f, 1.34f, u);
-            into = S(.95f, 1.30f, u) * S(1.56f, 1.38f, u);
-            emerge = S(.40f, .70f, u);
-            grip = S(.34f, .54f, u) * S(1.48f, 1.24f, u);
-            bite = S(1.04f, 1.26f, u) * S(1.54f, 1.34f, u);
-            open = S(.86f, 1.10f, u) * S(1.34f, 1.18f, u);
-            scoop = S(.20f, .48f, u) * S(.76f, .56f, u);
-            look = S(.00f, .40f, u) * S(.82f, .50f, u);
-            expect = S(.54f, .96f, u) * S(1.32f, 1.04f, u);
-            bitten = S(1.14f, 1.32f, u);
-            crumbsT = u - 1.20f;
+            // Distinct personality per chip so it feels continuous & organic, never copy-pasted.
+            if (chipIdx == 0) {
+                chipScaleVar = 1.04f;
+                bagTiltVar = -.03f;
+            } else if (chipIdx == 1) {
+                chipScaleVar = .96f;
+                bagTiltVar = -.06f;
+            } else if (chipIdx == 2) {
+                // Mid-bag playful shake to rustle up a big crisp!
+                float shEnv = S(.00f, .22f, u) * S(.88f, .62f, u);
+                shake = shEnv * sinf(u * 13.5f);
+                chipScaleVar = 1.08f;
+                bagTiltVar = -.02f;
+            } else {
+                // Final chip(s): reach a little deeper with a tilted bag.
+                deepDip = last ? 14.f : 6.f;
+                chipScaleVar = last ? 1.02f : .98f;
+                bagTiltVar = last ? -.10f : -.04f;
+            }
 
-            float chewEnd = last ? 2.76f : 2.58f;
-            float chewFade = last ? 2.40f : 2.26f;
-            float chewEnv = S(1.34f, 1.52f, u) * S(chewEnd, chewFade, u);
-            chew = chewEnv * (.5f + .5f * cosf((u - 1.46f) * 11.5f));
-            puff = chewEnv * (.52f + .48f * chew);
-            joy = S(1.32f, 1.52f, u) * S(last ? 2.68f : 2.44f, last ? 2.26f : 2.08f, u);
+            float reachStart = (chipIdx == 2) ? .24f : .00f;
+            reach = S(reachStart, reachStart + .56f, u) * S(reachStart + 1.02f, reachStart + .66f, u);
+            pull = S(.52f, .84f, u) * S(1.26f, .90f, u);
+            bring = S(.66f, 1.22f, u) * S(1.94f, 1.60f, u);
+            into = S(1.16f, 1.56f, u) * S(1.88f, 1.68f, u);
+            emerge = S(.48f, .84f, u);
+            grip = S(.40f, .66f, u) * S(1.78f, 1.50f, u);
+            bite = S(1.24f, 1.52f, u) * S(1.84f, 1.60f, u);
+            open = S(1.04f, 1.32f, u) * S(1.62f, 1.42f, u);
+            scoop = S(.24f, .58f, u) * S(.92f, .68f, u);
+            look = S(.00f, .48f, u) * S(.96f, .62f, u);
+            expect = S(.66f, 1.18f, u) * S(1.60f, 1.26f, u);
+            bitten = S(1.36f, 1.58f, u);
+            crumbsT = u - 1.44f;
+
+            float chewEnd = last ? 3.28f : 3.08f;
+            float chewFade = last ? 2.84f : 2.68f;
+            float chewEnv = S(1.60f, 1.84f, u) * S(chewEnd, chewFade, u);
+            chew = chewEnv * (.5f + .5f * cosf((u - 1.74f) * 9.0f));
+            puff = chewEnv * (.52f + .48f * chew) + .14f * hold;
+            float joyBoost = (chipIdx == 2 || last) ? 1.0f : .88f;
+            joy = joyBoost * S(1.58f, 1.82f, u) * S(last ? 3.22f : 2.94f, last ? 2.74f : 2.48f, u);
         }
 
-        float settleNod = S(INTRO + bodyLen, INTRO + bodyLen + .26f, t)
-                        * S(INTRO + bodyLen + .64f, INTRO + bodyLen + .32f, t);
+        float settleNod = S(INTRO + bodyLen, INTRO + bodyLen + .30f, t)
+                        * S(INTRO + bodyLen + .78f, INTRO + bodyLen + .38f, t);
         eyes = max(blink, joy);
-        dx = 19.f * look - 13.f * expect - 6.f * bite + 5.f * alt * puff;
-        dy = -16.f * lift + 19.f * look - 8.f * expect + 12.f * bite - 12.f * chew + 9.f * settleNod;
-        tilt = .040f * look - .048f * expect - .020f * bite + .020f * alt * puff;
+        dx = (20.f + 5.f * alt) * look - 14.f * expect - 6.f * bite + 6.f * alt * puff;
+        dy = -16.f * lift + 21.f * look - 8.f * expect + 12.f * bite - 12.f * chew + 10.f * settleNod;
+        tilt = (.044f * alt) * look - .052f * expect - .022f * bite + .026f * alt * puff;
 
-        // Smooth bag rise from lower-right belly and hold steadily across all chips.
+        // Smooth bag rise from lower-right belly; shakes gently on chip 3 and tilts on last chip.
         Point bagOff = {838.f, 1228.f};
-        Point bagHold = {696.f, 1018.f - 9.f * breath + 5.f * chew};
+        Point bagHold = {696.f + 12.f * shake, 1018.f - 9.f * breath + 5.f * chew - 14.f * fabs(shake)};
         bag = blend(bagOff, bagHold, hold);
         bag.x += 8.f * scoop;
         bag.y += 12.f * scoop;
-        bagAngle = mix(.22f, -.14f, hold) + .05f * scoop - .04f * reach;
+        bagAngle = mix(.22f, -.14f + bagTiltVar, hold) + .05f * scoop - .04f * reach + .12f * shake;
 
         // Right paw hugs the right side of the bag throughout the session.
         Point rightRest = {864.f + 7.f * breath, 849.f - 13.f * lift};
-        Point rightHold = {828.f + 6.f * scoop, 998.f - 8.f * breath + 5.f * chew};
+        Point rightHold = {828.f + 6.f * scoop + 12.f * shake, 998.f - 8.f * breath + 5.f * chew - 14.f * fabs(shake)};
         right = blend(rightRest, rightHold, hold);
 
         Point mouth = {598.f + dx, 656.f + dy};
         Point bagLipLocal = {-24.f, -150.f};
         Point bagLipOffset = rot(bagLipLocal, bagAngle);
         Point lipCenter = {bag.x + bagLipOffset.x * bagScale, bag.y + bagLipOffset.y * bagScale};
-        Point dipInside = {lipCenter.x + 8.f, lipCenter.y + 42.f};
+        Point dipInside = {lipCenter.x + 8.f, lipCenter.y + 42.f + deepDip};
         Point pullOut = {lipCenter.x - 16.f, lipCenter.y - 36.f};
 
+        // Keep left paw hovering warmly beside the bag between chips (varied height per chip).
         Point leftRest = {310.f - 8.f * breath, 854.f - 12.f * lift};
-        Point readyPos = {356.f - 5.f * breath, 840.f - 10.f * lift};
-        Point present = {394.f, 756.f - 7.f * lift};
+        Point readyPos = {398.f - 10.f * alt, 822.f - 14.f * float(chipIdx % 2) - 8.f * lift};
+        Point present = {406.f - 12.f * alt, 748.f - 8.f * lift};
 
-        float sessionIn = S(INTRO - .10f, INTRO + .14f, t);
-        float sessionOut = S(INTRO + bodyLen + .04f, INTRO + bodyLen + .56f, t);
+        float sessionIn = S(INTRO - .14f, INTRO + .18f, t);
+        float sessionOut = S(INTRO + bodyLen + .04f, INTRO + bodyLen + .68f, t);
         Point baseLeft = blend(leftRest, readyPos, sessionIn);
         baseLeft = blend(baseLeft, leftRest, sessionOut);
 
@@ -182,18 +206,18 @@ struct Pose {
         left = blend(left, {mouth.x - 102.f, mouth.y + 72.f}, into);
 
         // Crisp starts hidden inside the bag opening, rises cleanly through lip, arcs to mouth.
-        Point chipInBag = {lipCenter.x + 12.f, lipCenter.y + 52.f};
+        Point chipInBag = {lipCenter.x + 12.f, lipCenter.y + 52.f + deepDip};
         Point chipRise = {lipCenter.x - 4.f, lipCenter.y - 68.f};
-        Point chipShow = {468.f, 668.f - 8.f * lift};
-        float uRise = S(.36f, .72f, u);
-        float uCarry = S(.64f, 1.06f, u);
+        Point chipShow = {468.f - 8.f * alt, 668.f - 8.f * lift};
+        float uRise = S(.42f, .86f, u);
+        float uCarry = S(.78f, 1.28f, u);
         chip = blend(chipInBag, chipRise, uRise);
         chip = blend(chip, chipShow, uCarry);
         chip.y -= 30.f * sinf(PI * uCarry);
         chip = blend(chip, mouth, into);
 
         chipAngle = mix(-.35f, .35f + varAng, uCarry) - .58f * into;
-        chipSize = grip * (1.f - .46f * S(1.12f, 1.40f, u));
+        chipSize = chipScaleVar * grip * (1.f - .46f * S(1.36f, 1.70f, u));
     }
 };
 
@@ -528,9 +552,9 @@ struct Canvas {
 
     // Soft small rounded golden potato-chip crumbs fluttering down after each bite.
     void crumbs(const Pose& p) {
-        if (p.crumbsT < -.02f || p.crumbsT > .86f) return;
+        if (p.crumbsT < -.02f || p.crumbsT > 1.04f) return;
         for (int i = 0; i < 5; ++i) {
-            float t = (p.crumbsT - .042f * i) / .65f;
+            float t = (p.crumbsT - .052f * i) / .78f;
             if (t <= 0.f || t >= 1.f) continue;
             float side = ((i + p.chipIdx) % 2 ? 1.f : -1.f);
             float x = 597.f + p.dx + side * (28.f + (64.f + 15.f * i) * t);
