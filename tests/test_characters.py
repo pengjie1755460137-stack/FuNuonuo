@@ -8,7 +8,7 @@ from PySide6.QtGui import QMouseEvent, QPixmap
 from PySide6.QtWidgets import QApplication
 
 import characters
-from characters import NUONUO, PHOEBE
+from characters import NUONUO, ORIGINAL, PANG, PHOEBE
 from funuonuo import Pet
 from idle import CACHE
 from snapshots import atomic_json, snapshot
@@ -16,6 +16,19 @@ from wardrobe import BUILTIN
 
 
 class CharacterPreferences(unittest.TestCase):
+    def test_appearance_is_independent_of_character_and_pack(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)/'wardrobe'
+            self.assertEqual(characters.appearance(root), ORIGINAL)
+            for value in (None, [], {}, {NUONUO:'unknown'}, {NUONUO:[PANG]}):
+                atomic_json(root/'appearance.json', value)
+                self.assertEqual(characters.appearance(root), ORIGINAL)
+            characters.remember_appearance(root, PANG)
+            characters.remember(root, PHOEBE)
+            self.assertEqual(characters.appearance(root), PANG)
+            self.assertEqual(snapshot(Path(tmp)), {'wardrobe/character.json': {'id':PHOEBE},
+                                                  'wardrobe/appearance.json': {NUONUO:PANG}})
+
     def test_unknown_or_malformed_selection_uses_original(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)/'wardrobe'
@@ -140,11 +153,76 @@ class CharacterTests(unittest.TestCase):
             self.addCleanup(p.panel.close)
             self.assertFalse(p.panel.library.loaded)
             self.assertNotIn('phoebe', vars(self.idle))
+            self.assertNotIn('pang', vars(self.idle))
+            self.assertFalse(p.panel.look_buttons[PANG].isEnabled())
+            self.assertFalse(self.idle.select_appearance(PANG))
             self.assertFalse(p.panel.character_buttons[PHOEBE].isEnabled())
         self.idle.changed.emit()
         self.assertTrue(p.panel.library.loaded)
         self.assertFalse(p.panel.static_portrait.pixmap().isNull())
         self.assertTrue(p.panel.character_buttons[PHOEBE].isEnabled())
+
+    @unittest.skipUnless(characters.PANG_ART.exists(), 'local plush art required')
+    def test_pang_stops_rig_and_survives_person_switch_and_restart(self):
+        p,a = self.pet,self.idle
+        self.assertTrue(a.actions.manual_play('R02'))
+        p.open_panel(2)
+        self.addCleanup(p.panel.close)
+        p.panel.look_buttons[PANG].click()
+        self.assertEqual(set(p.panel.character_buttons), {NUONUO, PHOEBE})
+        self.assertTrue(a.is_nuonuo and not a.uses_outfit)
+        self.assertEqual(a.appearance, PANG)
+        self.assertIs(p.picture, a.pang)
+        self.assertFalse(a.actions.active or a.actions.run.gait or a.frames or a.timer.isActive())
+        self.assertFalse(p.motion_menu.menuAction().isVisible())
+        self.assertFalse(a.actions.manual_play('A02'))
+        self.assertFalse(a.actions.pet_head())
+        a.preview()
+        a.enable(False)
+        a.select('bad')
+        self.assertFalse(a.previewing or a.job or (self.root/'selection.json').exists())
+        p.panel.character_buttons[PHOEBE].click()
+        self.assertFalse(p.panel.look_row.isVisible())
+        self.assertFalse(a.select_appearance(ORIGINAL))
+        p.panel.character_buttons[NUONUO].click()
+        self.assertTrue(p.panel.look_buttons[PANG].isChecked())
+        self.assertIs(p.picture, a.pang)
+        other = self.create()
+        other.show()
+        self.assertIs(other.picture, other.idle.pang)
+        self.assertFalse(other.idle.job or other.idle.timer.isActive())
+        self.assertTrue(other.idle.select_appearance(ORIGINAL))
+        self.assertEqual(characters.appearance(self.root), ORIGINAL)
+        other.idle.job[1].result(timeout=5)
+        other.idle.finish()
+        self.assertEqual(len(other.idle.frames), 120)
+
+    @unittest.skipUnless(characters.PANG_ART.exists(), 'local plush art required')
+    def test_pang_anchor_and_disabled_outfit_restored(self):
+        a = self.idle
+        a.enable(False)
+        prefs = (self.root/'selection.json').read_bytes()
+        self.assertTrue(a.select_appearance(PANG))
+        pic = self.pet.picture.toImage()
+        self.assertEqual(pic.size().toTuple(), (736,800))
+        # Smooth downsampling of the plush leaves near-solid interior alpha.
+        self.assertGreaterEqual(pic.pixelColor(368,400).alpha(), 250)
+        for xy in [(368,8),(30,440),(720,476),(502,760)]:
+            self.assertEqual(pic.pixelColor(*xy).alpha(),0)
+        for x in (265,472):
+            foot = max(y for y in range(pic.height()) if pic.pixelColor(x,y).alpha() > 127)
+            self.assertLessEqual(abs(foot - 741), 3)
+        self.assertTrue(a.select_appearance(ORIGINAL))
+        self.assertFalse(a.enabled or a.frames or a.job)
+        self.assertIs(self.pet.picture,a.original)
+        self.assertEqual((self.root/'selection.json').read_bytes(), prefs)
+
+    def test_missing_pang_art_never_replaces_the_original(self):
+        with patch.object(characters, 'PANG_ART', self.root/'absent.png'):
+            characters.remember_appearance(self.root, PANG)
+            self.assertTrue(self.create().idle.uses_outfit)
+            self.assertFalse(self.idle.select_appearance(PANG))
+            self.assertTrue(self.idle.uses_outfit and self.idle.timer.isActive())
 
     def test_cold_switch_waits_for_first_loop_before_loading_run_icons(self):
         characters.remember(self.root, PHOEBE)

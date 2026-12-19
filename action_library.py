@@ -109,7 +109,7 @@ class ActionLibrary(QWidget):
         # On a cold switch from Phoebe, the worker is still reading A01.
         # Delay the first PNG/WebP thumbnail pass until Idle.finish signals
         # completion. Concurrent plugin discovery can deadlock on the GIL.
-        if self.isVisible() and a.is_nuonuo and not a.job and not self.loaded:
+        if self.isVisible() and a.uses_outfit and not a.job and not self.loaded:
             clips=self.idle.actions
             rig = None
             for key,card in self.clips.items():

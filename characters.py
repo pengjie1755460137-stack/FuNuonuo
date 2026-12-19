@@ -9,7 +9,11 @@ from snapshots import atomic_json, read_json
 NUONUO = 'funuonuo'
 PHOEBE = 'phoebe'
 NAMES = {NUONUO: '弗糯糯', PHOEBE: '菲比啾比'}
+ORIGINAL = 'original'
+PANG = 'pang'
+APPEARANCES = {ORIGINAL: '原版', PANG: '胖糯糯'}
 SHEET = Path(__file__).resolve().parent / 'work/characters/phoebe.jpg'
+PANG_ART = SHEET.with_name('pang.png')
 
 
 def current(root):
@@ -20,6 +24,31 @@ def current(root):
 def remember(root, character):
     if root:
         atomic_json(root/'character.json', {'id': character})
+
+
+def appearance(root):
+    prefs = read_json(root/'appearance.json') if root else None
+    return PANG if isinstance(prefs, dict) and prefs.get(NUONUO) == PANG else ORIGINAL
+
+
+def remember_appearance(root, value):
+    if root:
+        atomic_json(root/'appearance.json', {NUONUO: value})
+
+
+def pang_portrait():
+    """Place the transparent plush on the red portrait's canvas and contact line."""
+    front = QImageReader(str(PANG_ART)).read()
+    if front.size() != QSize(1179, 1334) or not front.hasAlphaChannel():
+        return QPixmap()
+    # The solid silhouette spans y=24..1323. At 705 pixels the head and
+    # feet align with y=54 and y=741, leaving room for tap feedback.
+    sprite = front.scaledToHeight(705, Qt.SmoothTransformation)
+    canvas = QPixmap(736, 800)
+    canvas.fill(Qt.transparent)
+    with QPainter(canvas) as painter:
+        painter.drawImage((canvas.width()-sprite.width())//2, 41, sprite)
+    return canvas
 
 
 def phoebe_portrait():

@@ -7,7 +7,7 @@ import zipfile
 from PySide6.QtCore import QEvent, QPoint, Qt, QTimer
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication
-from characters import NUONUO, PHOEBE, current
+from characters import NUONUO, ORIGINAL, PANG, PHOEBE, appearance, current
 from wardrobe import BUILTIN
 
 
@@ -104,6 +104,47 @@ def start(pet, folder):
         yield 320
         report['original_actions'] = (a.is_nuonuo and a.actions.playable() and ui.isVisible()
                                       and pet.motion_menu.menuAction().isVisible())
+        looks = pet.panel.look_buttons
+        pet.motion_items['E02'].trigger()
+        yield 180
+        assert a.actions.active == 'E02'
+        before = pet.pos()
+        looks[PANG].click()
+        yield 160
+        report['pang'] = (a.is_nuonuo and a.appearance == appearance(a.library.root) == PANG
+                          and pet.pos() == before and pet.picture is a.pang and pet.panel.static_page.isVisible()
+                          and set(people) == {NUONUO, PHOEBE} and not pet.motion_menu.menuAction().isVisible())
+        report['pang_alpha'] = pet.pointer.hit(point) and not pet.pointer.hit(QPoint(2, 2))
+        pet.panel.grab().save(str(folder/'pang-settings.png'))
+        pet.grab().save(str(folder/'pang-desktop.png'))
+        send(QEvent.MouseButtonPress)
+        send(QEvent.MouseButtonRelease)
+        yield 85
+        report['pang_tap'] = pet.voice.count == 1 and pet.feedback.state == 'tap' and pet.picture is a.pang
+        pet.grab().save(str(folder/'pang-tap.png'))
+        yield 850
+        send(QEvent.MouseButtonPress)
+        send(QEvent.MouseMove, QPoint(-28, -8))
+        yield 120
+        report['pang_move'] = (pet.pos() == before-QPoint(28,8) and pet.picture is a.pang
+                               and not a.actions.run.gait)
+        send(QEvent.MouseButtonRelease)
+        yield 400
+        report['pang_no_clips'] = not (a.actions.active or a.frames or a.timer.isActive()
+                                       or a.ready.isActive() or a.job or a.actions.manual_play('R02'))
+        fresh = type(pet)(idle_folder=a.library.builtin, resource_root=a.library.root)
+        fresh.show()
+        fresh.open_panel(2)
+        yield 150
+        report['pang_reopen'] = (fresh.picture is fresh.idle.pang and fresh.panel.look_buttons[PANG].isChecked()
+                                 and not fresh.panel.library.loaded and not fresh.idle.job)
+        fresh.panel.close()
+        fresh.hide()
+        fresh.deleteLater()
+        looks[ORIGINAL].click()
+        yield from wait()
+        yield 300
+        report['pang_return'] = a.actions.playable() and ui.isVisible() and len(a.frames) == 120
         ui.toggle.click()
         yield 80
         report['disabled'] = not a.enabled and not a.frames and not a.timer.isActive()
@@ -129,10 +170,14 @@ def start(pet, folder):
         report['switched'] = len(a.frames) == 60 and a.slot > 0 and a.key == key
         pet.panel.grab().save(str(folder/'sample.png'))
         saved = (a.library.root/'selection.json').read_bytes()
+        looks[PANG].click()
+        assert pet.picture is a.pang
         people[PHOEBE].click()
         yield 200
         assert a.character == PHOEBE and not a.frames
         people[NUONUO].click()
+        report['pang_remembered'] = pet.picture is a.pang and looks[PANG].isChecked()
+        looks[ORIGINAL].click()
         yield from wait()
         yield 300
         report['outfit_preserved'] = (len(a.frames) == 60 and a.key == key and a.timer.isActive()

@@ -11,6 +11,7 @@ a = Analysis([str(root/'funuonuo.py')],
              binaries=[(str(root/"work/voice.dylib"), "."), (str(root/"work/glass.dylib"), "."), (str(root/"work/landing.dylib"), ".")],
              datas=[(str(root/"work/voices"/(key+".wav")), "voices") for key in NORMAL + PROTEST] + [(str(root/'CHANGELOG.md'), '.'), (str(root/portrait/'正面.png'), portrait),
                     (str(root/'work/characters/phoebe.jpg'), 'work/characters'),
+                    (str(root/'work/characters/pang.png'), 'work/characters'),
                     (str(root/'work/idle'), 'idle'), (str(root/'work/actions'), 'actions'),
                     (str(root/'work/run'), 'run')])
 pyz = PYZ(a.pure)

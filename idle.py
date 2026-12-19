@@ -45,6 +45,7 @@ class Idle(QObject):
         QImageReader.supportedImageFormats()
         self.library = Library(folder, root, version)
         self.character = characters.current(root)
+        self.appearance = characters.appearance(root)
         self.key, self.enabled = self.library.preferences()
         self.meta = builtin_manifest([])
         self.frames = []
@@ -70,13 +71,15 @@ class Idle(QObject):
         self.release.timeout.connect(self.trim)
         self.sample = QTimer(self)
         self.sample.timeout.connect(self.preview_tick)
-        if not self.is_nuonuo:
-            if self.phoebe.isNull():
-                self.character = characters.NUONUO
-                self.message = '菲比啾比图片不可用，已显示弗糯糯'
-            else:
-                self.still = self.pet.picture = self.phoebe
-        if self.is_nuonuo and not self.enabled and self.key == BUILTIN:
+        if not self.is_nuonuo and self.phoebe.isNull():
+            self.character = characters.NUONUO
+            self.message = '菲比啾比图片不可用，已显示弗糯糯'
+        if self.is_nuonuo and self.appearance == characters.PANG and self.pang.isNull():
+            self.appearance = characters.ORIGINAL
+            self.message = '胖糯糯图片不可用，已显示原版'
+        if not self.uses_outfit:
+            self.still = self.pet.picture = self.pang if self.is_nuonuo else self.phoebe
+        elif not self.enabled and self.key == BUILTIN:
             try:
                 self.meta = self.library.info(BUILTIN)
             except Exception:
@@ -87,13 +90,19 @@ class Idle(QObject):
     def is_nuonuo(self):
         return self.character == characters.NUONUO
 
+    @property
+    def uses_outfit(self):
+        return self.is_nuonuo and self.appearance == characters.ORIGINAL
+
+    @cached_property
+    def pang(self):
+        return characters.pang_portrait()
+
     @cached_property
     def phoebe(self):
         return characters.phoebe_portrait()
 
     def select_character(self, character):
-        # A pending outfit load owns the next frame. The selector stays
-        # disabled until it finishes, so no stale frame can replace Phoebe.
         if self.job or character not in characters.NAMES:
             return False
         if character == self.character:
@@ -102,21 +111,45 @@ class Idle(QObject):
             self.message = '菲比啾比图片不可用'
             self.changed.emit()
             return False
+        appearance = self.appearance
+        if character == characters.NUONUO and appearance == characters.PANG and self.pang.isNull():
+            appearance = characters.ORIGINAL
+        return self._switch(character, appearance)
+
+    def select_appearance(self, appearance):
+        if self.job or not self.is_nuonuo or appearance not in characters.APPEARANCES:
+            return False
+        if appearance == self.appearance:
+            return True
+        if appearance == characters.PANG and self.pang.isNull():
+            self.message = '胖糯糯图片不可用'
+            self.changed.emit()
+            return False
+        return self._switch(self.character, appearance)
+
+    def _switch(self, character, appearance):
+        # Both selectors wait for any outstanding outfit load. Drop the
+        # current gesture and frames before the new portrait becomes visible.
+        changing_person = character != self.character
         self.pet.cancel_gesture()
         self.pet.voice.reset()
         self.stop_preview()
         self.clear()
         self.character = character
+        self.appearance = appearance
         self.failed = False
         self.message = ''
         try:
-            characters.remember(self.library.root, character)
+            if changing_person:
+                characters.remember(self.library.root, character)
+            else:
+                characters.remember_appearance(self.library.root, appearance)
         except OSError:
-            self.message = '人物选择未能保存，仅本次有效'
-        if self.is_nuonuo:
+            self.message = '选择未能保存，仅本次有效'
+        if self.uses_outfit:
             self.restore_outfit()
         else:
-            self.still = self.pet.picture = self.phoebe
+            self.still = self.pet.picture = self.pang if self.is_nuonuo else self.phoebe
             self.pet.update()
             self.changed.emit()
         return True
@@ -128,7 +161,7 @@ class Idle(QObject):
             self.message = '偏好保存失败，仅本次有效'
 
     def submit(self, kind, fn, *args):
-        if self.job or not self.is_nuonuo:
+        if self.job or not self.uses_outfit:
             return
         self.job = kind, POOL.submit(fn, *args)
         self.poll.start(25)
@@ -203,7 +236,7 @@ class Idle(QObject):
                     not self.enabled and not self.previewing)
 
     def select(self, key):
-        if self.job or not self.is_nuonuo:
+        if self.job or not self.uses_outfit:
             return
         self.stop_preview()
         self.clear()
@@ -225,7 +258,7 @@ class Idle(QObject):
             self.load()
 
     def enable(self, enabled):
-        if not self.is_nuonuo:
+        if not self.uses_outfit:
             return
         self.enabled = enabled
         self.message = ''
@@ -261,7 +294,7 @@ class Idle(QObject):
 
     def start(self):
         self.release.stop()
-        if not self.is_nuonuo or self.failed:
+        if not self.uses_outfit or self.failed:
             return
         if not self.frames and (self.enabled or (self.key != BUILTIN and self.still is self.original)):
             if not self.job:
@@ -298,7 +331,7 @@ class Idle(QObject):
                 self.changed.emit()
 
     def preview(self):
-        if self.job or not self.is_nuonuo:
+        if self.job or not self.uses_outfit:
             return
         if self.previewing:
             self.stop_preview()

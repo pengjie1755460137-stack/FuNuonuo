@@ -1,7 +1,7 @@
 """Management window shared by the pet and the menu bar."""
 from PySide6.QtCore import Qt, QUrl, QTimer, QSize
 from PySide6.QtGui import QDesktopServices, QIcon
-from characters import NAMES, NUONUO, PHOEBE
+from characters import APPEARANCES, NAMES, NUONUO, ORIGINAL, PANG, PHOEBE
 from PySide6.QtWidgets import (QApplication, QWidget, QHBoxLayout, QVBoxLayout,
     QLabel, QPushButton, QStackedWidget, QFrame, QButtonGroup)
 from window_controls import Switch, Percent
@@ -245,8 +245,29 @@ class Panel(QWidget):
                 self.character_buttons[key] = choice
                 line.addWidget(choice, 1)
             self.character_buttons[NUONUO].setIcon(QIcon(self.pet.idle.original))
+            self.avatar_look = ORIGINAL
             box.addLayout(line)
 
+            self.look_row = QWidget()
+            looks = QHBoxLayout(self.look_row)
+            looks.setContentsMargins(0, 0, 0, 0)
+            looks.setSpacing(10)
+            looks.addWidget(label('形象'))
+            self.look_group = QButtonGroup(self)
+            self.look_buttons = {}
+            for key, name in APPEARANCES.items():
+                choice = QPushButton(name)
+                choice.setObjectName('filter')
+                choice.setAccessibleName('切换弗糯糯形象到'+name)
+                choice.setIconSize(QSize(24, 26))
+                choice.setCheckable(True)
+                choice.clicked.connect(lambda checked=False, k=key: self.pet.idle.select_appearance(k))
+                self.look_group.addButton(choice)
+                self.look_buttons[key] = choice
+                looks.addWidget(choice)
+            looks.addStretch()
+            self.look_buttons[ORIGINAL].setIcon(QIcon(self.pet.idle.original))
+            box.addWidget(self.look_row)
             self.static_page = QFrame()
             self.static_page.setObjectName('row')
             content = QVBoxLayout(self.static_page)
@@ -254,8 +275,11 @@ class Panel(QWidget):
             content.addStretch()
             self.static_portrait = QLabel()
             content.addWidget(self.static_portrait, 0, Qt.AlignCenter)
-            content.addWidget(label(NAMES[PHOEBE], 'brand'), 0, Qt.AlignCenter)
-            content.addWidget(label('静态形象 · 暂无动作和语音', 'muted'), 0, Qt.AlignCenter)
+            self.static_title = label('', 'brand')
+            self.static_hint = label('', 'muted')
+            content.addWidget(self.static_title, 0, Qt.AlignCenter)
+            content.addWidget(self.static_hint, 0, Qt.AlignCenter)
+            self.portraits = {}
             self.character_note = label('', 'alert')
             content.addWidget(self.character_note, 0, Qt.AlignCenter)
             content.addStretch()
@@ -274,25 +298,40 @@ class Panel(QWidget):
         # Settings may be opened at launch, during the first outfit read.
         # Keep JPEG and thumbnail initialization out of that interval.
         busy = bool(idle.job)
-        if not busy and self.static_portrait.pixmap().isNull() and not idle.phoebe.isNull():
-            self.character_buttons[PHOEBE].setIcon(QIcon(idle.phoebe))
-            pic = idle.phoebe.scaledToHeight(440, Qt.SmoothTransformation)
-            pic.setDevicePixelRatio(2)
-            self.static_portrait.setPixmap(pic)
+        if not busy and not self.portraits:
+            for key, pic, choice in ((PHOEBE, idle.phoebe, self.character_buttons[PHOEBE]),
+                                     (PANG, idle.pang, self.look_buttons[PANG])):
+                if pic.isNull():
+                    choice.setToolTip('图片不可用')
+                    continue
+                choice.setIcon(QIcon(pic))
+                preview = pic.scaledToHeight(440, Qt.SmoothTransformation)
+                preview.setDevicePixelRatio(2)
+                self.portraits[key] = preview
+            if PHOEBE in self.portraits:
+                self.static_portrait.setPixmap(self.portraits[PHOEBE])
         self.character_buttons[idle.character].setChecked(True)
-        for key, choice in self.character_buttons.items():
-            missing = not busy and key == PHOEBE and idle.phoebe.isNull()
-            choice.setEnabled(not busy and not missing)
-            choice.setToolTip('人物图片不可用' if missing else '')
-        self.run_row.setVisible(idle.is_nuonuo)
-        self.section_button.setVisible(idle.is_nuonuo)
-        if idle.is_nuonuo:
+        self.look_buttons[idle.appearance].setChecked(True)
+        if not busy and self.avatar_look != idle.appearance:
+            self.character_buttons[NUONUO].setIcon(self.look_buttons[idle.appearance].icon())
+            self.avatar_look = idle.appearance
+        self.look_row.setVisible(idle.is_nuonuo)
+        for key, choice in {**self.character_buttons, **self.look_buttons}.items():
+            choice.setEnabled(not busy and (key in (NUONUO, ORIGINAL) or key in self.portraits))
+        self.run_row.setVisible(idle.uses_outfit)
+        self.section_button.setVisible(idle.uses_outfit)
+        if idle.uses_outfit:
             n = self.outfit_section
             self.section_title.setText(('动作库','装扮管理')[n])
             self.section_button.setText(('装扮管理','返回动作库')[n])
             self.sections.setCurrentIndex(n)
         else:
             self.section_title.setText('装扮与动作')
+            key = PANG if idle.is_nuonuo else PHOEBE
+            self.static_portrait.setPixmap(self.portraits[key])
+            self.static_title.setText(APPEARANCES[PANG] if idle.is_nuonuo else NAMES[PHOEBE])
+            self.static_hint.setText('点一下听糯糯回应，按住拖动换位置' if idle.is_nuonuo else
+                                     '静态形象 · 暂无动作和语音')
             self.sections.setCurrentWidget(self.static_page)
             self.character_note.setText(idle.message)
             self.character_note.setVisible(bool(idle.message))
@@ -453,7 +492,7 @@ class Panel(QWidget):
             self.refresh_login()
 
     def open_page(self, index):
-        if index==2 and hasattr(self,'sections') and self.outfit_section and self.pet.idle.is_nuonuo:
+        if index==2 and hasattr(self,'sections') and self.outfit_section and self.pet.idle.uses_outfit:
             self.switch_section()
         self.pages.setCurrentIndex(index)
         self.sync()

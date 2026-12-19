@@ -20,7 +20,7 @@ from idle import CACHE, Idle
 from performance import Performance
 from interaction import Feedback, PointerFilter
 
-VERSION = "0.0.34"
+VERSION = "0.0.35"
 PORTRAIT = Path(__file__).resolve().parent / "work/red/正面.png"
 
 
@@ -93,7 +93,7 @@ class Pet(QWidget):
         return bool(self.tray and self.tray.isVisible() and QSystemTrayIcon.isSystemTrayAvailable())
 
     def sync_motion_menu(self):
-        self.motion_menu.menuAction().setVisible(not self.idle or self.idle.is_nuonuo)
+        self.motion_menu.menuAction().setVisible(not self.idle or self.idle.uses_outfit)
         self.motion_menu.setEnabled(bool(self.idle and self.idle.actions.playable()))
 
     def sync_visibility(self):
