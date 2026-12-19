@@ -4,8 +4,10 @@ from pathlib import Path
 import tempfile
 import traceback
 import zipfile
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QEvent, QPoint, Qt, QTimer
+from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication
+from characters import NUONUO, PHOEBE, current
 from wardrobe import BUILTIN
 
 
@@ -26,7 +28,7 @@ def start(pet, folder):
     temp = tempfile.TemporaryDirectory(dir=folder)
     a = pet.idle
     a.library.root = Path(temp.name)
-    report = dict(version=QApplication.applicationVersion())
+    report = dict(version=QApplication.applicationVersion(), backend=QApplication.platformName())
 
     def wait():
         for _ in range(300):
@@ -43,6 +45,46 @@ def start(pet, folder):
         yield 400
         report['default'] = len(a.frames) == 120 and a.timer.isActive()
         pet.panel.grab().save(str(folder/'wardrobe.png'))
+        people = pet.panel.character_buttons
+        pet.motion_items['E01'].trigger()
+        yield 160
+        assert a.actions.active == 'E01'
+        start_pos = pet.pos()
+        people[PHOEBE].click()
+        yield 250
+        report['person'] = (a.character == current(a.library.root) == PHOEBE
+                            and pet.panel.static_page.isVisible() and pet.pos() == start_pos
+                            and pet.windowTitle() == '弗糯糯')
+        report['no_animation'] = not (a.actions.active or a.actions.run.gait or a.frames
+                                      or a.timer.isActive() or a.ready.isActive() or a.sample.isActive())
+        report['no_motion_menu'] = not pet.motion_menu.menuAction().isVisible()
+        pet.panel.grab().save(str(folder/'phoebe-settings.png'))
+        pet.grab().save(str(folder/'phoebe-desktop.png'))
+        point = pet.rect().center()
+        report['alpha'] = pet.pointer.hit(point) and not pet.pointer.hit(QPoint(2, 2))
+        def send(kind, delta=QPoint()):
+            button = Qt.NoButton if kind == QEvent.MouseMove else Qt.LeftButton
+            held = Qt.NoButton if kind == QEvent.MouseButtonRelease else Qt.LeftButton
+            event = QMouseEvent(kind, point+delta, pet.mapToGlobal(point+delta), button, held, Qt.NoModifier)
+            QApplication.sendEvent(pet, event)
+        send(QEvent.MouseButtonPress)
+        send(QEvent.MouseButtonRelease)
+        report['silent'] = not pet.voice.count and pet.feedback.state == 'idle'
+        send(QEvent.MouseButtonPress)
+        send(QEvent.MouseMove, QPoint(-42,-24))
+        yield 175
+        report['move_only'] = (pet.pos() == start_pos-QPoint(42,24) and pet.feedback.state == 'idle'
+                               and not a.actions.run.gait and pet.picture is a.phoebe)
+        send(QEvent.MouseButtonRelease)
+        pet.hide()
+        pet.show()
+        yield 250
+        report['static_resume'] = pet.picture is a.phoebe and not a.timer.isActive()
+        people[NUONUO].click()
+        yield from wait()
+        yield 320
+        report['original_actions'] = (a.is_nuonuo and a.actions.playable() and ui.isVisible()
+                                      and pet.motion_menu.menuAction().isVisible())
         ui.toggle.click()
         yield 80
         report['disabled'] = not a.enabled and not a.frames and not a.timer.isActive()
@@ -67,6 +109,15 @@ def start(pet, folder):
         yield 400
         report['switched'] = len(a.frames) == 60 and a.slot > 0 and a.key == key
         pet.panel.grab().save(str(folder/'sample.png'))
+        saved = (a.library.root/'selection.json').read_bytes()
+        people[PHOEBE].click()
+        yield 200
+        assert a.character == PHOEBE and not a.frames
+        people[NUONUO].click()
+        yield from wait()
+        yield 300
+        report['outfit_preserved'] = (len(a.frames) == 60 and a.key == key and a.timer.isActive()
+                                      and (a.library.root/'selection.json').read_bytes() == saved)
         ui.toggle.click()
         report['static_external'] = not a.frames and not a.enabled and a.still is pet.picture
         ui.toggle.click()
@@ -91,6 +142,7 @@ def start(pet, folder):
         yield from wait()
         yield 350
         report['resume'] = a.timer.isActive()
+        report['complete'] = True
     steps = sequence()
 
     def run():

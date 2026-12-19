@@ -1,0 +1,134 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from PySide6.QtCore import QEvent, QPoint, Qt
+from PySide6.QtGui import QMouseEvent, QPixmap
+from PySide6.QtWidgets import QApplication
+
+import characters
+from characters import NUONUO, PHOEBE
+from funuonuo import Pet
+from idle import CACHE
+from snapshots import atomic_json, snapshot
+from wardrobe import BUILTIN
+
+
+class CharacterPreferences(unittest.TestCase):
+    def test_unknown_or_malformed_selection_uses_original(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)/'wardrobe'
+            for value in (None, [], {}, {'id':'unknown'}, {'id':['phoebe']}):
+                atomic_json(root/'character.json', value)
+                self.assertEqual(characters.current(root), NUONUO)
+            characters.remember(root, PHOEBE)
+            self.assertEqual(snapshot(Path(tmp)), {'wardrobe/character.json': {'id':PHOEBE}})
+            self.assertFalse((root/'selection.json').exists())
+
+
+@unittest.skipUnless(characters.SHEET.exists() and (CACHE/'000.webp').exists(),
+                     'local character art required')
+class CharacterTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.pet = self.create()
+        self.idle = self.pet.idle
+        self.idle.frames = [QPixmap(str(CACHE/'000.webp'))]*120
+        self.pet.show()
+        self.idle.ready.stop()
+        self.idle.begin()
+
+    def create(self):
+        obj = Pet(idle_folder=CACHE, resource_root=self.root)
+        self.addCleanup(obj.hide)
+        return obj
+
+    def test_ink_mask_keeps_whites_and_gap_between_feet(self):
+        pic = self.idle.phoebe.toImage()
+        self.assertEqual(pic.size().toTuple(), (736,800))
+        for xy in [(0,0),(368,25),(368,721),(729,444),(368,763)]:
+            self.assertEqual(pic.pixelColor(*xy).alpha(),0,xy)
+        for xy in [(358,102),(367,396),(375,539),(315,685),(416,684)]:
+            self.assertEqual(pic.pixelColor(*xy).alpha(),255,xy)
+
+    def test_switch_in_mid_run_and_relaunch(self):
+        p,a = self.pet,self.idle
+        self.assertTrue(a.actions.manual_play('R02'))
+        p.voice.click(1000)
+        p.open_panel(2)
+        self.addCleanup(p.panel.close)
+        p.panel.character_buttons[PHOEBE].click()
+        self.assertEqual(p.windowTitle(),'弗糯糯')
+        self.assertEqual(a.character,PHOEBE)
+        self.assertFalse(a.frames or a.actions.active or a.actions.run.gait)
+        self.assertFalse(a.timer.isActive() or a.ready.isActive() or p.voice.count)
+        self.assertFalse(p.motion_menu.menuAction().isVisible())
+        self.assertTrue(p.panel.static_page.isVisible())
+        self.assertFalse(p.panel.section_button.isVisible())
+        self.assertFalse(a.actions.manual_play('A02'))
+        self.assertFalse(a.actions.pet_head())
+        for key in p.motion_items:
+            p.motion_items[key].trigger()
+            self.assertFalse(a.actions.active or a.actions.run.gait)
+        other = self.create()
+        other.show()
+        self.assertEqual(other.idle.character, PHOEBE)
+        self.assertEqual(other.picture.toImage(), p.picture.toImage())
+        self.assertFalse(other.idle.job or other.idle.timer.isActive())
+        self.assertFalse((self.root/'selection.json').exists())
+
+    def test_no_tap_sound_or_lift_but_window_can_move(self):
+        p = self.pet
+        p.idle.select_character(PHOEBE)
+        p.move(230,230)
+        def mouse(kind, delta=QPoint()):
+            point = p.rect().center()+delta
+            down = Qt.NoButton if kind == QEvent.MouseButtonRelease else Qt.LeftButton
+            button = Qt.NoButton if kind == QEvent.MouseMove else Qt.LeftButton
+            self.app.sendEvent(p, QMouseEvent(kind, point, p.mapToGlobal(point), button, down, Qt.NoModifier))
+        self.assertTrue(p.pointer.hit(p.rect().center()))
+        self.assertFalse(p.pointer.hit(QPoint(2,2)))
+        for offset in (QPoint(),QPoint(54,0),QPoint(0,41)):
+            pos = p.pos()
+            mouse(QEvent.MouseButtonPress)
+            mouse(QEvent.MouseMove, offset)
+            self.assertEqual(p.feedback.state, 'idle')
+            mouse(QEvent.MouseButtonRelease)
+            self.assertEqual(p.pos(),pos+offset)
+            self.assertEqual(p.feedback.state, 'idle')
+            self.assertFalse(p.voice.count or self.idle.actions.run.gait)
+            self.assertIs(p.picture, self.idle.phoebe)
+
+    def test_outfit_and_disabled_idle_survive_hidden_character_switch(self):
+        a=self.idle
+        a.enable(False)
+        saved=(self.root/'selection.json').read_bytes()
+        self.pet.hide()
+        a.select_character(PHOEBE)
+        self.pet.show()
+        a.enable(True)
+        a.preview()
+        a.select('other@1.0.0')
+        self.assertFalse(a.job or a.previewing or a.timer.isActive())
+        self.assertTrue(a.select_character(NUONUO))
+        self.assertEqual(a.key,BUILTIN)
+        self.assertFalse(a.enabled)
+        self.assertIs(self.pet.picture,a.original)
+        self.assertEqual((self.root/'selection.json').read_bytes(),saved)
+
+    def test_missing_sprite_and_busy_job_do_not_displace_pet(self):
+        a=self.idle
+        with patch.object(characters, 'SHEET', self.root/'missing.jpg'):
+            characters.remember(self.root,PHOEBE)
+            self.assertEqual(self.create().idle.character,NUONUO)
+            self.assertFalse(a.select_character(PHOEBE))
+        with patch.object(a,'job',('load',None)):
+            self.assertFalse(a.select_character(PHOEBE))
+        self.assertTrue(a.is_nuonuo and a.timer.isActive())

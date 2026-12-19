@@ -42,6 +42,8 @@ class Feedback(QObject):
         self.timer.timeout.connect(self.tick)
 
     def enter(self, state):
+        if state != 'idle' and self.pet.idle and not self.pet.idle.is_nuonuo:
+            return
         if state == "tap":
             # Keep the current pose, add a bounded impulse, leave A02's clock alone.
             x, v = spring(self.phase, self.clock.elapsed()) if self.state == 'tap' else (0., 0.)

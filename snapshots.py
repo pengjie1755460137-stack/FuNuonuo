@@ -13,7 +13,8 @@ import zipfile
 from updates import require, sha, number, UpdateError
 
 APP = '弗糯糯.app'
-PROFILE = ('window.json','window-v2.json','wardrobe/selection.json','updates/options.json','performance.json')
+PROFILE = ('window.json','window-v2.json','wardrobe/selection.json','wardrobe/character.json',
+           'updates/options.json','performance.json')
 BUNDLE_ID = 'local.funuonuo.pet'
 
 

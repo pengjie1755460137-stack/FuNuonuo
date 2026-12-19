@@ -20,7 +20,7 @@ from idle import CACHE, Idle
 from performance import Performance
 from interaction import Feedback, PointerFilter
 
-VERSION = "0.0.32"
+VERSION = "0.0.33"
 PORTRAIT = Path(__file__).resolve().parent / "work/red/正面.png"
 
 
@@ -93,6 +93,7 @@ class Pet(QWidget):
         return bool(self.tray and self.tray.isVisible() and QSystemTrayIcon.isSystemTrayAvailable())
 
     def sync_motion_menu(self):
+        self.motion_menu.menuAction().setVisible(not self.idle or self.idle.is_nuonuo)
         self.motion_menu.setEnabled(bool(self.idle and self.idle.actions.playable()))
 
     def sync_visibility(self):
@@ -318,7 +319,8 @@ class Pet(QWidget):
                             self.idle.actions.land()
                         self.feedback.enter("land")
                         self.settings.save()
-            elif ((event.globalPosition().toPoint()-self.press_point).manhattanLength()
+            elif ((not self.idle or self.idle.is_nuonuo)
+                  and (event.globalPosition().toPoint()-self.press_point).manhattanLength()
                   < QApplication.startDragDistance() and self.pointer.hit(event.position())):
                 self.voice.click(event.timestamp() or time.monotonic_ns() // 1_000_000)
                 self.feedback.enter("tap")
@@ -421,7 +423,8 @@ def main():
     from update_center import Center
     pet.updates = Center(pet,folder,VERSION,schedule=not testing)
     app.aboutToQuit.connect(pet.updates.stop.set)
-    app.setWindowIcon(QIcon(pet.picture))
+    app_icon = QIcon(pet.idle.original)
+    app.setWindowIcon(app_icon)
     if "--verify-a01" in sys.argv or endurance:
         pet.idle.actions.auto = False
     if "--verify-a01" in sys.argv:
@@ -432,7 +435,7 @@ def main():
         start(pet)
     tray = None
     if settings_path is not None and QSystemTrayIcon.isSystemTrayAvailable():
-        tray = QSystemTrayIcon(QIcon(pet.picture), pet)
+        tray = QSystemTrayIcon(app_icon, pet)
         tray.setToolTip("弗糯糯")
         tray.setContextMenu(pet.menu)
         pet.tray = tray

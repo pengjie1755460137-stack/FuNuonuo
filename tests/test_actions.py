@@ -21,7 +21,7 @@ class ActionTests(unittest.TestCase):
         self.pet = SimpleNamespace(offset=None, feedback=SimpleNamespace(state='idle'),
                                    menu=Mock(), update=Mock(), isVisible=lambda: True)
         self.pet.menu.isVisible.return_value = False
-        self.idle = SimpleNamespace(key=BUILTIN, pet=self.pet, enabled=True, failed=False,
+        self.idle = SimpleNamespace(is_nuonuo=True, key=BUILTIN, pet=self.pet, enabled=True, failed=False,
                                     frames=list(range(120)), slot=0, ready=Mock(), changed=Mock())
         self.idle.ready.isActive.return_value = False
         self.actions = Actions(self.idle,CACHE.parent/'actions')

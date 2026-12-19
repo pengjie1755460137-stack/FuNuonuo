@@ -1,5 +1,6 @@
 """One decoded loop shared by the desktop and an independent settings preview."""
 from concurrent.futures import ThreadPoolExecutor
+from functools import cached_property
 import logging
 from pathlib import Path
 import sys
@@ -7,6 +8,7 @@ import sys
 from PySide6.QtCore import QElapsedTimer, QObject, QTimer, Qt, Signal
 from PySide6.QtGui import QPixmap, QImageReader
 from actions import Actions
+import characters
 from wardrobe import BUILTIN, Library, SOURCE, Invalid, builtin_manifest
 
 ROOT = Path(__file__).resolve().parent
@@ -42,6 +44,7 @@ class Idle(QObject):
         # Initialize image plugins on the GUI thread before worker decoding.
         QImageReader.supportedImageFormats()
         self.library = Library(folder, root, version)
+        self.character = characters.current(root)
         self.key, self.enabled = self.library.preferences()
         self.meta = builtin_manifest([])
         self.frames = []
@@ -67,12 +70,56 @@ class Idle(QObject):
         self.release.timeout.connect(self.trim)
         self.sample = QTimer(self)
         self.sample.timeout.connect(self.preview_tick)
-        if not self.enabled and self.key == BUILTIN:
+        if not self.is_nuonuo:
+            if self.phoebe.isNull():
+                self.character = characters.NUONUO
+                self.message = '菲比啾比图片不可用，已显示弗糯糯'
+            else:
+                self.still = self.pet.picture = self.phoebe
+        if self.is_nuonuo and not self.enabled and self.key == BUILTIN:
             try:
                 self.meta = self.library.info(BUILTIN)
             except Exception:
                 self.failed = True
                 self.message = '内置待机清单异常，使用静态图'
+
+    @property
+    def is_nuonuo(self):
+        return self.character == characters.NUONUO
+
+    @cached_property
+    def phoebe(self):
+        return characters.phoebe_portrait()
+
+    def select_character(self, character):
+        # A pending outfit load owns the next frame. The selector stays
+        # disabled until it finishes, so no stale frame can replace Phoebe.
+        if self.job or character not in characters.NAMES:
+            return False
+        if character == self.character:
+            return True
+        if character == characters.PHOEBE and self.phoebe.isNull():
+            self.message = '菲比啾比图片不可用'
+            self.changed.emit()
+            return False
+        self.pet.cancel_gesture()
+        self.pet.voice.reset()
+        self.stop_preview()
+        self.clear()
+        self.character = character
+        self.failed = False
+        self.message = ''
+        try:
+            characters.remember(self.library.root, character)
+        except OSError:
+            self.message = '人物选择未能保存，仅本次有效'
+        if self.is_nuonuo:
+            self.restore_outfit()
+        else:
+            self.still = self.pet.picture = self.phoebe
+            self.pet.update()
+            self.changed.emit()
+        return True
 
     def save(self):
         try:
@@ -81,7 +128,7 @@ class Idle(QObject):
             self.message = '偏好保存失败，仅本次有效'
 
     def submit(self, kind, fn, *args):
-        if self.job:
+        if self.job or not self.is_nuonuo:
             return
         self.job = kind, POOL.submit(fn, *args)
         self.poll.start(25)
@@ -156,7 +203,7 @@ class Idle(QObject):
                     not self.enabled and not self.previewing)
 
     def select(self, key):
-        if self.job:
+        if self.job or not self.is_nuonuo:
             return
         self.stop_preview()
         self.clear()
@@ -164,9 +211,12 @@ class Idle(QObject):
         self.failed = False
         self.message = ''
         self.save()
-        if key == BUILTIN and not self.enabled:
+        self.restore_outfit()
+
+    def restore_outfit(self):
+        if self.key == BUILTIN and not self.enabled:
             try:
-                self.meta = self.library.info(key)
+                self.meta = self.library.info(self.key)
             except Exception:
                 self.fallback('内置待机清单异常')
                 return
@@ -175,6 +225,8 @@ class Idle(QObject):
             self.load()
 
     def enable(self, enabled):
+        if not self.is_nuonuo:
+            return
         self.enabled = enabled
         self.message = ''
         self.save()
@@ -209,7 +261,7 @@ class Idle(QObject):
 
     def start(self):
         self.release.stop()
-        if self.failed:
+        if not self.is_nuonuo or self.failed:
             return
         if not self.frames and (self.enabled or (self.key != BUILTIN and self.still is self.original)):
             if not self.job:
@@ -246,7 +298,7 @@ class Idle(QObject):
                 self.changed.emit()
 
     def preview(self):
-        if self.job:
+        if self.job or not self.is_nuonuo:
             return
         if self.previewing:
             self.stop_preview()

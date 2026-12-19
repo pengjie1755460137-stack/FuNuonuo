@@ -1,0 +1,46 @@
+"""Built-in people, independent of the user's FuNuonuo outfit selection."""
+from pathlib import Path
+
+from PySide6.QtCore import QRect, QSize, Qt
+from PySide6.QtGui import QBitmap, QImage, QImageReader, QPainter, QPixmap, QRegion
+
+from snapshots import atomic_json, read_json
+
+NUONUO = 'funuonuo'
+PHOEBE = 'phoebe'
+NAMES = {NUONUO: '弗糯糯', PHOEBE: '菲比啾比'}
+SHEET = Path(__file__).resolve().parent / 'work/characters/phoebe.jpg'
+
+
+def current(root):
+    prefs = read_json(root/'character.json') if root else None
+    return PHOEBE if isinstance(prefs, dict) and prefs.get('id') == PHOEBE else NUONUO
+
+
+def remember(root, character):
+    if root:
+        atomic_json(root/'character.json', {'id': character})
+
+
+def phoebe_portrait():
+    """Render just the front sprite on the same 184×200 logical canvas as A01."""
+    reader = QImageReader(str(SHEET))
+    if reader.size() != QSize(2048, 1152):
+        return QPixmap()
+    reader.setClipRect(QRect(46, 200, 558, 716))
+    front = reader.read()
+    if front.isNull():
+        return QPixmap()
+    # Use the closed ink contour for clipping. Only outside-connected
+    # pixels are transparent, so the white coat, hat and socks stay solid.
+    ink = front.convertToFormat(QImage.Format_Mono, Qt.ThresholdDither)
+    mask = QRegion(QBitmap.fromImage(ink.createHeuristicMask()))
+    if not mask.contains(front.rect().center()):
+        return QPixmap()
+    canvas = QPixmap(736, 800)
+    canvas.fill(Qt.transparent)
+    with QPainter(canvas) as painter:
+        painter.translate(89, 38)
+        painter.setClipRegion(mask)
+        painter.drawImage(0, 0, front)
+    return canvas

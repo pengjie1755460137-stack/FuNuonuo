@@ -1,6 +1,7 @@
 """Management window shared by the pet and the menu bar."""
-from PySide6.QtCore import Qt, QUrl, QTimer
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import Qt, QUrl, QTimer, QSize
+from PySide6.QtGui import QDesktopServices, QIcon
+from characters import NAMES, NUONUO, PHOEBE
 from PySide6.QtWidgets import (QApplication, QWidget, QHBoxLayout, QVBoxLayout,
     QLabel, QPushButton, QStackedWidget, QFrame, QButtonGroup)
 from window_controls import Switch, Percent
@@ -18,6 +19,9 @@ QToolButton#clip:disabled {color:#797785}
 QPushButton#filter {background:rgba(255,255,255,132);border:1px solid rgba(255,255,255,200);padding:5px 11px;border-radius:13px;font-size:13px}
 QPushButton#filter:checked {background:#a32f4b;color:#fff}
 QPushButton#filter:hover:!checked {background:rgba(255,255,255,235)}
+QPushButton#person {padding:3px 14px;border-radius:15px;border:1px solid rgba(255,255,255,210);background:rgba(255,255,255,144)}
+QPushButton#person:hover {background:rgba(255,255,255,225);border-color:#e9bfcf}
+QPushButton#person:checked {background:rgba(255,236,242,191);color:#992744;border:2px solid #bc526b;font-weight:600}
 QLabel#heading {font-size:23px;font-weight:700}
 QLabel#brand {font-size:17px;font-weight:600}
 QLabel#muted {font-size:12px;color:#585262}
@@ -158,7 +162,8 @@ class Panel(QWidget):
             self.run_styles.addButton(choice, i)
             line.addWidget(choice)
         self.run_styles.idClicked.connect(self.pet.settings.set_whirlwind)
-        box.addWidget(row('拖动跑姿', '左右拖动时使用，下次拖动生效', styles))
+        self.run_row = row('拖动跑姿', '左右拖动时使用，下次拖动生效', styles)
+        box.addWidget(self.run_row)
         self.warning = label('', 'alert')
         box.addWidget(self.warning)
 
@@ -221,15 +226,71 @@ class Panel(QWidget):
             header.addStretch()
             header.addWidget(self.section_button)
             box.addLayout(header)
+            # People are independent of the outfit resource picker. Keep
+            # this row accessible from both the library and wardrobe.
+            line = QHBoxLayout()
+            line.setSpacing(10)
+            line.addWidget(label('人物'))
+            self.people = QButtonGroup(self)
+            self.character_buttons = {}
+            for key, pix in ((NUONUO, self.pet.idle.original), (PHOEBE, self.pet.idle.phoebe)):
+                choice = QPushButton(NAMES[key])
+                choice.setObjectName('person')
+                choice.setAccessibleName('切换人物到'+NAMES[key])
+                choice.setIcon(QIcon(pix))
+                choice.setIconSize(QSize(38, 42))
+                choice.setFixedHeight(52)
+                choice.setCheckable(True)
+                choice.clicked.connect(lambda checked=False, k=key: self.pet.idle.select_character(k))
+                self.people.addButton(choice)
+                self.character_buttons[key] = choice
+                line.addWidget(choice, 1)
+            box.addLayout(line)
+
+            self.static_page = QFrame()
+            self.static_page.setObjectName('row')
+            content = QVBoxLayout(self.static_page)
+            content.setSpacing(10)
+            content.addStretch()
+            portrait = QLabel()
+            pic = self.pet.idle.phoebe.scaledToHeight(440, Qt.SmoothTransformation)
+            pic.setDevicePixelRatio(2)
+            portrait.setPixmap(pic)
+            content.addWidget(portrait, 0, Qt.AlignCenter)
+            content.addWidget(label(NAMES[PHOEBE], 'brand'), 0, Qt.AlignCenter)
+            content.addWidget(label('静态形象 · 暂无动作和语音', 'muted'), 0, Qt.AlignCenter)
+            self.character_note = label('', 'alert')
+            content.addWidget(self.character_note, 0, Qt.AlignCenter)
+            content.addStretch()
+            self.sections.addWidget(self.static_page)
+            self.outfit_section = 0
             box.addWidget(self.sections,1)
         else:
             box.addWidget(label('未配置动作资源。', 'muted'))
 
     def switch_section(self):
-        n = 1-self.sections.currentIndex()
-        self.sections.setCurrentIndex(n)
-        self.section_title.setText(('动作库','装扮管理')[n])
-        self.section_button.setText(('装扮管理','返回动作库')[n])
+        self.outfit_section = 1-self.outfit_section
+        self.sync_character()
+
+    def sync_character(self):
+        idle = self.pet.idle
+        self.character_buttons[idle.character].setChecked(True)
+        for key, choice in self.character_buttons.items():
+            missing = key == PHOEBE and idle.phoebe.isNull()
+            choice.setEnabled(not idle.job and not missing)
+            choice.setToolTip('人物图片不可用' if missing else '')
+        self.run_row.setVisible(idle.is_nuonuo)
+        self.section_button.setVisible(idle.is_nuonuo)
+        if idle.is_nuonuo:
+            n = self.outfit_section
+            self.section_title.setText(('动作库','装扮管理')[n])
+            self.section_button.setText(('装扮管理','返回动作库')[n])
+            self.sections.setCurrentIndex(n)
+        else:
+            self.section_title.setText('装扮与动作')
+            self.sections.setCurrentWidget(self.static_page)
+            self.character_note.setText(idle.message)
+            self.character_note.setVisible(bool(idle.message))
 
     def update_page(self, box):
         if self.pet.updates:
@@ -332,6 +393,7 @@ class Panel(QWidget):
     def sync(self):
         p = self.pet
         if hasattr(self, 'library'):
+            self.sync_character()
             self.library.refresh()
         self.visible_button.setChecked(p.isVisible())
         self.visible_button.setEnabled(p.can_hide() or not p.isVisible())
@@ -386,7 +448,7 @@ class Panel(QWidget):
             self.refresh_login()
 
     def open_page(self, index):
-        if index==2 and hasattr(self,'sections') and self.sections.currentIndex():
+        if index==2 and hasattr(self,'sections') and self.outfit_section and self.pet.idle.is_nuonuo:
             self.switch_section()
         self.pages.setCurrentIndex(index)
         self.sync()

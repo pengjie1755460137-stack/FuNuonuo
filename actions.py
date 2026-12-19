@@ -120,7 +120,7 @@ class Actions:
 
     def available(self):
         a = self.idle
-        return (a.key == BUILTIN and a.enabled and not a.failed and
+        return (a.is_nuonuo and a.key == BUILTIN and a.enabled and not a.failed and
                 bool(a.frames) and a.pet.isVisible() and not a.ready.isActive())
 
     def playable(self):
