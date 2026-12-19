@@ -74,3 +74,22 @@ class VoiceTests(unittest.TestCase):
         with self.assertLogs('pet', level='WARNING'):
             self.assertIsNone(self.voice.click(100))
         self.assertIsNone(ClickVoice().click(100))
+
+    def test_tier_tracks_without_player_and_resets(self):
+        silent = ClickVoice()
+        tiers = []
+        for n in range(1, 66):
+            self.assertIsNone(silent.click(n * 100))
+            tiers.append(silent.tier)
+        self.assertEqual(tiers[0], 0)
+        self.assertEqual(tiers[8], 0)
+        self.assertEqual(tiers[9], 1)
+        self.assertEqual(tiers[14], 2)
+        self.assertEqual(tiers[19], 3)
+        self.assertEqual(tiers[59], 4)
+        self.assertEqual(tiers[64], 4)
+        silent.click(65 * 100 + 5001)
+        self.assertEqual((silent.count, silent.tier), (1, 0))
+        silent.click(65 * 100 + 5001 + 100)
+        silent.reset()
+        self.assertEqual((silent.count, silent.tier), (0, 0))

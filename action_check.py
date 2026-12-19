@@ -81,7 +81,7 @@ def start(pet, folder):
             from mac_mouse import message, window
             report['title_hidden'] = message('titleVisibility', ctypes.c_long)(window(int(pet.panel.winId()))) == 1
             assert report['title_hidden']
-        for i, count in enumerate((8,4,1,3)):
+        for i, count in enumerate((9,4,2,3)):
             ui.filters.button(i).click()
             yield 45
             assert sum(card.isVisible() for card in ui.clips.values()) == count
@@ -105,6 +105,13 @@ def start(pet, folder):
         pet.motion_menu.setActiveAction(group.menuAction())
         yield from until(group.isVisible, 2)
         group.grab().save(str(folder/'idle.png'))
+        group.hide()
+        group = next(item.menu() for item in pet.motion_menu.actions() if item.text() == '点击回应')
+        pet.motion_menu.setActiveAction(group.menuAction())
+        yield from until(group.isVisible, 2)
+        report['click_menu'] = [a.text() for a in group.actions()]
+        assert report['click_menu'] == ['挥手', '气鼓鼓抗议']
+        group.grab().save(str(folder/'click-menu.png'))
         group.hide()
         group = next(item.menu() for item in pet.motion_menu.actions() if item.text() == '拖拽')
         pet.motion_menu.setActiveAction(group.menuAction())
@@ -153,7 +160,7 @@ def start(pet, folder):
         report['manual_run_drag_interrupt'] = True
         pet.open_panel(2)
         report['menu_entries']=len(pet.motion_items)
-        for key, target in [('I05',30),('I02',29),('I01',38),('I04',58),('A02',24)]:
+        for key, target in [('I05',30),('I02',29),('I01',38),('I04',58),('A05',21),('A02',24)]:
             if key=='A02':
                 pet.panel.close()
                 press()
@@ -248,12 +255,19 @@ def start(pet, folder):
                 assert voice.player.playing(), key
             voice.reset()
             report['decoded'] = NORMAL + PROTEST
+            idle.enable(True)
+            yield from until(lambda: idle.timer.isActive())
             changes = {}
             for n in range(1, 66):
                 old = voice.current
                 send(QEvent.MouseButtonDblClick if n%2==0 else QEvent.MouseButtonPress, Qt.LeftButton)
                 send(QEvent.MouseButtonRelease, Qt.NoButton, stamp=n*20)
                 assert voice.count == n, (n, voice.count)
+                assert voice.tier == sum(n >= t for t in (10, 15, 20, 60)), (n, voice.tier)
+                if n == 1:
+                    assert clips.active == 'A02', clips.active
+                elif n in (10, 60):
+                    assert clips.active == 'A05', clips.active
                 if voice.current != old:
                     changes[n] = voice.current
                 yield 20
@@ -267,6 +281,8 @@ def start(pet, folder):
                 send(QEvent.MouseButtonRelease, Qt.NoButton, stamp=stamp)
                 assert (voice.count, voice.current) == (count, tier)
                 report['click_gaps_ms'].append([gap, voice.count, voice.current])
+            assert clips.active == 'A02', clips.active
+            report['click_combo_action'] = True
             pet.hide()
             assert not voice.player.playing() and not voice.count
         report['complete']=True

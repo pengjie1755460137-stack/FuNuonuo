@@ -4,6 +4,7 @@
 #define main listen_preview_main
 #include "../local/待机实验/左右寻声-重制02-腰裙微调/src/rig.cpp"
 #undef main
+#include <functional>
 #pragma clang diagnostic pop
 namespace curious {
 #include "../local/第一阶段/01_待机/I01_v1.1_好奇歪头/src/tracks.h"
@@ -684,7 +685,319 @@ struct DualSleeves {
             b.stroke(0x3a1814, 5.2, seamAlpha * 0.94);
         }
     }
+
+    // Paint both free arms for A05 (气鼓鼓抗议): shoulder-welded rotation + elbow wrist bend on torsoBoth.
+    void paintPoutArms(Raster &r, double leftArm, double leftWrist,
+                       double rightArm, double rightWrist,
+                       const function<V(double, double)> &fabricFn) const {
+        auto lPiv = fabricFn(410.0, 804.0);
+        r.draw(leftFree, 200, 715, 450, 1055, [&](double x, double y) {
+            V v = fabricFn(x, y);
+            double u = v.x - lPiv.x, h = v.y - lPiv.y;
+            double l = AX * u + AY * h;
+            double bend = leftWrist * s(40.0, 205.0, l);
+            double ex = AX * 107.0, ey = AY * 107.0;
+            double dx = u - ex, dy = h - ey;
+            u = ex + dx * cos(bend) - dy * sin(bend);
+            h = ey + dx * sin(bend) + dy * cos(bend);
+            double bind = s(-12.0, 62.0, l + 18.0);
+            return V{mix(v.x, lPiv.x + u * cos(leftArm) - h * sin(leftArm), bind),
+                     mix(v.y, lPiv.y + u * sin(leftArm) + h * cos(leftArm), bind), v.z};
+        }, 3);
+        auto rPiv = fabricFn(RSX, RSY);
+        r.draw(rightFree, 660, 718, 902, 1052, [&](double x, double y) {
+            V v = fabricFn(x, y);
+            double u = v.x - rPiv.x, h = v.y - rPiv.y;
+            double l = RAX * u + RAY * h;
+            double bend = rightWrist * s(45.0, 210.0, l);
+            double ex = RAX * 105.0, ey = RAY * 105.0;
+            double dx = u - ex, dy = h - ey;
+            u = ex + dx * cos(bend) - dy * sin(bend);
+            h = ey + dx * sin(bend) + dy * cos(bend);
+            double bind = s(-15.0, 58.0, l);
+            return V{mix(v.x, rPiv.x + u * cos(rightArm) - h * sin(rightArm), bind),
+                     mix(v.y, rPiv.y + u * sin(rightArm) + h * cos(rightArm), bind), v.z};
+        }, 3);
+    }
 };
+
+// Unified whole-body choreography for A05「气鼓鼓抗议」(54 frames, 24fps, exact rest at 0 and 53).
+// One connected kinematic chain:
+//   planted feet -> hips/waist spring -> puffed chest & shoulders -> furrowed/puffed head
+//   + BOTH articulated sleeves (left red + right white) -> soft hair/bow/skirt secondary lag.
+struct PoutPose : Pose {
+    double antic=0, pout=0, puff=0, furrow=0;
+    double jolt1=0, jolt2=0, settle=0;
+    double hipSpring=0, shLiftL=0, shLiftR=0;
+    double leftArm=0, leftWrist=0, rightArm=0, rightWrist=0;
+    double trail=0, curl=0, lagY=0, cloth=0, swing=0, bowLag=0;
+
+    static double joltCurve(double f, double c, double w) {
+        return stay(f, c - w, c, c, c + w);
+    }
+
+    PoutPose(int n) : Pose(0) {
+        if (n <= 0 || n >= 53) return;
+        fx = 0.0;
+
+        // 1. Quick breath-in anticipation (#1..#8)
+        antic = stay(n, 0, 5, 5, 10);
+
+        // 2. Main pout envelope & elastic cheek puff (#7..#49)
+        pout   = stay(n, 7, 13, 39, 49);
+        furrow = stay(n, 6.5, 12.5, 40, 49.5);
+        settle = stay(n, 43, 47, 47, 52.5);
+
+        // Two rhythmic indignant protest jolts (#16..#26 and #26..#36)
+        jolt1 = joltCurve(n, 21.0, 5.0);
+        jolt2 = joltCurve(n, 31.0, 5.0);
+        double j1Lag = joltCurve(n - 1.3, 21.0, 5.0);
+        double j2Lag = joltCurve(n - 1.3, 31.0, 5.0);
+        double jLag2 = joltCurve(n - 2.3, 21.0, 5.0) - 0.85 * joltCurve(n - 2.3, 31.0, 5.0);
+        double joltSum = jolt1 + 0.90 * jolt2;
+        double joltAlt = jolt1 - 0.92 * jolt2;
+        double joltAltLag = j1Lag - 0.92 * j2Lag;
+
+        puff = clamp(pout + 0.11 * bell(n, 13.5, 2.8) * pout + 0.07 * joltSum, 0.0, 1.15);
+
+        // 3. Whole-body weight & chest chain (compact cute proportions, planted feet)
+        double dLean  = 0.10 * antic + 0.22 * joltAlt - 0.05 * settle;
+        double dTwist = rad(-1.6 * antic + 4.4 * joltAlt - 0.8 * settle);
+        double dSpine = rad(0.9 * antic + 3.0 * joltAlt - 0.6 * settle);
+        double dShrug = rad(-0.8 * antic + 2.8 * pout + 2.2 * joltSum - 0.5 * settle);
+        double dResp  = 4.5 * antic - 8.0 * pout - 4.5 * joltSum + 1.5 * settle;
+        double dDir   = 0.055 * joltAltLag;
+
+        lean  += dLean;
+        twist += dTwist;
+        spine += dSpine;
+        shrug += dShrug;
+        resp  += dResp;
+        hipSpring = -1.6 * antic + 2.8 * pout + 3.2 * joltSum - 0.7 * settle;
+
+        dir   += dDir;
+        turn  += dTwist + rad(11.0) * dDir;
+        socket.x += 16.0 * dLean + 3.0 * dDir;
+        socket.y -= dResp;
+
+        pitch += dShrug + rad(2.2 * antic - 3.6 * pout - 2.6 * joltSum + 0.7 * settle);
+        roll  += dSpine + rad(4.4 * joltAltLag - 0.8 * settle);
+
+        shLiftL = -1.8 * antic + 5.0 * pout + 3.5 * jolt1 + 2.0 * jolt2;
+        shLiftR = -1.8 * antic + 5.0 * pout + 2.0 * jolt1 + 3.5 * jolt2;
+
+        // 4. Both arms flare cleanly & lightly shake in unison on BOTH beats (no armpit over-extension)
+        double armEnvL  = stay(n, 7.0, 13.0, 39.5, 49.5);
+        double armEnvR  = stay(n - 0.7, 7.0, 13.0, 39.5, 49.5);
+        double armLagL  = stay(n - 1.4, 7.0, 13.0, 39.5, 49.5);
+        double armLagR  = stay(n - 2.0, 7.0, 13.0, 39.5, 49.5);
+
+        leftArm    = rad(-4.5 * antic + 17.5 * armEnvL + 6.5 * jolt1 + 5.2 * jolt2 + 1.2 * settle);
+        leftWrist  = rad(-3.0 * antic + 15.0 * armLagL + 7.5 * j1Lag + 5.8 * j2Lag + 1.0 * settle);
+
+        rightArm   = rad( 4.2 * antic - 16.5 * armEnvR - 5.4 * jolt1 - 6.8 * jolt2 - 1.1 * settle);
+        rightWrist = rad( 2.8 * antic - 14.2 * armLagR - 6.0 * j1Lag - 7.4 * j2Lag - 0.9 * settle);
+
+        // 5. Crisp blinks on anticipation & recovery exhale, determined gaze on hold
+        close = stay(n, 2.2, 4.6, 5.6, 8.6) + 0.92 * stay(n, 41.5, 44.0, 45.2, 48.2);
+        wake  += 0.20 * antic - 0.12 * furrow;
+        gaze  += 0.08 * joltAlt;
+        smile = 0.0;
+
+        // 6. Soft secondary lag ONLY on hair, bow, and skirt hem
+        double ddLean = 0.24 * jLag2 - 0.24 * joltAlt;
+        trail  = 22.0 * ddLean;
+        curl   = 4.5 * pout + 5.5 * (j1Lag + j2Lag) * 0.5;
+        lagY   = 10.5 * (joltSum - (j1Lag + 0.90 * j2Lag));
+        swing  = 4.5 * pout + 6.5 * (j1Lag + j2Lag) * 0.5;
+        cloth  = 11.0 * ddLean - 1.5 * settle;
+        bowLag = 7.0 * (joltSum - (j1Lag + 0.90 * j2Lag));
+    }
+
+    V fabric(double x, double y) const {
+        V q = dress(x, y);
+        double side = x - 554.0;
+        double skirt = s(820.0, 1130.0, y) * s(1192.0, 1135.0, y);
+        double hipMask = s(754.0, 1050.0, y) * s(1188.0, 1040.0, y);
+        q.y -= hipSpring * hipMask;
+        q.x += skirt * cloth;
+        q.x += copysign(swing, side) * s(149.0, 248.0, abs(side)) * s(735.0, 920.0, y) * s(1070.0, 997.0, y);
+        // Couple both blouse shoulders softly with the raised sleeves
+        double shMaskL = s(495.0, 395.0, x) * s(845.0, 740.0, y);
+        double shMaskR = s(612.0, 712.0, x) * s(845.0, 740.0, y);
+        q.y -= shLiftL * 0.42 * shMaskL + shLiftR * 0.42 * shMaskR;
+        return q;
+    }
+
+    V locks(double x, double y) const {
+        V q = rear(x, y);
+        double w = s(616.0, 1061.0, y);
+        q.x += w * (trail + (x < 554.0 ? -1.0 : 1.0) * swing * 0.56);
+        q.y += w * (trail * 0.28 - lagY * (x < 554.0 ? 1.0 : 0.85));
+        q.x += w * (x < 554.0 ? -curl : curl * 0.90);
+        return q;
+    }
+
+    V fringeWarp(double x, double y) const {
+        double side = x - 552.0;
+        double cheekY = s(550.0, 645.0, y) * s(765.0, 680.0, y);
+        double cheekX = s(120.0, 235.0, abs(side));
+        double nx = x + copysign(15.0 * puff * cheekY * cheekX, side);
+        return skull(nx, y, 1);
+    }
+
+    // Puff both cheeks outward smoothly with rosy blush & soft highlight when puff > 0
+    void jawPout(Raster &r) const {
+        if (puff <= 1e-6) { jaw(r); return; }
+        Brush p(r);
+        auto point = [&](double x, double y, double z) { return bone(x, y - 710, z, 0, pitch, roll); };
+        auto chin = point(80 * dir, 719 - 4 * sq(dir) + 3.0 * puff, 155);
+        auto rim = [&](int i, double u, double y, double first, double second, double h, double z,
+                       double puffX, double puffY) {
+            double d = i * dir;
+            return point(i * (u + first * d + second * d * d + puffX * puff),
+                         y + h * d - 2 * sq(d) + puffY * puff, z - 64 * d);
+        };
+        auto face = [&]() {
+            p.m(chin);
+            auto l = [&](double u, double y, double a, double b, double k, double z, double px, double py) {
+                return rim(-1, u, y, a, b, k, z, px, py);
+            };
+            auto f = [&](double u, double y, double a, double b, double k, double z, double px, double py) {
+                return rim(1, u, y, a, b, k, z, px, py);
+            };
+            p.b(l(87, 719, 54, -4, 0, 141, 10, 4),
+                l(196, 711, 16, -6, 6, 98, 22, 7),
+                l(213, 661, 16, 2, 7, 77, 32, 3));
+            p.b(l(229, 619, 19, 4, 12, 78, 30, -1),
+                l(224, 564, 23, 12, 8, 104, 14, 0),
+                l(235, 475, 22, 10, 3, 91, 0, 0));
+            p.b(l(235, 226, 4, 0, 1, 30, 0, 0),
+                f(232, 234, 4, 0, 1, 30, 0, 0),
+                f(235, 475, 22, 10, 3, 91, 0, 0));
+            p.b(f(224, 564, 23, 12, 8, 104, 14, 0),
+                f(229, 619, 19, 4, 12, 78, 30, -1),
+                f(213, 661, 16, 2, 7, 77, 32, 3));
+            p.b(f(196, 711, 16, -6, 6, 98, 22, 7),
+                f(87, 719, 54, -4, 0, 141, 10, 4), chin);
+            p.Z();
+        };
+        face(); p.fill(0xffe9e1);
+        CGContextSaveGState(p.c); face(); CGContextClip(p.c);
+        for (int j = 1; j < 9; j++) { face(); p.stroke(0xeaa897, 6 + j * 6, 0.056); }
+        for (int i : {-1, 1}) {
+            auto b = surface(i * (158 + 14 * puff), 634 + 3 * puff);
+            double k = 1.0 - 0.32 * i * dir;
+            double grow = 1.0 + 0.38 * puff;
+            for (int j = 1; j <= 6; j++)
+                p.oval(b.x, b.y, (24 + 5 * j) * k * grow, (11 + 2 * j) * grow, 0xff7a80, 0.056 + 0.020 * puff);
+            p.oval(b.x, b.y, 31 * k * grow, 14.5 * grow, 0xff9398, 0.38 + 0.14 * puff);
+            // Tiny blush-puff sheen so the rounded cheek volume reads clearly at desktop scale
+            p.oval(b.x + i * 24 * puff, b.y - 10 * puff, 12.5 * puff, 7 * puff, 0xfff8f5, 0.44 * puff);
+            // Soft outer cheek fullness tint along puffed curve
+            p.oval(b.x + i * 16 * puff, b.y + 8 * puff, 24 * puff, 14 * puff, 0xffb2b4, 0.22 * puff);
+        }
+        CGContextRestoreGState(p.c);
+        face(); p.stroke(0x321e19, 5.8);
+    }
+};
+
+// Expressive cute furrowed brows + slightly narrowed indignant eyes + puffed pout mouth for A05.
+void poutFeatures(Parts &p, const PoutPose &a) {
+    if (a.puff <= 1e-6 && a.furrow <= 1e-6) {
+        p.features(a.close, a.gaze, a.wake, a.smile, a.fx * abs(a.dir));
+        return;
+    }
+    p.eye.clear(); p.trim.clear();
+    Art e(p.eye), t(p.trim);
+    double m = sat(a.puff), fw = sat(a.furrow);
+    // Smooth morph from neutral smile -> cute soft pout arc
+    e.M(mix(530, 535, m), mix(626, 636, m));
+    e.B(mix(539, 545, m), mix(641, 620, m),
+      mix(565, 565, m), mix(648, 620, m),
+      mix(580, 575, m), mix(625, 636, m));
+    e.stroke(0x261614, mix(5.7, 6.2, m));
+    // Subtle lower-lip cushion curve under the pout
+    if (m > 0.15) {
+        e.M(546, 643); e.Q(555, 649, 564, 643);
+        e.stroke(0xdd8d86, 3.0, 0.48 * m);
+    }
+    // Delicate diagonal puff hash marks on both cheeks
+    if (m > 0.1) {
+        for (int sign : {-1, 1}) {
+            double cx = 552 + sign * (162 + 12 * m);
+            for (int j = -1; j <= 1; j++) {
+                double x = cx + 15 * j;
+                e.M(x - 3, 641); e.L(x + 3, 630);
+                e.stroke(0xe85a62, 3.0, 0.50 * m);
+            }
+        }
+    }
+    // Match Parts::features eye geometry + gentle indignant brow/lid furrow
+    for (int sign : {-1, 1}) {
+        double x0 = sign < 0 ? 427.3 : 676.2;
+        double k = sign < 0 ? 1 : -1;
+        for (auto c : {e.c, t.c}) {
+            CGContextSaveGState(c);
+            CGContextTranslateCTM(c, x0, 0);
+            CGContextScaleCTM(c, k, 1);
+        }
+        double b = sat(a.close), open = 1 - b, go = k * a.gaze * 8.3, high = a.wake * 10.0;
+        double top = mix(511 - high + 7.0 * fw, 566, b);
+        double bottom = mix(615 - 3.0 * fw, 566, b);
+        double side = go + 1, rx = 48 * (1 - 0.075 * b), mid = (top + bottom) * 0.5;
+        double tail = top + 17 - 26 * b - 5.0 * fw * open;
+        double inner = top - 5 + 14.0 * fw * open;
+        if (b < 0.998) {
+            CGContextSaveGState(e.c);
+            auto iris = [&]() {
+                e.M(side - rx, top - 11);
+                e.B(side - rx - 5, mid + 11 * open, side - 28, bottom, side, bottom);
+                e.B(side + 31, bottom, side + rx + 5, mid + 12 * open, side + rx, top - 11);
+                e.Z();
+            };
+            e.M(-85, tail); e.Q(-24, top - 3 + 9 * b + 3 * fw * open, 72, inner);
+            e.L(86, 657); e.L(-85, 657); e.Z(); CGContextClip(e.c);
+            iris(); e.fill(0xc2dbda);
+            CGContextSaveGState(e.c); iris(); CGContextClip(e.c);
+            double h = 551;
+            e.M(-75, 437); e.L(-75, h + 34); e.Q(0, h - 21, 73, h + 32); e.L(80, 429); e.Z();
+            e.fill(0xe8758b);
+            e.M(-84, top); e.Q(0, top - 10, 74, top); e.L(74, top + 15); e.Q(0, top + 5, -84, top + 19); e.Z();
+            e.fill(0x861c43, 0.1 * open);
+            CGContextRestoreGState(e.c);
+            iris(); e.stroke(0x261412, 6 * min(1.0, open * 3));
+            CGContextRestoreGState(e.c);
+        }
+        double ax = mix(-80, -55, b), az = mix(69, 54, b), w = mix(27, 6, b);
+        double ctrl = mix(top - 9 + 4 * fw, top + 15, b), end = mix(inner, top - 6, b);
+        t.M(ax, tail); t.Q(-26, ctrl, az, end);
+        t.L(az - 7, end - w * 0.74); t.Q(-22, ctrl - w * 1.36, ax - 9 * open, tail - w * 0.78); t.Z();
+        t.fill(0x33201c); t.M(ax, tail); t.Q(-26, ctrl, az, end); t.stroke(0x211211, 4.2);
+        if (open > 0.01) {
+            t.M(ax - 9 * open, tail - w * 0.78); t.Q(-22, ctrl - w * 1.36, az - 7, end - w * 0.74);
+            t.stroke(0x221411, 4.6, open);
+            t.M(ax - 1, tail - w * 0.56); t.L(ax + 8 * open, tail + 11 * open); t.L(ax + 20 * open, tail - 6 * open);
+            t.stroke(0x251411, 5, open);
+            CGContextSaveGState(t.c);
+            CGContextSetBlendMode(t.c, kCGBlendModeDestinationOut);
+            t.M(ax - 5, tail - w * 0.72 + 3); t.Q(-53, ctrl - w * 0.66, -8, top - w + 3);
+            t.L(-12, top - 5); t.Q(-53, top + 8, ax + 3, tail - 3); t.Z();
+            t.fill(0x000000, open * 0.83);
+            CGContextRestoreGState(t.c);
+        }
+        // Cute furrowed brow over the bangs (inner end down, outer end gently raised)
+        double brow = 355 - high * 0.98 - 6.5 * a.gaze * k + 6 * b;
+        t.M(-77, brow + 35 - 11.0 * fw);
+        t.Q(-15, brow + 3 + 14.0 * fw, 54, brow + 45.0 * fw);
+        t.stroke(0x2d1b17, mix(4.8, 6.3, fw));
+        // Upper crease echoes the gentle frown
+        double h = 466 - high * 0.75 + b * 5;
+        t.M(-29, h + 9 - 4.0 * fw); t.Q(2, h - 2 + 5.0 * fw, 34, h + 13.0 * fw);
+        t.stroke(0x321e1b, 5.2, 1 - b * 0.85);
+        for (auto c : {e.c, t.c}) CGContextRestoreGState(c);
+    }
+}
 
 int main(int argc,char **argv) {
     assert(argc==5);
@@ -692,6 +1005,46 @@ int main(int argc,char **argv) {
     Raster r(4);
     string key=argv[1];
     int start=atoi(argv[2]), end=atoi(argv[3]);
+    if (key == "A05") {
+        DualSleeves sleeves(p.coat);
+        for (int n = start; n < end; n++) {
+            PoutPose a(n);
+            bool active = (n > 0 && n < 53);
+            poutFeatures(p, a);
+            r.canvas.clear();
+            a.undercap(r);
+            r.draw(p.locks, 91, 516, 1020, 1115, [&](double x, double y) { return a.locks(x, y); });
+            r.draw(p.legs, 340, 1080, 770, 1370, [&](double x, double y) {
+                return V{x + 8.0 * a.lean * s(1220.0, 1108.0, y), y, 1.0};
+            });
+            r.draw(active ? sleeves.torsoBoth : p.coat, 200, 675, 890, 1200,
+                   [&](double x, double y) { return a.fabric(x, y); });
+            if (active) {
+                sleeves.paintPoutArms(r, a.leftArm, a.leftWrist, a.rightArm, a.rightWrist,
+                                      [&](double x, double y) { return a.fabric(x, y); });
+            }
+            a.shoulders(r);
+            auto bow = [&](double x, double y, bool shadow) {
+                V q = a.bow(x, y, shadow);
+                q.x += a.cloth * s(830.0, 1000.0, y) * 0.30;
+                q.y += a.swing * s(848.0, 1000.0, y) * 0.18 + a.bowLag * s(792.0, 995.0, y)
+                       - a.hipSpring * 0.35;
+                return q;
+            };
+            r.draw(p.cast, 410, 762, 702, 1028, [&](double x, double y) { return bow(x, y, true); });
+            r.draw(p.knot, 410, 762, 702, 1028, [&](double x, double y) { return bow(x, y, false); });
+            a.jawPout(r);
+            r.draw(p.shadow, 296, 361, 816, 696, [&](double x, double y) { return a.skull(x - 2 * a.dir, y + 2, 1); });
+            r.draw(p.eye, 294, 410, 810, 670, [&](double x, double y) { return a.skull(x, y, 0); });
+            r.draw(p.fringe, 84, 22, 1024, 766, [&](double x, double y) { return a.fringeWarp(x, y); });
+            r.draw(p.trim, 292, 311, 822, 611, [&](double x, double y) { return a.skull(x, y, 2); });
+
+            char name[4096];
+            snprintf(name, sizeof(name), "%s/%03d.png", argv[4], n);
+            r.half().save(name);
+        }
+        return 0;
+    }
     if (key == "I05") {
         DualSleeves sleeves(p.coat);
         for (int n = start; n < end; n++) {

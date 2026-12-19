@@ -83,9 +83,9 @@ class ActionTests(unittest.TestCase):
             self.skipTest('local masters required')
         import hashlib
         rest = hashlib.sha256((CACHE/'000.webp').read_bytes()).hexdigest()
-        for key in ('I01', 'I02', 'I04', 'I05', 'A02', 'A03a'):
+        for key in ('I01', 'I02', 'I04', 'I05', 'A02', 'A05', 'A03a'):
             self.assertEqual(a.hashes[key][0], rest, key)
-        for key in ('I01', 'I04', 'I05', 'A02', 'A04'):
+        for key in ('I01', 'I04', 'I05', 'A02', 'A05', 'A04'):
             self.assertEqual(a.hashes[key][-1], rest, key)
         self.assertEqual(a.hashes['A03a'][-1], a.hashes['A03b'][0])
         self.assertEqual(a.hashes['A03b'][0], a.hashes['A04'][0])
@@ -189,6 +189,57 @@ class ActionTests(unittest.TestCase):
         right_arm = (215, 235, 290, 315)
         right_diff = sum(ImageStat.Stat(ImageChops.difference(frame(0).crop(right_arm), frame(31).crop(right_arm))).mean) / 3
         self.assertGreater(right_diff, 3.0)
+
+    def test_pout_continuity_expression_and_arms(self):
+        from PIL import Image, ImageChops, ImageStat
+        a = self.actions
+        if not a.hashes:
+            self.skipTest('local masters required')
+        self.assertEqual(COUNTS['A05'], 54)
+        self.assertEqual(len(a.hashes['A05']), 54)
+        matte = Image.new('RGBA', (368, 400), (255, 255, 255, 255))
+        def frame(i):
+            return Image.alpha_composite(matte, Image.open(a.folder/f'A05-{i:03}.webp').convert('RGBA')).convert('RGB')
+        for i, j, limit in ((0, 1, 2.0), (7, 8, 6.0), (13, 14, 1.0), (39, 40, 1.0), (52, 53, 2.0)):
+            mean = sum(ImageStat.Stat(ImageChops.difference(frame(i), frame(j))).mean) / 3
+            self.assertLess(mean, limit, (i, j, mean))
+        face = (115, 110, 255, 210)
+        left_arm = (70, 200, 145, 295)
+        right_arm = (225, 200, 300, 295)
+        for name, box, threshold in (('face', face, 5.0), ('left_arm', left_arm, 5.0), ('right_arm', right_arm, 5.0)):
+            diff = sum(ImageStat.Stat(ImageChops.difference(frame(0).crop(box), frame(21).crop(box))).mean) / 3
+            self.assertGreater(diff, threshold, (name, diff))
+
+    def test_click_response_routing(self):
+        from unittest.mock import patch
+        a = self.actions
+        if not a.hashes:
+            self.skipTest('local masters required')
+        self.idle.timer = Mock()
+        self.idle.timer.isActive.return_value = True
+        self.idle.clock = Mock()
+        self.idle.tick = Mock()
+        self.assertTrue(a.click_response(0))
+        self.assertEqual(a.active, 'A02')
+        self.assertTrue(a.click_response(0))
+        self.assertEqual(a.active, 'A02')
+        self.assertEqual(self.idle.tick.call_count, 1)
+        self.assertTrue(a.click_response(1))
+        self.assertEqual(a.active, 'A05')
+        self.assertTrue(a.click_response(4))
+        self.assertEqual(a.active, 'A05')
+        self.assertEqual(self.idle.tick.call_count, 2)
+        self.assertTrue(a.click_response(0))
+        self.assertEqual(a.active, 'A02')
+        a.active = None
+        seen = []
+        with patch('actions.CLICK_NORMAL', ('A02', 'A05')):
+            for _ in range(8):
+                a.active = None
+                self.assertTrue(a.click_response(0))
+                seen.append(a.active)
+        for x, y in zip(seen, seen[1:]):
+            self.assertNotEqual(x, y, seen)
 
     def test_lift_boundary(self):
         a=self.actions

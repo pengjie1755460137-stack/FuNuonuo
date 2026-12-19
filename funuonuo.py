@@ -20,7 +20,7 @@ from idle import CACHE, Idle
 from performance import Performance
 from interaction import Feedback, PointerFilter
 
-VERSION = "0.0.28"
+VERSION = "0.0.29"
 PORTRAIT = Path(__file__).resolve().parent / "work/red/正面.png"
 
 
@@ -319,7 +319,7 @@ class Pet(QWidget):
                 self.voice.click(event.timestamp() or time.monotonic_ns() // 1_000_000)
                 self.feedback.enter("tap")
                 if self.idle:
-                    self.idle.actions.play("A02")
+                    self.idle.actions.click_response(self.voice.tier)
 
     def closeEvent(self, event):
         self.settings.save()

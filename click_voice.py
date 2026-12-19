@@ -53,10 +53,12 @@ class ClickVoice:
         self.count = 0
         self.last_ms = None
         self.current = None
+        self.tier = 0
 
     def reset(self):
         self.last_ms = self.current = None
         self.count = 0
+        self.tier = 0
         if self.player:
             self.player.stop()
 
@@ -65,7 +67,7 @@ class ClickVoice:
             self.count = 0
         self.last_ms = now_ms
         self.count += 1
-        tier = sum(self.count >= n for n in THRESHOLDS)
+        self.tier = tier = sum(self.count >= n for n in THRESHOLDS)
         if not self.player:
             return
         key = PROTEST[tier - 1] if tier else random.choice(NORMAL)
