@@ -57,6 +57,7 @@ def load_settings(path, extras=None):
                     if type(opacity) is int and 20 <= opacity <= 100:
                         extras["opacity"] = opacity
                     extras["locked"] = data.get("locked") is True
+                    extras["whirlwind"] = data.get("whirlwind") is True
                 return scale, top, QPoint(x, y) if remember else None, remember
     except FileNotFoundError:
         return default
@@ -84,6 +85,7 @@ class WindowSettings(QObject):
             path = path.with_name("window.json")
         self.scale, self.top, self.saved, self.remember = load_settings(path, extras)
         self.locked = extras.get("locked", False)
+        self.whirlwind = extras.get("whirlwind", False)
         self.opacity = extras.get("opacity", 100)
         self.through = False
         pet.setWindowOpacity(self.opacity / 100)
@@ -152,13 +154,17 @@ class WindowSettings(QObject):
         self.remember = value
         self.save()
 
+    def set_whirlwind(self, enabled):
+        self.whirlwind = bool(enabled)
+        self.save()
+
     def save(self):
         self.changed.emit()
         if self.path is None:
             return
         p = self.pet.pos() if self.remember else QPoint()
         data = dict(scale=self.scale, top=self.top, x=p.x(), y=p.y(), remember=self.remember,
-                    opacity=self.opacity, locked=self.locked)
+                    opacity=self.opacity, locked=self.locked, whirlwind=self.whirlwind)
         payload = json.dumps(data, indent=2).encode()
         try:
             self.path.parent.mkdir(exist_ok=True, parents=True)

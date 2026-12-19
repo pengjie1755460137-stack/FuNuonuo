@@ -1,15 +1,18 @@
 """Side-running gesture. Time drives turns, window travel drives the feet."""
 from math import exp, sin, pi, sqrt
+import json
 import logging
 import time
 
 from PySide6.QtGui import QPixmap
 
-from run_rig import Rig, cadence, ease, foot, mix, sat, stance, stride
+from run_rig import Rig, cadence, ease, foot, mix, sat, stance, stride, wheel_foot
 from wardrobe import decode, file_bytes
 
 
 PAUSE = .120
+FAST = stride(1)*cadence(1)
+MAX_HZ = 5.25
 # Authored head/neck/shoulder poses from I02. Both sequences start at A01.
 PIVOT = {-1: (18, 21, 24, 29), 1: (58, 60, 63, 68)}
 
@@ -26,23 +29,32 @@ def speed_for(travel):
     return sat((sqrt(b*b + 4*a*c) - b) / (2*a))
 
 
-def advance(phase, distance, old, new, dt):
-    """Compensate for the change in the support arc as the stride lengthens."""
-    u = (old + new) / 2
-    delta = distance / stride(u)
-    k = (phase + delta/2) % .5
-    if k < stance(u):
-        shift = stride(new)*(k-stance(new)/2) - stride(old)*(k-stance(old)/2)
-        delta -= shift / stride(u) * ease(min(k, stance(u)-k)/.022)
-    return (phase + max(0., min(delta, dt * cadence(1)))) % 1
+def advance(phase, distance, old, new, dt, previous=1., reach=1.):
+    """Solve the planted sole's position against actual window displacement."""
+    if distance <= 0:
+        return phase
+    a, b = stride(old)*previous, stride(new)*reach
+    support, contact = stance(old)/previous, stance(new)/reach
+    k = phase % .5
+    delta = 2*distance/(a+b)
+    if k <= support:
+        # The heel-to-toe roll is already accounted for in foot().
+        end = (a*(k-support/2)+distance)/b + contact/2
+        delta = mix(end-k, delta, ease((end-contact)/.08))
+    # Never skip a half-step on a coalesced mouse event or a display change.
+    return (phase + max(0., min(delta, dt*MAX_HZ, .22))) % 1
 
 
 class Gait:
     """A planted pivot can reverse or be interrupted at any point."""
-    def __init__(self, direction, now):
+    def __init__(self, direction, now, whirlwind=False):
         self.direction = direction
+        self.whirlwind = whirlwind
+        self.reach = 1.
+        self.turn_to = 0
         self.held = True
         self.last = self.moved = now
+        self.sampled = now
         self.distance = self.reverse = 0.
         self.phase = .5
         self.near_behind = True
@@ -57,13 +69,16 @@ class Gait:
             return
         # Measure an excursion from the last extremum, not a sum of jitter.
         forward = dx * self.direction
+        backtrack = self.reverse
         self.reverse = max(0, self.reverse - forward)
         if self.reverse >= max(5., .042 * height):
             self.direction *= -1
+            if not self.turn_to:
+                self.turn_to = self.direction
             self.distance = self.reverse = 0.
             self.moved = now
-        elif forward > 0 and not self.reverse:
-            self.distance += forward * 1512 / height
+        elif forward > backtrack:
+            self.distance += (forward - backtrack) * 1512 / height
             self.moved = now
 
     def release(self):
@@ -80,20 +95,26 @@ class Gait:
         target = self.direction if self.held else 0
         pivot = self.yaw != target
         old = self.speed
-        if moving:
-            # Ignore the displacement that crossed the system drag threshold.
-            raw = min(self.distance/max(.001, dt), stride(1)*cadence(1))
-            self.velocity = mix(self.velocity, raw, 1-exp(-dt/.060))
-        else:
+        # Mouse samples and timer ticks can fall on different sides of a
+        # refresh. Use the actual input interval for velocity and cadence.
+        span = max(.001, min(PAUSE, self.moved-self.sampled))
+        if moving and self.distance:
+            self.sampled = self.moved
+            raw = min(self.distance/span, stride(1)*1.7*MAX_HZ)
+            self.velocity = mix(self.velocity, raw, 1-exp(-span/.036))
+        elif not moving:
             self.velocity = 0.
         if self.drive > 0 and (pivot or not moving):
             # Plant the feet before turning. Do not slide the window after release.
             if self.drive == 1.:
-                near = foot(self.phase, self.speed)[0] + 29
-                far = foot(self.phase+.5, self.speed)[0] - 29
-                self.near_behind = near >= far
+                if self.whirlwind:
+                    self.near_behind = wheel_foot(self.phase, self.speed)[0] >= 0
+                else:
+                    near = foot(self.phase, self.speed, self.reach)[0] + 29
+                    far = foot(self.phase+.5, self.speed, self.reach)[0] - 29
+                    self.near_behind = near >= far
             self.state = 'brake'
-            self.drive = approach(self.drive, 0., dt/(.064 if moving else .105))
+            self.drive = approach(self.drive, 0., dt/(.045 if moving else .105))
             self.dip = sin(pi * self.drive)
             self.trail = approach(self.trail, -self.dip, dt*23)
             if not self.drive:
@@ -102,20 +123,33 @@ class Gait:
             self.state = 'turn' if self.held else 'settle'
             # Show a real front pose even at the 12 fps energy-saving rate.
             goal = 0 if self.yaw * target < 0 else target
-            self.yaw = approach(self.yaw, goal, dt/(.084 if self.held else .146))
+            sweep = .097 if self.turn_to else .084
+            self.yaw = approach(self.yaw, goal, dt/(sweep if self.held else .146))
             self.dip = self.trail = 0.
             if self.yaw == 0:
                 self.near_behind = True
             self.phase = .5 if self.near_behind else 0.
         elif moving:
-            self.drive = approach(self.drive, 1., dt/.104)
+            self.drive = approach(self.drive, 1., dt/(.075 if self.turn_to else .104))
+            if self.drive == 1.:
+                self.turn_to = 0
             self.state = 'start' if self.drive < 1 else 'run'
             self.speed = speed_for(self.velocity)
-            self.phase = advance(self.phase, self.distance, old, self.speed, dt)
+            previous = self.reach
+            self.reach = 1 + .7*ease((self.velocity-FAST)/4500.)
+            if self.whirlwind:
+                # Keep the two opposing boots legible even in power-saving mode.
+                hz = 1.95 + 2.85*sat(self.velocity/6800.)
+                if self.distance:
+                    self.phase = (self.phase + min(.20, span*hz)) % 1
+            else:
+                self.phase = advance(self.phase, self.distance, old, self.speed, span,
+                                     previous, self.reach)
             self.dip = sin(pi*self.drive)
             self.trail = self.dip*.85
         else:
             self.state = 'hold' if self.held else 'idle'
+            self.turn_to = 0
             self.speed = self.dip = self.trail = 0.
             self.phase = .5 if self.near_behind else 0.
         self.distance = 0.
@@ -130,7 +164,23 @@ class DragRun:
         self.gait = None
         self.rigs = {}
         self.pivots = {}
+        self.turns = {}
         self.failed = False
+
+    def move(self, dx, height):
+        if not dx:
+            return
+        now = time.monotonic()
+        g = self.gait
+        g.move(dx, height, now)
+        # Keep the painted shoe in sync with window movement. Mouse input
+        # can arrive faster than the display, so coalesce sub-frame updates.
+        if g.state == 'hold' or now - g.last >= .94/self.rate():
+            self.tick()
+
+    def rate(self):
+        sprint = self.gait.velocity > FAST or self.gait.turn_to
+        return self.idle.pet.performance.target(60 if sprint else 48)
 
     def prepare(self, actions):
         if self.failed or self.rigs:
@@ -155,7 +205,7 @@ class DragRun:
         if not (actions.available() and a.timer.isActive() and self.prepare(actions)):
             return False
         actions.cancel()
-        self.gait = Gait(1 if dx > 0 else -1, time.monotonic())
+        self.gait = Gait(1 if dx > 0 else -1, time.monotonic(), a.pet.settings.whirlwind)
         a.pet.feedback.enter('idle')
         a.pet.picture = self.frame(a.frames[0], a.pet.height())
         a.timer.start(round(1000/a.pet.performance.target(48)))
@@ -171,9 +221,27 @@ class DragRun:
         if not self.gait:
             self.rigs.clear()
             self.pivots.clear()
+            self.turns.clear()
+
+    def turning_frame(self, g):
+        """Use a directional weight transfer, loading only visible poses."""
+        index = round(5*(1+g.turn_to*g.yaw)) + (11 if g.turn_to > 0 else 0)
+        if index not in self.turns:
+            folder = self.idle.actions.folder.parent / 'run'
+            try:
+                hashes = json.loads((folder/'turn.json').read_text())
+                data = file_bytes(folder/f'turn-{index:02}.webp')
+                self.turns[index] = QPixmap.fromImage(decode(data, hashes[index], index))
+            except (OSError, KeyError, IndexError, ValueError, TypeError):
+                self.turns[index] = None
+        return self.turns[index]
 
     def frame(self, front, height):
         g = self.gait
+        if g.turn_to and g.state in ('turn', 'settle'):
+            pose = self.turning_frame(g)
+            if pose is not None:
+                return pose
         if abs(g.yaw) < .86:
             index = round(abs(g.yaw)*5.1)
             if not index:
@@ -182,7 +250,7 @@ class DragRun:
             return self.pivots[ids[index-1]]
         rig = self.rigs[1 if g.yaw > 0 else -1]
         image = rig.frame(g.phase, g.speed, min(800, max(400, height*2)),
-                          ease(g.drive), g.dip, g.trail, g.near_behind)
+                          ease(g.drive), g.dip, g.trail, g.near_behind, g.reach, g.whirlwind)
         image.setDevicePixelRatio(2)
         return QPixmap.fromImage(image)
 
@@ -198,5 +266,6 @@ class DragRun:
             idle.pet.picture = self.frame(idle.frames[0], idle.pet.height())
             idle.slot += 1
             idle.pet.update()
-        fps = idle.pet.performance.target(48)
-        idle.timer.start(100 if g.state == 'hold' else round(1000/fps))
+        fps = self.rate()
+        cost = (time.monotonic() - g.last)*1000
+        idle.timer.start(100 if g.state == 'hold' else max(1, round(1000/fps-cost)))

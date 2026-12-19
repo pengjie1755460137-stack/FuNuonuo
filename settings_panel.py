@@ -145,6 +145,20 @@ class Panel(QWidget):
         self.remember = Switch('记住位置')
         self.remember.clicked.connect(self.pet.settings.set_remember)
         box.addWidget(row('记住上次位置', '关闭后从主屏右下角启动', self.remember))
+        styles = QWidget()
+        line = QHBoxLayout(styles)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(6)
+        self.run_styles = QButtonGroup(self)
+        for i, name in enumerate(('普通跑', '旋风腿')):
+            choice = QPushButton(name)
+            choice.setObjectName('mode')
+            choice.setCheckable(True)
+            choice.setMinimumWidth(85)
+            self.run_styles.addButton(choice, i)
+            line.addWidget(choice)
+        self.run_styles.idClicked.connect(self.pet.settings.set_whirlwind)
+        box.addWidget(row('拖动跑姿', '左右拖动时使用，下次拖动生效', styles))
         self.warning = label('', 'alert')
         box.addWidget(self.warning)
 
@@ -337,6 +351,7 @@ class Panel(QWidget):
         self.next_button.setEnabled(len(QApplication.screens()) > 1)
         self.pin.setChecked(p.settings.top)
         self.remember.setChecked(p.settings.remember)
+        self.run_styles.button(int(p.settings.whirlwind)).setChecked(True)
         for warning in (self.warning, self.window_warning):
             warning.setText('设置保存失败，本次修改仅在退出前有效。' if p.settings.notice.isVisible() else '')
 

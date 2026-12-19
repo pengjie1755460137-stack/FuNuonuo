@@ -105,14 +105,14 @@ def start(pet):
         pet.grab().save(str(out/'run-right.png'))
         send(QEvent.MouseMove, center-QPoint(3, 0))
         results['jitter'] = run.gait.direction == 1
-        turns = []
         for i in range(25):
             send(QEvent.MouseMove, center-QPoint(6, 0))
             yield 20
-            turns.append(run.gait.yaw)
-            if turns[-1] == 0:
-                pet.grab().save(str(out/'pivot.png'))
-        results['turn'] = 0 in turns and turns[-1] == -1 and run.gait.state == 'run'
+        # The midpoint may have been presented between two mouse samples.
+        middle = run.turns.get(5)
+        results['turn'] = middle is not None and run.gait.yaw == -1 and run.gait.state == 'run'
+        if middle:
+            middle.save(str(out/'pivot.png'))
         pet.grab().save(str(out/'run-left.png'))
         yield 335
         results['hold'] = run.gait.state == 'hold' and pet.offset is not None
@@ -133,6 +133,32 @@ def start(pet):
         send(QEvent.MouseButtonPress, center)
         send(QEvent.MouseButtonRelease, center)
         results['wave_after_run'] = pet.idle.actions.active == 'A02' and pet.voice.count == 1
+        pet.open_panel(0)
+        yield 120
+        buttons = pet.panel.run_styles
+        results['default_run'] = buttons.checkedId() == 0
+        buttons.button(1).click()
+        yield 80
+        results['wheel_selected'] = pet.settings.whirlwind and buttons.checkedId() == 1
+        pet.panel.grab().save(str(out/'style.png'))
+        pet.panel.close()
+        pet.move(origin-QPoint(140,0))
+        send(QEvent.MouseButtonPress, center)
+        for i in range(22):
+            send(QEvent.MouseMove, center+QPoint(12,0))
+            yield 18
+        results['wheel_right'] = run.gait.whirlwind and run.gait.state == 'run'
+        pet.grab().save(str(out/'wheel-right.png'))
+        for i in range(24):
+            send(QEvent.MouseMove, center-QPoint(11,0))
+            yield 18
+        results['wheel_left'] = run.gait.whirlwind and run.gait.yaw == -1
+        pet.grab().save(str(out/'wheel-left.png'))
+        send(QEvent.MouseButtonRelease, center)
+        yield 370
+        results['wheel_stopped'] = not run.gait and not pet.voice.count
+        buttons.button(0).click()
+        results['back_to_normal'] = not pet.settings.whirlwind
         results['end_slot'] = pet.idle.slot
 
     checks = sequence()

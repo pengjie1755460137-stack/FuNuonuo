@@ -120,7 +120,7 @@ def metrics(pet, previous):
     idle = pet.idle
     gait = idle.actions.run.gait
     action = gait.state if gait else idle.actions.active or pet.feedback.state
-    fps = (0 if gait.state == 'hold' else 48) if gait else idle.meta['fps']
+    fps = (0 if gait.state == 'hold' else idle.actions.run.rate()) if gait else idle.meta['fps']
     return dict(mode=pet.performance.mode, uptime_s=int(now-pet.performance.started),
                 cpu_pct=round(100*(cpu-previous[1])/dt, 2), rss_mib=resident(),
                 painted_fps=round((frames-previous[2])/dt, 1),

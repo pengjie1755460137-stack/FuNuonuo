@@ -2,6 +2,7 @@
 import hashlib
 import json
 from pathlib import Path
+import subprocess
 import sys
 
 from PySide6.QtCore import QSize, Qt
@@ -10,6 +11,7 @@ from PySide6.QtGui import QImage, QPainter
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from run_rig import C, F, LAYERS, brush, grad, img, painter, path
+from prepare_idle import MASTER, display, save_frame
 
 SOURCE = ROOT / 'work/run-source/04.png'
 
@@ -130,6 +132,17 @@ def build():
             origins[key] = [origin.x(), origin.y(), hashlib.sha256(name.read_bytes()).hexdigest()]
         (folder / f'{side}.json').write_text(json.dumps(origins))
     print('04 left/right', len(LAYERS)*2, 'layers')
+    # Keep the high-resolution renders and executable outside the application.
+    stage = ROOT / 'work/run-pivot'
+    stage.mkdir(exist_ok=True)
+    exe = stage / 'render'
+    subprocess.run(['clang++', '-std=c++17', '-O3', ROOT/'tools/run_pivot.cpp',
+                    '-framework', 'CoreGraphics', '-framework', 'CoreFoundation',
+                    '-framework', 'ImageIO', '-o', exe], check=True)
+    subprocess.run([exe, stage], cwd=MASTER, check=True)
+    hashes = [save_frame(folder/f'turn-{i:02}.webp', i, display(stage/f'{i:03}.png'))
+              for i in range(22)]
+    (folder/'turn.json').write_text(json.dumps(hashes))
 
 
 if __name__ == '__main__':

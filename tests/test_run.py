@@ -9,8 +9,8 @@ from PySide6.QtWidgets import QApplication
 
 from funuonuo import Pet
 from idle import CACHE
-from run_motion import Gait, advance, speed_for
-from run_rig import cadence, stride
+from run_motion import Gait, MAX_HZ, advance, speed_for
+from run_rig import cadence, stride, foot, ground, stance, wheel_foot
 from preferences import read_settings
 
 
@@ -21,7 +21,44 @@ class TrajectoryTests(unittest.TestCase):
             self.assertAlmostEqual(speed_for(stride(u)*cadence(u)), u)
             self.assertAlmostEqual(advance(.25, stride(u)*.05, u, u, .1), .30)
         self.assertEqual(speed_for(1e6), 1.)
-        self.assertLessEqual(advance(0., 1e6, 1., 1., .01), .02551)
+        self.assertLessEqual(advance(0., 1e6, 1., 1., .01), MAX_HZ*.01)
+        self.assertLessEqual(advance(0., 1e6, 1., 1., .5), .22)
+
+    def test_sprint_ground_contact_including_coalesced_moves(self):
+        for speed in (300, 500, 750, 900):
+            g = Gait(1, 0.)
+            contacts = 0
+            for n in range(1, 241):
+                dx = round(speed*n/120)-round(speed*(n-1)/120)
+                g.move(dx, 160, n/120)
+                if n % 2:
+                    continue
+                old, rate, reach = g.phase, g.speed, g.reach
+                distance = g.distance
+                g.step(n/120)
+                if n<60:
+                    continue
+                for offset in (0, .5):
+                    a, b = (old+offset)%1, (g.phase+offset)%1
+                    if a < stance(rate)/reach and a < b < stance(g.speed)/g.reach:
+                        x0, _, roll0 = foot(a, rate, reach)
+                        x1, _, roll1 = foot(b, g.speed, g.reach)
+                        moved = x1-ground(roll1)[1] - x0+ground(roll0)[1]
+                        self.assertLess(abs(moved-distance)*160/1512, .1)
+                        contacts += 1
+            self.assertGreater(contacts, 10)
+
+    def test_wheel_orbit_and_cadence(self):
+        for u in (0., .5, 1.):
+            self.assertGreater(wheel_foot(.05, u)[0], wheel_foot(0, u)[0])
+            for a,b in zip(wheel_foot(0,u), wheel_foot(1,u)):
+                self.assertAlmostEqual(a,b)
+        g = Gait(-1, 0., True)
+        for n in range(1, 50):
+            g.move(-1, 160, n/48)
+            g.step(n/48)
+        self.assertTrue(g.whirlwind)
+        self.assertEqual(g.state, 'run')
 
     def test_turn_must_plant_then_pass_through_front(self):
         for fps in (12, 48):
@@ -132,6 +169,33 @@ class WindowRunTests(unittest.TestCase):
         self.send(QEvent.MouseMove, -110, 0)
         self.assertIsNone(self.runner.gait)
         self.assertEqual((self.clips.active, self.p.voice.count), ('A03a', 0))
+
+    def test_style_is_manual_persistent_and_isolated_per_drag(self):
+        self.assertFalse(self.p.settings.whirlwind)
+        self.p.open_panel(0)
+        self.addCleanup(self.p.panel.close)
+        buttons = self.p.panel.run_styles
+        buttons.button(1).click()
+        self.p.panel.close()
+        saved = Pet(idle_folder=CACHE, settings_path=self.path)
+        self.addCleanup(saved.hide)
+        self.assertTrue(saved.settings.whirlwind)
+        self.drag()
+        self.assertTrue(self.runner.gait.whirlwind)
+        self.p.settings.set_whirlwind(False)
+        self.assertTrue(self.runner.gait.whirlwind)
+        self.send(QEvent.MouseButtonRelease)
+        self.drag()
+        self.assertFalse(self.runner.gait.whirlwind)
+
+    def test_directed_turns_have_distinct_midpoints(self):
+        self.drag()
+        g = self.runner.gait
+        g.state, g.yaw = 'turn', 0.
+        for d in (-1,1):
+            g.turn_to = d
+            self.assertIsNotNone(self.runner.turning_frame(g))
+        self.assertNotEqual(self.runner.turns[5].toImage(), self.runner.turns[16].toImage())
 
     def test_edge_uses_window_not_pointer(self):
         p = self.p

@@ -19,7 +19,7 @@ from idle import CACHE, Idle
 from performance import Performance
 from interaction import Feedback, PointerFilter
 
-VERSION = "0.0.23"
+VERSION = "0.0.24"
 PORTRAIT = Path(__file__).resolve().parent / "work/red/正面.png"
 
 
@@ -225,11 +225,7 @@ class Pet(QWidget):
                 clips.lift()
             self.feedback.enter("lift")
         elif clips and clips.run.gait:
-            gait = clips.run.gait
-            dx = self.x() - old_x
-            gait.move(dx, self.height(), time.monotonic())
-            if dx and gait.state == 'hold' and self.idle.timer.remainingTime() > 15:
-                self.idle.timer.start(1)
+            clips.run.move(self.x()-old_x, self.height())
 
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.LeftButton and self.offset is not None:
