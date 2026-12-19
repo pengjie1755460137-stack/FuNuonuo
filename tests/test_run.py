@@ -289,16 +289,69 @@ class WindowRunTests(unittest.TestCase):
             self.assertIsNotNone(self.runner.turning_frame(g))
         self.assertNotEqual(self.runner.turns[5].toImage(), self.runner.turns[16].toImage())
 
-    def test_edge_uses_window_not_pointer(self):
+    def test_wall_keeps_running_until_release_and_dock(self):
         p = self.p
-        p.move(0, 190)
+        area = self.app.primaryScreen().availableGeometry()
+        for wheel, side in ((True, 'right'), (False, 'left')):
+            p.dock.undock(animate=False)
+            p.settings.set_whirlwind(wheel)
+            p.settings.set_edge_dock(True)
+            if side == 'left':
+                p.move(area.left() + 4, 190)
+                dx = -24
+            else:
+                p.move(area.right() - p.width() - 4, 190)
+                dx = 24
+            with patch('run_motion.time.monotonic', return_value=10.) as clock:
+                self.drag(dx, 0)
+                g = self.runner.gait
+                self.assertEqual(g.whirlwind, wheel)
+                self.assertTrue(self.runner.at_wall())
+                start_phase = g.phase
+                for i in range(1, 25):
+                    clock.return_value = 10. + i * 0.02
+                    p.idle.tick()
+                self.assertEqual(g.state, 'run')
+                self.assertNotEqual(g.phase, start_phase)
+                # Pulling back away from the wall reverses cleanly
+                self.send(QEvent.MouseMove, -dx * 2, 0)
+                self.assertEqual(g.direction, -1 if side == 'right' else 1)
+                self.assertFalse(self.runner.at_wall())
+                self.send(QEvent.MouseButtonRelease)
+            p.dock.undock(animate=False)
+            # Releasing at the wall stops running immediately and docks
+            if side == 'left':
+                p.move(area.left() + 4, 190)
+            else:
+                p.move(area.right() - p.width() - 4, 190)
+            with patch('run_motion.time.monotonic', return_value=20.) as clock:
+                self.drag(dx, 0)
+                for i in range(1, 15):
+                    clock.return_value = 20. + i * 0.02
+                    p.idle.tick()
+                self.assertEqual(self.runner.gait.state, 'run')
+                self.send(QEvent.MouseButtonRelease)
+                self.assertIsNone(self.runner.gait)
+                self.assertEqual(p.dock.side, side)
+        # Releasing at the wall with edge_dock disabled stops cleanly upright
+        p.dock.undock(animate=False)
+        p.settings.set_edge_dock(False)
+        p.move(area.left(), 190)
+        self.drag(-18, 0)
+        self.assertTrue(self.runner.at_wall())
+        self.send(QEvent.MouseButtonRelease)
+        self.assertIsNone(p.dock.side)
+        self.assertFalse(self.runner.gait.held)
+        # Pausing in the middle of the screen still enters 'hold'
+        p.move(area.center().x(), 190)
         self.drag(-18, 0)
         g = self.runner.gait
+        self.assertFalse(self.runner.at_wall())
         for _ in range(4):
-            self.send(QEvent.MouseMove, -40, 0)
-            g.step(g.last+.06)
-        g.step(g.last+.12)
-        self.assertEqual((p.x(), g.distance, g.state), (0, 0, 'hold'))
+            g.step(g.last + .06)
+        g.step(g.last + .12)
+        self.assertEqual((g.distance, g.state), (0, 'hold'))
+        self.send(QEvent.MouseButtonRelease)
 
     def test_stop_on_lock_through_menu_and_capture_loss(self):
         p = self.p

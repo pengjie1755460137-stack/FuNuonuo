@@ -6,6 +6,8 @@ import time
 
 from PySide6.QtGui import QPixmap
 
+from edge_dock import snap_edge
+from preferences import available, screen_for
 from run_rig import Rig, cadence, ease, foot, mix, sat, stance, stride, wheel_foot
 from wardrobe import decode, file_bytes
 
@@ -266,6 +268,20 @@ class DragRun:
         image.setDevicePixelRatio(2)
         return QPixmap.fromImage(image)
 
+    def at_wall(self):
+        """Keep running against a screen edge while the user holds the drag."""
+        g = self.gait
+        p = self.idle.pet
+        if (not g or not g.held or self.demo_start is not None
+                or g.reverse or p.offset is None or not p.dragged):
+            return False
+        areas = available()
+        area = screen_for(p.pos(), p.size(), areas) or (areas[0] if areas else None)
+        if not area:
+            return False
+        edge = snap_edge(p.pos(), p.size(), area)
+        return (edge == 'left' and g.direction < 0) or (edge == 'right' and g.direction > 0)
+
     def tick(self):
         idle = self.idle
         g = self.gait
@@ -282,6 +298,10 @@ class DragRun:
                 sign = 1 if elapsed < DEMO_TURN else -1
                 dt = min(PAUSE, max(0., now-g.last))
                 g.move(sign*rate*dt, 1512, now)
+        elif self.at_wall():
+            dt = min(PAUSE, max(0., now - g.last))
+            floor_rate = 4800. if g.whirlwind else stride(.52) * cadence(.52)
+            g.move(g.direction * max(g.velocity, floor_rate) * dt, 1512, now)
         g.step(now)
         if g.state == 'idle':
             idle.begin()

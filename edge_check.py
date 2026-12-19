@@ -131,6 +131,53 @@ def start(pet, folder):
         yield from until(lambda: not pet.dock.active, 4)
         assert pet.dock.side is None and pet.x() > area.left() + 20
         report['menu_undock'] = True
+
+        # 11. Whirlwind held at right wall keeps spinning until release -> docks
+        clips = pet.idle.actions
+        pet.settings.set_whirlwind(True)
+        pet.move(area.right() - pet.width() - 10, area.center().y() - pet.height() // 2)
+        send(QEvent.MouseButtonPress, c)
+        send(QEvent.MouseMove, c + QPoint(24, 0))
+        yield 120
+        assert clips.run.gait is not None and clips.run.gait.whirlwind
+        p0 = clips.run.gait.phase
+        yield 380
+        assert clips.run.gait is not None and clips.run.gait.state == 'run' and clips.run.gait.phase != p0
+        pet.grab().save(str(folder / 'wall-spin.png'))
+        send(QEvent.MouseButtonRelease, c + QPoint(24, 0))
+        assert clips.run.gait is None and pet.dock.side == 'right'
+        yield from until(lambda: pet.dock.amount == 1.0, 3)
+        report['wall_whirlwind_hold_and_dock'] = True
+        pet.undock_action.trigger()
+        yield from until(lambda: not pet.dock.active, 4)
+        pet.settings.set_whirlwind(False)
+
+        # 12. Normal trot held at left wall keeps running until release -> docks
+        pet.move(area.left() + 10, area.center().y() - pet.height() // 2)
+        send(QEvent.MouseButtonPress, c)
+        send(QEvent.MouseMove, c + QPoint(-24, 0))
+        yield 120
+        assert clips.run.gait is not None and not clips.run.gait.whirlwind
+        p0 = clips.run.gait.phase
+        yield 380
+        assert clips.run.gait is not None and clips.run.gait.state == 'run' and clips.run.gait.phase != p0
+        pet.grab().save(str(folder / 'wall-trot.png'))
+        send(QEvent.MouseButtonRelease, c + QPoint(-24, 0))
+        assert clips.run.gait is None and pet.dock.side == 'left'
+        yield from until(lambda: pet.dock.amount == 1.0, 3)
+        report['wall_normal_hold_and_dock'] = True
+        pet.undock_action.trigger()
+        yield from until(lambda: not pet.dock.active, 4)
+
+        # 13. Vertical lift held at right wall keeps looping until release -> docks
+        pet.move(area.right() - pet.width() - 4, area.center().y() - pet.height() // 2)
+        send(QEvent.MouseButtonPress, c)
+        send(QEvent.MouseMove, c + QPoint(6, -24))
+        yield 600
+        assert clips.active == 'A03b'
+        send(QEvent.MouseButtonRelease, c + QPoint(6, -24))
+        assert clips.active is None and pet.dock.side == 'right'
+        report['wall_lift_hold_and_dock'] = True
         report['complete'] = True
 
     task = sequence()

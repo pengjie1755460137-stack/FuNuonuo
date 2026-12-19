@@ -114,6 +114,7 @@ class EdgeDockWindowTests(unittest.TestCase):
         # Re-open fresh instance restores docked state tucked at peek=0.0
         second = Pet(idle_folder=CACHE, settings_path=self.path)
         self.addCleanup(second.hide)
+        second.idle.frames = [QPixmap(str(CACHE / '000.webp'))] * 120
         second.show()
         self.assertEqual(second.dock.side, 'right')
         self.assertEqual(second.dock.peek, 0.0)
@@ -199,6 +200,23 @@ class EdgeDockWindowTests(unittest.TestCase):
         p.dock.dock('right', animate=False, peek=0.0)
         p.reset_position()
         self.assertIsNone(p.dock.side)
+
+    def test_vertical_lift_at_wall_keeps_looping_until_release(self):
+        p = self.p
+        area = self.app.primaryScreen().availableGeometry()
+        p.move(area.right() - p.width() - 4, 260)
+        c = p.rect().center()
+        self.send(QEvent.MouseButtonPress, c)
+        self.send(QEvent.MouseMove, c + QPoint(8, -28))
+        self.assertEqual(p.idle.actions.active, 'A03a')
+        # Advancing past A03a enters looping A03b and never stops while held
+        p.idle.actions.picture(20)
+        self.assertEqual(p.idle.actions.active, 'A03b')
+        p.idle.actions.picture(80)
+        self.assertEqual(p.idle.actions.active, 'A03b')
+        self.send(QEvent.MouseButtonRelease, c + QPoint(8, -28))
+        self.assertIsNone(p.idle.actions.active)
+        self.assertEqual(p.dock.side, 'right')
 
 
 if __name__ == '__main__':
