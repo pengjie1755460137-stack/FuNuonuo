@@ -2,7 +2,8 @@
 import math as m
 from functools import lru_cache
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QLinearGradient
+from PySide6.QtGui import (QColor, QImage, QPainter, QPainterPath, QPen,
+                           QLinearGradient, QRadialGradient)
 import hashlib
 import json
 
@@ -124,6 +125,24 @@ def wheel_foot(phase, u):
     return x, rise, -m.degrees(m.atan2(s, c))
 
 
+def arc_ribbon(p, cx, cy, rx, ry, start, sweep, width, color, steps=28):
+    """Smooth tapered curved motion-blur ribbon following a circular spin."""
+    band = QPainterPath()
+    for side in (1, -1):
+        indices = range(steps + 1) if side == 1 else reversed(range(steps + 1))
+        for i in indices:
+            s = i / steps
+            a = start + sweep * s
+            r = side * width * .5 * sin(pi * s) * (.28 + .72 * s)
+            pt = F(cx + (rx + r) * sin(a), cy + (ry + r) * cos(a))
+            if not i and side == 1:
+                band.moveTo(pt)
+            else:
+                band.lineTo(pt)
+    band.closeSubpath()
+    p.fillPath(band, C(color))
+
+
 def path(*pts):
     a = QPainterPath()
     for i, p in enumerate(pts):
@@ -209,47 +228,85 @@ class Rig:
         place(p, self.boot)
         p.restore()
 
-    def spin_leg(self, p, phase, u, hip, near, drive, near_behind):
-        # Construct a broad, swept shin in the turning boot's frame. Its
-        # root stays under the skirt, the ankle follows the shoe, and the
-        # bend trails the contact point. No independent rings or streaks.
-        dx, rise, roll = wheel_foot(phase, u)
-        x = 730+mix(94 if near == near_behind else -94, dx, drive)
-        lift = mix(drive, ease(drive/.58), ease(-cos(phase*2*pi)))
-        y = FLOOR-12.4-(rise+3)*lift
-        # Tuck the upside-down boot under the hem during takeoff/braking.
-        turn = ease((drive-.16)/.57)
-        angle = m.degrees(m.atan2(turn*sin(m.radians(roll)), 1-turn+turn*cos(m.radians(roll))))
-        size = 1+(.14+.10*u)*drive
+    def spin_wheel(self, p, phase, u, pelvis, drive):
+        # High-speed circular motion-blur wheel built strictly from the
+        # character's own blurred leg/sock/boot palette and anime speed lines.
+        # Integer multiples of 2*pi keep frame(0) == frame(1) exact.
+        a0 = 6 * pi * phase
+        a1 = 4 * pi * phase
+        a2 = 8 * pi * phase
+        cx = 724 + 9 * sin(a1)
+        cy = 1216 + (pelvis.y() - 1063) * .28 + 5 * cos(a1)
+        sc = .70 + .30 * ease(drive / .60)
+        wobble = .042 * sin(a1 + .6)
+        rx = (232 + 22 * u) * sc * (1 + wobble)
+        ry = (188 + 10 * u) * sc * (1 - wobble)
         p.save()
-        p.translate(x, y)
-        p.rotate(angle)
-        p.scale(size*(1+.11*drive), size)
-        root = (mix(hip, F(730, 1132), drive)-F(x,y))/size
-        root = along(-angle, root.x())+vec(-angle, root.y())
-        # Retract the thigh into the cloth at the top of the orbit.
-        curl = ease((-cos(phase*2*pi)+.12)/.85)*drive
-        root.setX(root.x()/(1+.11*drive))
-        root.setY(min(root.y(), -144+44*curl))
-        k = mix(-20, -47, drive)*(1-curl)
-        knee = F(k+root.x()*.46, -145+45*curl)
-        L, R = F(-59, -76), F(59, -76)
-        leg = QPainterPath(L)
-        leg.cubicTo(F(-59,-111), knee-F(60,-35), knee-F(58,0))
-        leg.quadTo(knee-F(52,42), root-F(56,0))
-        leg.lineTo(root+F(56,0))
-        leg.quadTo(knee+F(53,-33), knee+F(57,0))
-        leg.cubicTo(knee+F(61,32), F(59,-117), R)
-        leg.closeSubpath()
-        skin = grad(-96,-185,27,-85,(0,'#dc9992'),(.65,'#ffdbcd'),(1,'#ffece4'))
-        brush(p, skin if near else '#efbfb5', 7)
-        p.drawPath(leg)
+        p.setOpacity(ease(drive / .45))
+        turn(p, cx, cy, -9.5 * drive)
+
+        # Pass 1: Airy translucent wash (kept light so the wheel reads as
+        # motion blur rather than a solid glossy disc/tire).
         p.save()
-        p.setClipPath(leg)
-        brush(p, grad(-106,-143,48,-84,(0,'#eccdc7'),(.5,'#fff9f1'),(1,'#e1c0bb')))
-        p.drawPath(path((-156,-113),(-81,-152,19,-139,92,-116),(92,-63),(-156,-63)))
+        p.translate(cx, cy)
+        p.scale(rx * 1.01, ry * 1.01)
+        rg = QRadialGradient(0, 0, 1)
+        rg.setColorAt(0.00, C(230, 178, 166, 36))
+        rg.setColorAt(0.42, C(240, 192, 180, 68))
+        rg.setColorAt(0.66, C(248, 232, 224, 96))
+        rg.setColorAt(0.82, C(78, 48, 42, 82))
+        rg.setColorAt(0.94, C(48, 29, 26, 34))
+        rg.setColorAt(1.00, C(48, 29, 26, 0))
+        p.setPen(Qt.NoPen)
+        p.setBrush(rg)
+        p.drawEllipse(QRectF(-1, -1, 2, 2))
         p.restore()
-        self.shoe(p, 0, 0, 0)
+
+        # Pass 2: Inner thigh/skin sweep smears with clear angular gaps.
+        for shift, f, w, sweep, col in (
+            (0.05, .42, 62 * sc, 2.25, '#8ee8b3a5'),
+            (pi + .25, .49, 52 * sc, 2.05, '#9ef7d4c6'),
+            (1.65, .55, 42 * sc, 1.45, '#80d89d90'),
+        ):
+            arc_ribbon(p, cx, cy, rx * f, ry * f, a0 + shift, sweep, w, col)
+
+        # Pass 3: Bright swirling white-sock crescents (2 dominant opposing arcs).
+        for shift, f, w, sweep, col in (
+            (0.00, .64, 48 * sc, 2.35, '#d0fff6ee'),
+            (pi + .18, .67, 42 * sc, 2.05, '#d8fffaf5'),
+            (1.25, .71, 24 * sc, 1.30, '#a0e7ccc5'),
+            (4.35, .73, 22 * sc, 1.20, '#c8fff8f2'),
+        ):
+            arc_ribbon(p, cx, cy, rx * f, ry * f, a0 + shift, sweep, w, col)
+
+        # Pass 4: Broken, high-energy dark-brown boot smears + rotating ink arcs.
+        for ang, shift, f, w, sweep, col in (
+            (a0, 0.00, .86, 58 * sc, 2.10, '#e23a2320'),
+            (a0, pi + .22, .88, 52 * sc, 1.90, '#d0543730'),
+            (a0, 1.85, .80, 34 * sc, 1.20, '#a8472e29'),
+            (a0, 4.95, .82, 28 * sc, 1.10, '#96472e29'),
+            (a0, -0.14, .88, 20 * sc, 1.25, '#bc826055'),
+            (a0, pi + .06, .89, 17 * sc, 1.05, '#bc826055'),
+            (a0, 0.15, .96, 10 * sc, 1.80, '#e42a171a'),
+            (a0, pi + .45, .98, 9 * sc, 1.50, '#dc2a171a'),
+            (a2, 2.25, 1.01, 7 * sc, 1.05, '#ca2a171a'),
+        ):
+            arc_ribbon(p, cx, cy, rx * f, ry * f, ang + shift, sweep, w, col)
+
+        # Pass 5: Sweeping outer cyclone speed lines & trailing wind whips.
+        for ang, shift, fx, fy, w, sweep, col in (
+            (a0, 0.45, 1.08, 1.03, 10 * sc, 1.35, '#e8fffdf8'),
+            (a2, 2.75, 1.11, 1.06, 8 * sc, 1.10, '#d8fffdf8'),
+            (a0, 4.45, 1.13, 1.04, 7 * sc, 0.95, '#ccfffdf8'),
+            (a0, 1.25, 1.09, 1.05, 6 * sc, 1.15, '#c4341b20'),
+            (a2, 3.90, 1.14, 1.06, 5 * sc, 0.95, '#b2341b20'),
+        ):
+            arc_ribbon(p, cx, cy, rx * fx, ry * fy, ang + shift, sweep, w, col)
+
+        # Pass 6: Soft under-skirt contact shadow.
+        p.setPen(Qt.NoPen)
+        p.setBrush(C('#3834151a'))
+        p.drawEllipse(QRectF(cx - rx * .68, cy - ry * .76, rx * 1.36, ry * .34))
         p.restore()
 
     def leg(self, p, phase, u, hip, near, drive, near_behind, reach):
@@ -356,17 +413,17 @@ class Rig:
         t = phase%1
         w = 2*pi*t
         # Let the legs speed up without making the head vibrate at sprint pace.
-        damping = .55 if whirlwind else 1-.54*ease((reach-1)/.70)
+        damping = .38 if whirlwind else 1-.54*ease((reach-1)/.70)
         amp = (11+20*u)*drive*damping
         # One centre-of-mass trough on each weight acceptance.
         vertical = amp*cos(2*w-1.63)-u*7*drive+dip*34
-        lift = (26+12*u)*drive if whirlwind else 0.
+        lift = (32+12*u)*drive if whirlwind else 0.
         vertical -= lift
         pelvis = F(733+sin(w-.7)*(11+8*u)*drive, 1063+vertical)
         chest = F(726+(6+6*u)*sin(w+.8)*drive, 862+vertical)
         pitch = mix(-7, -4.8+8.4*u+1.1*sin(2*w+.12), drive)+trail*3.2
         if whirlwind:
-            pitch += 3.4*drive
+            pitch += 5.5*drive
         twist = cos(w+.50)*drive
         lean = F(-2.4*pitch, 0)
         root = F(0, vertical)
@@ -378,19 +435,20 @@ class Rig:
         p.translate(headShift)
         turn(p, 713, 745, headAngle)
         hairAngle = 3.2-8*u+(1.35+2.3*u)*sin(2*w-2.65)+1.5*sin(w-.45)
+        if whirlwind:
+            hairAngle -= 4.5*drive
         turn(p, 1078, 615, mix(6, hairAngle, drive)-trail*6)
         place(p, self.back)
         p.restore()
         if whirlwind and drive > 0:
-            # Short stepped exposures of the very same legs, scaled by
-            # stride. At a stop both the trails and the spin disappear.
-            p.save()
-            for lag, alpha in ((.214,.13), (.151,.25), (.093,.44), (.043,.65), (0.,1.)):
-                p.setOpacity(alpha*drive if lag else 1.)
-                offset = t-lag*drive*(.79+.21*u)
-                self.spin_leg(p, offset+.5, u, pelvis+F(-47,0), False, drive, near_behind)
-                self.spin_leg(p, offset, u, pelvis+F(47,0), True, drive, near_behind)
-            p.restore()
+            blur = ease((drive - .06) / .44)
+            if blur < .999:
+                p.save()
+                p.setOpacity(1 - blur)
+                self.leg(p, (t + .5) % 1, u, pelvis + F(-47, 0), False, drive * .35, near_behind, reach)
+                self.leg(p, t, u, pelvis + F(47, 0), True, drive * .35, near_behind, reach)
+                p.restore()
+            self.spin_wheel(p, t, u, pelvis, drive)
         else:
             self.leg(p, (t+.5)%1, u, pelvis+F(-47, 0), False, drive, near_behind, reach)
             self.leg(p, t, u, pelvis+F(47, 0), True, drive, near_behind, reach)

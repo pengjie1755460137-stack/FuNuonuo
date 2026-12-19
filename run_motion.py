@@ -141,10 +141,10 @@ class Gait:
             previous = self.reach
             self.reach = 1 + .7*ease((self.velocity-FAST)/4500.)
             if self.whirlwind:
-                # Keep the two opposing boots legible even in power-saving mode.
-                hz = 1.95 + 2.85*sat(self.velocity/6800.)
-                if self.distance:
-                    self.phase = (self.phase + min(.20, span*hz)) % 1
+                # Spin continuously while moving so 60 fps playback blurs the legs
+                # smoothly without freezing between mouse samples.
+                hz = 2.85 + 1.05 * sat(self.velocity / 5200.)
+                self.phase = (self.phase + min(.19, dt * hz)) % 1
             else:
                 self.phase = advance(self.phase, self.distance, old, self.speed, span,
                                      previous, self.reach)
@@ -183,7 +183,7 @@ class DragRun:
             self.tick()
 
     def rate(self):
-        sprint = self.gait.velocity > FAST or self.gait.turn_to
+        sprint = self.gait.velocity > FAST or self.gait.turn_to or self.gait.whirlwind
         return self.idle.pet.performance.target(60 if sprint else 48)
 
     def prepare(self, actions):
@@ -278,7 +278,7 @@ class DragRun:
             if elapsed >= DEMO_STOP:
                 g.release()
             else:
-                rate = 4000 if g.whirlwind else stride(.52)*cadence(.52)
+                rate = 4800 if g.whirlwind else stride(.52)*cadence(.52)
                 sign = 1 if elapsed < DEMO_TURN else -1
                 dt = min(PAUSE, max(0., now-g.last))
                 g.move(sign*rate*dt, 1512, now)

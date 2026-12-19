@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QApplication
 from funuonuo import Pet
 from idle import CACHE
 from run_motion import Gait, MAX_HZ, advance, speed_for
-from run_rig import cadence, stride, foot, ground, stance, wheel_foot
+from run_rig import Rig, cadence, stride, foot, ground, stance, wheel_foot
 from preferences import read_settings
 
 
@@ -62,8 +62,12 @@ class TrajectoryTests(unittest.TestCase):
             g.step(n/48)
         self.assertTrue(g.whirlwind)
         self.assertEqual(g.state, 'run')
+        # Whirlwind keeps advancing smoothly on intermediate moving ticks even with zero distance.
+        before_phase = g.phase
+        g.step(50/48)
+        self.assertNotEqual(g.phase, before_phase)
         seq = []
-        for n in range(50, 98):
+        for n in range(51, 99):
             g.move(12, 160, n/48)
             g.step(n/48)
             seq.append((g.state, g.yaw))
@@ -71,11 +75,14 @@ class TrajectoryTests(unittest.TestCase):
         self.assertIn(('turn', 0), seq)
         self.assertEqual(seq[-1], ('run', 1))
         g.release()
-        g.step(98/48)
+        g.step(99/48)
         self.assertEqual(g.state, 'brake')
-        for n in range(99, 120):
+        for n in range(100, 121):
             g.step(n/48)
         self.assertEqual((g.state, g.yaw, g.drive), ('idle', 0, 0))
+        stopped_phase = g.phase
+        g.step(122/48)
+        self.assertEqual(g.phase, stopped_phase)
 
     def test_turn_must_plant_then_pass_through_front(self):
         for fps in (12, 48):
@@ -220,6 +227,7 @@ class WindowRunTests(unittest.TestCase):
 
     def test_real_drag_replaces_manual_run_with_saved_style(self):
         self.assertTrue(self.clips.manual_play('R02'))
+        self.assertEqual(self.runner.rate(), 60)
         self.drag()
         self.assertFalse(self.runner.gait.whirlwind)
         self.assertIsNone(self.runner.demo_start)
@@ -245,6 +253,14 @@ class WindowRunTests(unittest.TestCase):
             self.assertFalse(self.clips.manual_play('R01'))
         self.assertIsNone(self.runner.gait)
         self.assertTrue(self.clips.manual_play('A02'))
+
+    def test_wheel_frame_closes_and_differs_from_normal(self):
+        rig = Rig(CACHE.parent/'run', True)
+        w0 = rig.frame(0., .8, 400, 1., 0., 0., True, 1., True)
+        w1 = rig.frame(1., .8, 400, 1., 0., 0., True, 1., True)
+        plain = rig.frame(0., .8, 400, 1., 0., 0., True, 1., False)
+        self.assertEqual(w0, w1)
+        self.assertNotEqual(w0, plain)
 
     def test_style_is_manual_persistent_and_isolated_per_drag(self):
         self.assertFalse(self.p.settings.whirlwind)
