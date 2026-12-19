@@ -82,7 +82,7 @@ def start(pet, folder):
             from mac_mouse import message, window
             report['title_hidden'] = message('titleVisibility', ctypes.c_long)(window(int(pet.panel.winId()))) == 1
             assert report['title_hidden']
-        for i, count in enumerate((15,4,7,1,3)):
+        for i, count in enumerate((17,4,7,1,2,3)):
             ui.filters.button(i).click()
             yield 45
             assert sum(card.isVisible() for card in ui.clips.values()) == count
@@ -90,6 +90,8 @@ def start(pet, folder):
                 pet.panel.grab().save(str(folder/'click-library.png'))
             elif i == 3:
                 pet.panel.grab().save(str(folder/'pet-library.png'))
+            elif i == 4:
+                pet.panel.grab().save(str(folder/'interactive-library.png'))
         pet.panel.grab().save(str(folder/'drag-library.png'))
         ui.filters.button(0).click()
         ui.clips['A03a'].click()
@@ -124,6 +126,13 @@ def start(pet, folder):
         report['pet_menu'] = [a.text() for a in group.actions()]
         assert report['pet_menu'] == ['摸头眯眼享受']
         group.grab().save(str(folder/'pet-menu.png'))
+        group.hide()
+        group = next(item.menu() for item in pet.motion_menu.actions() if item.text() == '互动动作')
+        pet.motion_menu.setActiveAction(group.menuAction())
+        yield from until(group.isVisible, 2)
+        report['interactive_menu'] = [a.text() for a in group.actions()]
+        assert report['interactive_menu'] == ['偷吃大福', '大吃特吃']
+        group.grab().save(str(folder/'interactive-menu.png'))
         group.hide()
         group = next(item.menu() for item in pet.motion_menu.actions() if item.text() == '拖拽')
         pet.motion_menu.setActiveAction(group.menuAction())
@@ -173,7 +182,8 @@ def start(pet, folder):
         pet.open_panel(2)
         report['menu_entries']=len(pet.motion_items)
         for key, target in [('I05',30),('I02',29),('I01',38),('I04',58),
-                            ('A02',24),('A06',22),('A07',22),('A08',26),('A09',11),('A05',21),('A11',20),('A10',22)]:
+                            ('A02',24),('A06',22),('A07',22),('A08',26),('A09',11),('A05',21),('A11',20),('A10',22),
+                            ('E01',37),('E02',22)]:
             ui.clips[key].click()
             assert clips.active==key
             if key=='I02':
@@ -206,7 +216,7 @@ def start(pet, folder):
                 if clips.index==11 and 11 not in seen:
                     capture(name+'-landing')
                 seen.add(clips.index)
-                assert time.monotonic()-started<180
+                assert time.monotonic()-started<220
                 yield 5
             assert not idle.message and 11 in seen and len(seen)>=20, (seen,idle.message)
             report[name]=sorted(seen)
@@ -247,7 +257,7 @@ def start(pet, folder):
             # the cycle by scheduling only the remaining idle gaps early.
             # Deadlines are relative to the end of the previous gesture.
             report['rotation'] = ['I05','I02']
-            for key in ('I01', 'I04', 'I05'):
+            for key in ('I01', 'I04', 'E01', 'I05'):
                 clips.due = idle.slot - clips.origin + 3
                 yield from until(lambda: clips.active is not None)
                 report['rotation'].append(clips.active)

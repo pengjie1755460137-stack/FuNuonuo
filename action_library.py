@@ -64,6 +64,10 @@ class ActionLibrary(QWidget):
                     hint = '连击 ≥20 次触发'
                 elif key == HEAD_PET:
                     hint = '在头顶轻搓抚摸触发'
+                elif key == 'E01':
+                    hint = '互动动作 · 待机时也会悄悄触发'
+                elif key == 'E02':
+                    hint = '互动动作 · 双手炫大福与团子'
                 else:
                     hint = category
                 card.setToolTip(f'{hint} · {length:.2f} 秒')

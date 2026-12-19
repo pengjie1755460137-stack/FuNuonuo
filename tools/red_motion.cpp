@@ -1603,12 +1603,777 @@ struct InteractivePose : Pose {
     }
 };
 
+// Vector food props drawn in 4x supersampled rig coordinates via Pose::Brush.
+void drawDaifuku(Raster &r, double x, double y, double ang, double scale, double alpha) {
+    if (alpha <= 0.01 || scale <= 0.05) return;
+    Pose::Brush b(r);
+    CGContextSaveGState(b.c);
+    CGContextTranslateCTM(b.c, x, y);
+    CGContextRotateCTM(b.c, ang);
+    CGContextScaleCTM(b.c, scale, scale);
+    // Soft plump snowy-white mochi body
+    auto mochi = [&]() {
+        b.M(-38, 12);
+        b.B(-44, -22, -22, -38, 0, -34);
+        b.B(24, -38, 44, -22, 38, 12);
+        b.B(30, 32, -30, 32, -38, 12);
+        b.Z();
+    };
+    mochi(); b.fill(0xfffaf6, alpha);
+    CGContextSaveGState(b.c); mochi(); CGContextClip(b.c);
+    b.oval(0, 26, 46, 20, 0xebd0c8, 0.52 * alpha);
+    b.oval(-14, -14, 14, 8, 0xffffff, 0.65 * alpha);
+    CGContextRestoreGState(b.c);
+    mochi(); b.stroke(0x3a1e1a, 4.6, alpha);
+    // Cute red strawberry peeking out the top of the daifuku
+    auto berry = [&]() {
+        b.M(-16, -24);
+        b.B(-20, -48, 0, -64, 16, -42);
+        b.B(20, -30, 14, -18, 0, -18);
+        b.B(-10, -18, -14, -20, -16, -24);
+        b.Z();
+    };
+    berry(); b.fill(0xea4959, alpha);
+    CGContextSaveGState(b.c); berry(); CGContextClip(b.c);
+    b.oval(6, -24, 18, 12, 0xb82436, 0.35 * alpha);
+    b.oval(-6, -42, 6, 4, 0xffb2bc, 0.72 * alpha);
+    CGContextRestoreGState(b.c);
+    berry(); b.stroke(0x3a1e1a, 4.2, alpha);
+    // Tiny pale strawberry seeds
+    for (auto [sx, sy] : initializer_list<pair<double, double>>{{-5, -31}, {5, -35}, {0, -46}, {9, -26}})
+        b.oval(sx, sy, 2.0, 2.6, 0xffe4b8, 0.90 * alpha);
+    // Two fresh green leaves at the crown
+    b.M(0, -54); b.Q(-16, -66, -20, -50); b.Q(-8, -48, 0, -54); b.Z();
+    b.fill(0x5fa664, alpha); b.stroke(0x2f4d30, 2.6, alpha);
+    b.M(0, -54); b.Q(16, -66, 20, -50); b.Q(8, -48, 0, -54); b.Z();
+    b.fill(0x6db870, alpha); b.stroke(0x2f4d30, 2.6, alpha);
+    CGContextRestoreGState(b.c);
+}
+
+void drawDango(Raster &r, double x, double y, double ang, double scale, double alpha, int balls) {
+    if (alpha <= 0.01 || scale <= 0.05 || balls <= 0) return;
+    Pose::Brush b(r);
+    CGContextSaveGState(b.c);
+    CGContextTranslateCTM(b.c, x, y);
+    CGContextRotateCTM(b.c, ang);
+    CGContextScaleCTM(b.c, scale, scale);
+    // Bamboo skewer
+    b.M(0, 48); b.L(0, -96);
+    b.stroke(0x4a2c1c, 9.0, alpha);
+    b.M(0, 48); b.L(0, -96);
+    b.stroke(0xd8a872, 4.6, alpha);
+    // Top-down colors: sakura pink, snowy white, matcha green (bottom stays on stick)
+    const int colors[3] = {0x9ad08d, 0xfffaf4, 0xf8a5b8};
+    const int shades[3] = {0x74aa69, 0xe8d4cc, 0xd87c94};
+    for (int i = 0; i < min(3, balls); i++) {
+        // Draw bottom green first, then white, then pink at tip (indices 0,1,2 -> y=10, -24, -58)
+        double cy = 10.0 - i * 33.0;
+        double rx = 21.0, ry = 19.0;
+        b.oval(0, cy, rx, ry, colors[i], alpha);
+        b.oval(2, cy + 7, rx * 0.72, ry * 0.45, shades[i], 0.42 * alpha);
+        b.oval(-7, cy - 6, 6.5, 4.5, 0xffffff, 0.72 * alpha);
+        CGContextSetRGBStrokeColor(b.c, 0x3a / 255.0, 0x1e / 255.0, 0x1a / 255.0, alpha);
+        CGContextSetLineWidth(b.c, 4.2);
+        CGContextStrokeEllipseInRect(b.c, CGRectMake(-rx, cy - ry, 2 * rx, 2 * ry));
+    }
+    CGContextRestoreGState(b.c);
+}
+
+// Standalone articulated right-arm helper built from DualSleeves::rightFree (leaves DualSleeves untouched).
+struct FoodSleeves {
+    const DualSleeves &ds;
+    Img rightUpper, rightForeSleeve, rightForeHand;
+    static constexpr double REX = 756.0, REY = 876.0;
+    static constexpr double RHX = 832.0, RHY = 986.0;
+    static constexpr double RAX = 0.62, RAY = 0.785;
+
+    FoodSleeves(const DualSleeves &base) : ds(base) {
+        for (int y = 720; y < 1048; y++) for (int x = 660; x < 902; x++) {
+            C c = ds.rightFree(x, y);
+            if (!c.a) continue;
+            double dx = x - REX, dy = y - REY;
+            double along  = dx * RAX + dy * RAY;
+            double across = dx * (-RAY) + dy * RAX;
+
+            double rU = hypot((along + 2.0) / 22.0, across / 64.0);
+            double uKeep = (along < 0.0) ? 1.0 : s(1.02, 0.84, rU);
+            if (uKeep > 0.001) rightUpper(x, y) = times(c, uKeep);
+
+            double rF = hypot((along - 6.0) / 36.0, across / 52.0);
+            double fKeep = (along >= 6.0) ? 1.0 : s(1.02, 0.86, rF);
+            if (along < -2.0 && c.g > 110 && c.b > 110) fKeep = 0.0;
+            if (fKeep <= 0.001) continue;
+
+            double cuffAlong  = dx * 0.483 + dy * 0.875;
+            double cuffAcross = dx * 0.875 + dy * (-0.483);
+            if (cuffAlong > 82.0 && cuffAcross < -26.0) {
+                double limit = mix(-66.0, -32.5, s(82.0, 117.0, cuffAlong));
+                fKeep *= s(limit - 4.0, limit + 1.5, cuffAcross);
+            }
+            if (fKeep <= 0.001) continue;
+
+            double rim = 120.5 - 0.0016 * sq(max(0.0, cuffAcross - 12.0));
+            bool isSkin = (cuffAlong > 105.0) && (c.r > 180 && c.g > 140 && c.b > 130);
+            bool outerHandStub = (cuffAcross > 38.0 && cuffAlong > rim - 8.0);
+            double sleeveKeep = (isSkin || outerHandStub) ? 0.0
+                              : ((cuffAlong < rim - 2.0) ? 1.0 : s(rim + 2.5, rim - 1.5, cuffAlong));
+            double handKeep   = (cuffAlong > rim - 1.0 || isSkin) ? 1.0 : s(rim - 9.0, rim - 1.5, cuffAlong);
+            if (sleeveKeep > 0.001) rightForeSleeve(x, y) = times(c, fKeep * sleeveKeep);
+            if (handKeep > 0.001)   rightForeHand(x, y)   = times(c, fKeep * handKeep);
+        }
+    }
+
+    // Articulated sleeve painter for left (sign=-1, red) or right (sign=+1, white-ribbon).
+    // Calls drawProp(handX, handY, cuffAngle) cleanly cupped in hand!
+    void paintArm(Raster &r, int side, const function<V(double, double)> &fabricFn,
+                  double f, double targetX, double targetY, double idleArm, double idleWrist,
+                  const function<void(double, double, double)> &drawProp) const {
+        bool isRight = (side > 0);
+        double pivX = isRight ? DualSleeves::RSX : 410.0;
+        double pivY = isRight ? DualSleeves::RSY : 804.0;
+        double ax = isRight ? RAX : DualSleeves::AX;
+        double ay = isRight ? RAY : DualSleeves::AY;
+        double sx = isRight ? DualSleeves::RSX : DualSleeves::SX;
+        double sy = isRight ? DualSleeves::RSY : DualSleeves::SY;
+        double ex0 = isRight ? REX : DualSleeves::EX;
+        double ey0 = isRight ? REY : DualSleeves::EY;
+        double hx0 = isRight ? RHX : DualSleeves::HX;
+        double hy0 = isRight ? RHY : DualSleeves::HY;
+        const Img &freeImg = isRight ? ds.rightFree : ds.leftFree;
+        const Img &upImg   = isRight ? rightUpper   : ds.leftUpper;
+        const Img &foreImg = isRight ? rightForeSleeve : ds.leftForeSleeve;
+        const Img &handImg = isRight ? rightForeHand   : ds.leftForeHand;
+        int bx0 = isRight ? 660 : 200, bx1 = isRight ? 902 : 450;
+
+        auto piv = fabricFn(pivX, pivY);
+        auto rotIdle = [&](V pt) -> V {
+            double u = pt.x - piv.x, h = pt.y - piv.y;
+            double l = ax * u + ay * h;
+            double bend = idleWrist * s(40.0, 205.0, l);
+            double ex = ax * 106.0, ey = ay * 106.0;
+            double dx = u - ex, dy = h - ey;
+            u = ex + dx * cos(bend) - dy * sin(bend);
+            h = ey + dx * sin(bend) + dy * cos(bend);
+            double bind = s(-12.0, 62.0, l + 18.0);
+            return V{mix(pt.x, piv.x + u * cos(idleArm) - h * sin(idleArm), bind),
+                     mix(pt.y, piv.y + u * sin(idleArm) + h * cos(idleArm), bind), pt.z};
+        };
+
+        if (f <= 1e-6) {
+            r.draw(freeImg, bx0, 715, bx1, 1055, [&](double x, double y) {
+                return rotIdle(fabricFn(x, y));
+            }, 3);
+            V handRest = rotIdle(fabricFn(hx0, hy0));
+            drawProp(handRest.x, handRest.y, isRight ? -0.35 : 0.35);
+            return;
+        }
+
+        V sh = fabricFn(sx, sy);
+        sh.y -= 5.0 * f;
+        V el0 = fabricFn(ex0, ey0);
+        V ha0 = fabricFn(hx0, hy0);
+        V elStart = rotIdle(el0);
+        V haStart = rotIdle(ha0);
+
+        double angU0 = atan2(el0.y - sh.y, el0.x - sh.x);
+        double lenU0 = hypot(el0.x - sh.x, el0.y - sh.x);
+        lenU0 = hypot(el0.x - sh.x, el0.y - sh.y);
+        double angF0 = atan2(ha0.y - el0.y, ha0.x - el0.x);
+        double lenF0 = hypot(ha0.x - el0.x, ha0.y - el0.y);
+        double startAngF = atan2(haStart.y - elStart.y, haStart.x - elStart.x);
+        double startLenF = hypot(haStart.x - elStart.x, haStart.y - elStart.y);
+
+        double nomEx = sh.x + (isRight ? -20.0 : 20.0);
+        double nomEy = sh.y + 62.0;
+        double dxM = targetX - nomEx, dyM = targetY - nomEy;
+        double distM = max(1e-6, hypot(dxM, dyM));
+        double peakForeLen = 192.0;
+        double peakEx = targetX - (dxM / distM) * peakForeLen;
+        double peakEy = targetY - (dyM / distM) * peakForeLen;
+        double peakAngF = atan2(targetY - peakEy, targetX - peakEx);
+
+        double fEl = pow(f, 0.85);
+        double ex = mix(elStart.x, peakEx, fEl) + (isRight ? +22.0 : -22.0) * sin(PI * fEl);
+        double ey = mix(elStart.y, peakEy, fEl) - 20.0 * sin(PI * fEl);
+
+        double dAng = peakAngF - startAngF;
+        if (!isRight) {
+            while (dAng > 0) dAng -= 2.0 * PI;
+        } else {
+            while (dAng < 0) dAng += 2.0 * PI;
+        }
+        double angF = startAngF + dAng * clamp(f + 0.04 * sin(PI * f), 0.0, 1.0);
+        double foreLen = max(96.0, mix(startLenF, peakForeLen, f) * (1.0 - 0.18 * sin(PI * f)));
+        double foreZ = 1.0 + 0.04 * sin(PI * f);
+        double bendNorm = sat(fabs(angF - startAngF) / rad(165.0));
+
+        // 1. Upper arm
+        double c0 = cos(angU0), s0 = sin(angU0);
+        double p0x = sh.x, p0y = sh.y, p2x = ex, p2y = ey;
+        double p1x = mix(0.5 * (sh.x + el0.x), sh.x + (isRight ? 46.0 : -46.0), fEl);
+        double p1y = mix(0.5 * (sh.y + el0.y), sh.y + 44.0, fEl);
+        auto evalSpine = [&](double t) -> array<double, 4> {
+            double mt = 1.0 - t;
+            double bx = mt*mt*p0x + 2*mt*t*p1x + t*t*p2x;
+            double by = mt*mt*p0y + 2*mt*t*p1y + t*t*p2y;
+            double tx = 2*mt*(p1x - p0x) + 2*t*(p2x - p1x);
+            double ty = 2*mt*(p1y - p0y) + 2*t*(p2y - p1y);
+            double tl = max(1e-6, hypot(tx, ty));
+            return {bx, by, tx / tl, ty / tl};
+        };
+        auto startT = evalSpine(0.0);
+        r.draw(upImg, bx0, 720, bx1, 960, [&](double x, double y) {
+            V v = fabricFn(x, y);
+            double dx = v.x - sh.x, dy = v.y - sh.y;
+            double la = dx * c0 + dy * s0;
+            double lp = -dx * s0 + dy * c0;
+            double nx, ny;
+            if (la <= 0.0) {
+                double w = s(-26.0, 0.0, la);
+                double tx = mix(c0, startT[2], w), ty = mix(s0, startT[3], w);
+                double tl = hypot(tx, ty); tx /= tl; ty /= tl;
+                nx = sh.x + la * tx - lp * ty;
+                ny = sh.y + la * ty + lp * tx;
+            } else {
+                double t = clamp(la / lenU0, 0.0, 1.15), tc = min(t, 1.0);
+                auto sp = evalSpine(tc);
+                double bx = sp[0] + max(0.0, t - 1.0) * lenU0 * sp[2] * (1.0 - fEl);
+                double by = sp[1] + max(0.0, t - 1.0) * lenU0 * sp[3] * (1.0 - fEl);
+                double lpS = lp * mix(1.0, 0.48, fEl * s(0.48, 1.0, tc));
+                nx = bx - lpS * sp[3];
+                ny = by + lpS * sp[2];
+            }
+            return V{nx, ny, v.z * (1.0 - 0.14 * bendNorm * s(52.0, 108.0, la))};
+        }, 3);
+
+        // 2. Forearm mapping
+        double cF0 = cos(angF0), sF0 = sin(angF0);
+        double cF = cos(angF), sFsin = sin(angF);
+        auto mapFore = [&](double la, double lp) -> pair<double, double> {
+            double sleeveEnd = 90.0;
+            double cuffLen = lenF0 - sleeveEnd;
+            double cuffScale = mix(1.0, 0.96, f) * foreZ;
+            double newCuff = cuffLen * cuffScale;
+            double newSleeve = max(48.0, foreLen - newCuff);
+            double laS = (la <= 0.0) ? la * mix(1.0, 0.76, bendNorm)
+                       : (la <= sleeveEnd) ? la * (newSleeve / sleeveEnd)
+                       : newSleeve + (la - sleeveEnd) * cuffScale;
+            double taper = mix(mix(1.0, 0.74, bendNorm), mix(1.0, 0.87, bendNorm) * foreZ, s(-16.0, 72.0, la));
+            double lpS = lp * ((la > sleeveEnd) ? (mix(1.0, 0.94, f) * foreZ) : taper);
+            return {ex + laS * cF - lpS * sFsin, ey + laS * sFsin + lpS * cF};
+        };
+        auto mapUV = [&](double x, double y) -> V {
+            V v = fabricFn(x, y);
+            double dx = v.x - el0.x, dy = v.y - el0.y;
+            double la = dx * cF0 + dy * sF0;
+            double lp = -dx * sF0 + dy * cF0;
+            auto [nx, ny] = mapFore(la, lp);
+            return V{nx, ny, v.z * (1.0 + bendNorm * clamp(-lp / 58.0, -1.0, 1.0) * 0.13 * s(110.0, 72.0, la))};
+        };
+
+        auto [handCx, handCy] = mapFore(132.0, 0.0);
+        // Draw food prop behind fingers/cuff overlap so it looks cupped naturally in hand!
+        drawProp(handCx, handCy, isRight ? -0.35 * (1.0 - f) - 0.18 * f : 0.35 * (1.0 - f) + 0.18 * f);
+
+        double cupAlpha = s(0.42, 0.72, f);
+        double openAlpha = 1.0 - cupAlpha;
+        int hx0b = isRight ? 745 : 225, hx1b = isRight ? 885 : 365;
+        if (openAlpha > 0.999) {
+            r.draw(handImg, hx0b, 920, hx1b, 1045, mapUV, 3);
+        } else if (openAlpha > 0.005) {
+            Img faded = scaleAlpha(handImg, openAlpha, hx0b, 920, hx1b, 1045);
+            r.draw(faded, hx0b, 920, hx1b, 1045, mapUV, 3);
+        }
+        if (cupAlpha > 0.005) {
+            auto [cx, cy] = mapFore(110.0, 2.0);
+            auto [tx, ty] = mapFore(141.0, 2.0);
+            Pose::Brush h(r);
+            CGContextTranslateCTM(h.c, cx, cy);
+            CGContextRotateCTM(h.c, atan2(ty - cy, tx - cx));
+            double L = 46.0 * foreZ, W = 28.5 * foreZ;
+            auto handShape = [&]() {
+                h.M(-4, -W);
+                h.B(L * 0.48, -W * 1.18, L * 1.02, -W * 0.72, L, 2);
+                h.B(L * 0.96, W * 0.80, L * 0.52, W * 1.12, -4, W * 0.92);
+                h.Z();
+            };
+            handShape(); h.fill(0xffebe3, cupAlpha);
+            handShape(); h.stroke(0x321612, 5.2, cupAlpha);
+        }
+        int sx0b = isRight ? 670 : 210, sx1b = isRight ? 900 : 440;
+        r.draw(foreImg, sx0b, 800, sx1b, 1030, mapUV, 3);
+        double seamAlpha = s(0.18, 0.52, bendNorm);
+        if (seamAlpha > 0.001) {
+            Pose::Brush b(r);
+            for (int kpt = 0; kpt <= 24; kpt++) {
+                double th = mix(-0.10, PI + 0.16, kpt / 24.0);
+                auto [px, py] = mapFore(5.0 - 30.0 * sin(th), (isRight ? 48.0 : -48.0) * cos(th));
+                if (kpt == 0) b.M(px, py); else b.L(px, py);
+            }
+            b.stroke(0x3a1814, 5.0, seamAlpha * 0.92);
+        }
+    }
+};
+
+// Unified whole-body choreography for E01「偷吃大福」& E02「大吃特吃」(96 frames, 24fps, exact rest at 0 and 95).
+struct FoodPose : Pose {
+    double closeL = 0, closeR = 0, eyeLiftL = 0, eyeLiftR = 0;
+    double starEyes = 0, browInner = 0, browOuter = 0;
+    int mouthMode = 0; // 0=smile, 4=wide eating 'aah!', 5=munching chew curve
+    double mouthAmt = 0, smileAmt = 0;
+    double puff = 0, blushAmt = 0, blushBoost = 0, crumbs = 0;
+    double hipSpring = 0, shLiftL = 0, shLiftR = 0;
+    double leftLift = 0, leftTx = 0, leftTy = 0, leftIdle = 0, leftWrist = 0;
+    double rightLift = 0, rightTx = 0, rightTy = 0, rightIdle = 0, rightWrist = 0;
+    double daifukuAlpha = 0, daifukuScale = 1.0, daifukuXOff = 0, daifukuYOff = 0;
+    double dangoAlpha = 0, dangoScale = 1.0; int dangoBalls = 3;
+    double trail = 0, curl = 0, lagY = 0, cloth = 0, swing = 0, bowLag = 0;
+    bool neutral = false;
+
+    FoodPose(const string &key, int n) : Pose(0) {
+        if (n <= 0 || n >= 95) { neutral = true; return; }
+        fx = 0.0;
+        if (key == "E01") initSneak(n);
+        else initFeast(n);
+    }
+
+    // E01: 偷吃大福 (96f) — look left & right sneakily -> sneak strawberry daifuku to mouth -> puffy happy chew
+    void initSneak(int n) {
+        double lookL = stay(n, 3, 9, 12, 19);
+        double lookR = stay(n, 16, 22, 24, 30);
+        double look = lookL - 1.05 * lookR;
+        double lookLag = stay(n - 1.6, 3, 9, 12, 19) - 1.05 * stay(n - 1.6, 16, 22, 24, 30);
+
+        double lift = stay(n, 25, 34, 39, 49);
+        double popIn = stay(n, 31, 37, 39, 45);
+        double chewEnv = stay(n, 42, 48, 74, 83);
+        double c1 = stay(n, 45, 50, 50, 56);
+        double c2 = stay(n, 55, 60, 60, 66);
+        double c3 = stay(n, 65, 70, 70, 76);
+        double chew = c1 + 0.92 * c2 + 0.85 * c3;
+        double chewLag = stay(n - 1.4, 45, 50, 50, 56) + 0.92 * stay(n - 1.4, 55, 60, 60, 66) + 0.85 * stay(n - 1.4, 65, 70, 70, 76);
+        double chewAlt = c1 - 0.95 * c2 + 0.85 * c3;
+        double chewAltLag = stay(n - 1.4, 45, 50, 50, 56) - 0.95 * stay(n - 1.4, 55, 60, 60, 66) + 0.85 * stay(n - 1.4, 65, 70, 70, 76);
+        double nod = stay(n, 77, 83, 83, 91);
+
+        double dLean = -0.34 * look + 0.16 * lift + 0.22 * chewAlt;
+        double dTwist = rad(6.5 * look + 2.5 * lift + 3.5 * chewAlt);
+        double dSpine = rad(-2.6 * look + 2.4 * chewAlt);
+        double dShrug = rad(-1.2 * (lookL + lookR) + 2.4 * lift + 2.0 * chew);
+        double dResp = 4.5 * (lookL + lookR) - 6.0 * lift - 4.0 * chew + 3.0 * nod;
+        double dDir = -0.18 * lookLag + 0.05 * chewAltLag;
+
+        lean += dLean; twist += dTwist; spine += dSpine; shrug += dShrug; resp += dResp;
+        dir += dDir; turn += dTwist + rad(14.0) * dDir;
+        socket.x += 18.0 * dLean + 3.5 * dDir; socket.y -= dResp;
+        pitch += dShrug + rad(-3.0 * (lookL + lookR) - 3.0 * lift + 2.2 * chew - 4.5 * nod);
+        roll += dSpine + rad(-4.8 * lookLag - 3.0 * lift + 4.8 * chewAltLag);
+        hipSpring = -1.5 * (lookL + lookR) + 2.6 * lift + 3.2 * chew;
+        shLiftL = 7.0 * lift + 2.0 * chew;
+        shLiftR = 2.0 * chew;
+
+        // Viewer-left red arm holds strawberry daifuku quietly then lifts right to mouth
+        double showD = stay(n, 18, 25, 39, 43);
+        daifukuAlpha = showD;
+        daifukuScale = mix(1.38, 0.25, s(36.0, 42.5, (double)n));
+        daifukuYOff = -36.0;
+        leftLift = lift;
+        auto m = surface(0, 628);
+        leftTx = m.x - 18.0;
+        leftTy = m.y + 42.0;
+        leftIdle = rad(8.0 * stay(n, 16, 24, 24, 52));
+        leftWrist = rad(10.0 * stay(n, 16, 24, 24, 52));
+        rightIdle = rad(-6.0 * stay(n, 24, 34, 48, 76));
+        rightWrist = rad(-5.0 * stay(n, 24, 34, 48, 76));
+
+        // Sneaky gaze -> sparkle -> wide 'aah!' -> happy puffy chewing -> innocent blink
+        gaze += -0.95 * lookL + 0.95 * lookR;
+        starEyes = stay(n, 26, 31, 37, 43);
+        double happyBlink = stay(n, 43, 49, 73, 81);
+        double endBlink = stay(n, 82, 85, 86, 90);
+        closeL = closeR = sat(happyBlink + endBlink);
+        eyeLiftL = eyeLiftR = happyBlink;
+        browInner = -8.0 * (lookL + lookR) - 10.0 * starEyes - 6.0 * chewEnv;
+        browOuter = -4.0 * (lookL + lookR) - 8.0 * starEyes - 6.0 * chewEnv;
+        if (popIn > 0.15) {
+            mouthMode = 4; mouthAmt = popIn;
+        } else if (chewEnv > 0.15) {
+            mouthMode = 5; mouthAmt = chewEnv;
+        } else {
+            mouthMode = 0; smileAmt = 1.0 * lift + 0.8 * nod;
+        }
+        puff = clamp(0.95 * chewEnv + 0.25 * chew, 0.0, 1.25);
+        blushAmt = 0.85 * sat(0.5 * lift + chewEnv);
+        blushBoost = 0.72 * chewEnv;
+
+        trail = 20.0 * (dDir - (-0.18 * look));
+        curl = 4.5 * chewLag; lagY = 9.0 * (chew - chewLag);
+        swing = 4.5 * lift + 5.5 * chewLag; cloth = 10.0 * (dDir - (-0.18 * look));
+        bowLag = 6.5 * (chew - chewLag);
+    }
+
+    // E02: 大吃特吃 (96f) — BOTH hands raised: left strawberry daifuku + right tri-color dango skewer!
+    void initFeast(int n) {
+        double env = stay(n, 2, 10, 82, 92);
+        double b1 = stay(n, 16, 22, 26, 33); // bite 1: left daifuku
+        double b2 = stay(n, 32, 38, 42, 49); // bite 2: right dango (pink)
+        double b3 = stay(n, 48, 54, 58, 65); // bite 3: left finishes daifuku
+        double b4 = stay(n, 63, 69, 73, 80); // bite 4: right finishes dango
+        double eatAlt = (b1 + b3) - (b2 + b4);
+        double eatSum = b1 + b2 + b3 + b4;
+        auto sumAt = [](double f) {
+            return stay(f, 16, 22, 26, 33) + stay(f, 32, 38, 42, 49)
+                 + stay(f, 48, 54, 58, 65) + stay(f, 63, 69, 73, 80);
+        };
+        double sumLag = sumAt(n - 1.4);
+        double chewBounce = stay(n, 24, 29, 29, 34) + stay(n, 40, 45, 45, 50)
+                          + stay(n, 56, 61, 61, 66) + stay(n, 71, 76, 76, 81);
+        double chewAlt = (stay(n, 24, 29, 29, 34) + stay(n, 56, 61, 61, 66))
+                       - (stay(n, 40, 45, 45, 50) + stay(n, 71, 76, 76, 81));
+
+        double dLean = -0.24 * eatAlt + 0.16 * chewAlt;
+        double dTwist = rad(4.8 * eatAlt);
+        double dSpine = rad(-2.4 * eatAlt + 2.5 * chewAlt);
+        double dShrug = rad(2.8 * env + 2.0 * eatSum);
+        double dResp = -7.5 * env - 5.5 * eatSum - 3.5 * chewBounce;
+        double dDir = -0.09 * eatAlt;
+
+        lean += dLean; twist += dTwist; spine += dSpine; shrug += dShrug; resp += dResp;
+        dir += dDir; turn += dTwist + rad(12.0) * dDir;
+        socket.x += 17.0 * dLean + 3.0 * dDir; socket.y -= dResp;
+        pitch += dShrug + rad(-3.2 * eatSum + 2.4 * chewBounce);
+        roll += dSpine + rad(-4.6 * eatAlt + 3.5 * chewAlt);
+        hipSpring = 3.2 * env + 3.8 * eatSum + 2.8 * chewBounce;
+        shLiftL = 7.0 * (b1 + b3) + 3.0 * env;
+        shLiftR = 7.0 * (b2 + b4) + 3.0 * env;
+
+        // Dual raised eating arms alternating smoothly between visible side-show & mouth-bite
+        auto m = surface(0, 628);
+        double baseL = stay(n, 3, 12, 60, 68);
+        double baseR = stay(n, 3, 12, 74, 83);
+        leftLift  = clamp(max(0.72 * baseL, b1 + b3), 0.0, 1.0);
+        rightLift = clamp(max(0.72 * baseR, b2 + b4), 0.0, 1.0);
+        leftTx  = mix(m.x - 168.0, m.x - 18.0, sat(b1 + b3));
+        leftTy  = mix(m.y + 112.0, m.y + 42.0, sat(b1 + b3));
+        rightTx = mix(m.x + 168.0, m.x + 20.0, sat(b2 + b4));
+        rightTy = mix(m.y + 112.0, m.y + 46.0, sat(b2 + b4));
+        leftIdle = rad(14.0 * stay(n, 1, 8, 80, 92));
+        rightIdle = rad(-14.0 * stay(n, 1, 8, 80, 92));
+
+        // Left strawberry daifuku (halves on bite 1, finishes on bite 3)
+        daifukuAlpha = stay(n, 4, 9, 57, 62);
+        daifukuScale = (n < 28) ? 1.40 : mix(1.40, 0.96, s(23.0, 29.0, (double)n)) * mix(1.0, 0.18, s(54.0, 60.5, (double)n));
+        daifukuYOff = -36.0;
+
+        // Right tri-color dango skewer (3 -> 2 -> 0 balls)
+        dangoAlpha = stay(n, 4, 9, 73, 79);
+        dangoScale = (n < 70) ? 1.32 : mix(1.32, 0.25, s(70.0, 77.0, (double)n));
+        dangoBalls = (n < 42) ? 3 : (n < 72) ? 2 : 1;
+
+        // Starry excited eyes on reveal -> happy ^^ chomp eyes -> bliss blink at end
+        starEyes = stay(n, 5, 11, 15, 22);
+        double chompHappy = sat(eatSum + 0.85 * chewBounce);
+        double endBlink = stay(n, 83, 86, 87, 91);
+        closeL = closeR = sat(0.92 * chompHappy + endBlink);
+        eyeLiftL = eyeLiftR = chompHappy;
+        browInner = -12.0 * starEyes - 6.0 * chompHappy;
+        browOuter = -10.0 * starEyes - 6.0 * chompHappy;
+
+        double openAah = stay(n, 18, 22, 24, 28) + stay(n, 34, 38, 40, 44)
+                       + stay(n, 50, 54, 56, 60) + stay(n, 65, 69, 71, 75);
+        if (openAah > 0.20) {
+            mouthMode = 4; mouthAmt = sat(openAah);
+        } else if (chewBounce > 0.15) {
+            mouthMode = 5; mouthAmt = chewBounce;
+        } else {
+            mouthMode = 0; smileAmt = 2.0 * env;
+        }
+        puff = clamp(0.75 * chewBounce + 0.35 * eatSum, 0.0, 1.22);
+        blushAmt = 0.95 * env;
+        blushBoost = 0.72 * sat(eatSum + chewBounce);
+        crumbs = sat(chewBounce);
+
+        trail = 24.0 * (sumLag - eatSum) * 0.4;
+        curl = 5.0 * env + 4.0 * sumLag;
+        lagY = 10.5 * (eatSum - sumLag);
+        swing = 5.0 * env + 5.5 * sumLag;
+        cloth = 11.0 * dLean * 0.5;
+        bowLag = 7.5 * (eatSum - sumLag);
+    }
+
+    V fabric(double x, double y) const {
+        V q = dress(x, y);
+        double side = x - 554.0;
+        double skirt = s(820.0, 1130.0, y) * s(1192.0, 1135.0, y);
+        double hipMask = s(754.0, 1050.0, y) * s(1188.0, 1040.0, y);
+        q.y -= hipSpring * hipMask;
+        q.x += skirt * cloth;
+        q.x += copysign(swing, side) * s(149.0, 248.0, abs(side)) * s(735.0, 920.0, y) * s(1070.0, 997.0, y);
+        double shMaskL = s(495.0, 395.0, x) * s(845.0, 740.0, y);
+        double shMaskR = s(612.0, 712.0, x) * s(845.0, 740.0, y);
+        q.y -= shLiftL * 0.42 * shMaskL + shLiftR * 0.42 * shMaskR;
+        return q;
+    }
+
+    V locks(double x, double y) const {
+        V q = rear(x, y);
+        double w = s(616.0, 1061.0, y);
+        q.x += w * (trail + (x < 554.0 ? -1.0 : 1.0) * swing * 0.56);
+        q.y += w * (trail * 0.28 - lagY * (x < 554.0 ? 1.0 : 0.85));
+        q.x += w * (x < 554.0 ? -curl : curl * 0.90);
+        return q;
+    }
+
+    V fringeWarp(double x, double y) const {
+        if (puff <= 1e-6) return skull(x, y, 1);
+        double side = x - 552.0;
+        double cheekY = s(550.0, 645.0, y) * s(765.0, 680.0, y);
+        double cheekX = s(120.0, 235.0, abs(side));
+        double nx = x + copysign(14.0 * puff * cheekY * cheekX, side);
+        return skull(nx, y, 1);
+    }
+
+    void jawFood(Raster &r) const {
+        if (puff <= 1e-6 && blushBoost <= 1e-6) { jaw(r); return; }
+        Brush p(r);
+        auto point = [&](double x, double y, double z) { return bone(x, y - 710, z, 0, pitch, roll); };
+        auto chin = point(80 * dir, 719 - 4 * sq(dir) + 3.0 * puff, 155);
+        auto rim = [&](int i, double u, double y, double first, double second, double h, double z,
+                       double puffX, double puffY) {
+            double d = i * dir;
+            return point(i * (u + first * d + second * d * d + puffX * puff),
+                         y + h * d - 2 * sq(d) + puffY * puff, z - 64 * d);
+        };
+        auto face = [&]() {
+            p.m(chin);
+            auto l = [&](double u, double y, double a, double b, double k, double z, double px, double py) {
+                return rim(-1, u, y, a, b, k, z, px, py);
+            };
+            auto f = [&](double u, double y, double a, double b, double k, double z, double px, double py) {
+                return rim(1, u, y, a, b, k, z, px, py);
+            };
+            p.b(l(87, 719, 54, -4, 0, 141, 10, 4),
+                l(196, 711, 16, -6, 6, 98, 22, 7),
+                l(213, 661, 16, 2, 7, 77, 32, 3));
+            p.b(l(229, 619, 19, 4, 12, 78, 30, -1),
+                l(224, 564, 23, 12, 8, 104, 14, 0),
+                l(235, 475, 22, 10, 3, 91, 0, 0));
+            p.b(l(235, 226, 4, 0, 1, 30, 0, 0),
+                f(232, 234, 4, 0, 1, 30, 0, 0),
+                f(235, 475, 22, 10, 3, 91, 0, 0));
+            p.b(f(224, 564, 23, 12, 8, 104, 14, 0),
+                f(229, 619, 19, 4, 12, 78, 30, -1),
+                f(213, 661, 16, 2, 7, 77, 32, 3));
+            p.b(f(196, 711, 16, -6, 6, 98, 22, 7),
+                f(87, 719, 54, -4, 0, 141, 10, 4), chin);
+            p.Z();
+        };
+        face(); p.fill(0xffe9e1);
+        CGContextSaveGState(p.c); face(); CGContextClip(p.c);
+        for (int j = 1; j < 9; j++) { face(); p.stroke(0xeaa897, 6 + j * 6, 0.056); }
+        for (int i : {-1, 1}) {
+            auto b = surface(i * (158 + 12 * puff), 632 + 3 * puff);
+            double k = 1.0 - 0.32 * i * dir;
+            double grow = 1.0 + 0.34 * max(puff, blushBoost * 0.85);
+            for (int j = 1; j <= 6; j++)
+                p.oval(b.x, b.y, (24 + 5 * j) * k * grow, (11 + 2 * j) * grow, 0xff7884, 0.055 + 0.020 * blushBoost);
+            p.oval(b.x, b.y, 30 * k * grow, 13.5 * grow, 0xff929a, 0.28 + 0.20 * blushBoost);
+            if (puff > 0.15) {
+                p.oval(b.x + i * 22 * puff, b.y - 10 * puff, 11.5 * puff, 6.5 * puff, 0xfff8f5, 0.40 * puff);
+            }
+        }
+        CGContextRestoreGState(p.c);
+        face(); p.stroke(0x321e19, 5.8);
+    }
+};
+
+void foodFeatures(Parts &p, const FoodPose &a) {
+    if (a.neutral) {
+        p.features(a.close, a.gaze, a.wake, a.smile, a.fx * abs(a.dir));
+        return;
+    }
+    p.eye.clear(); p.trim.clear();
+    Art e(p.eye), t(p.trim);
+    double m = sat(a.mouthAmt);
+    if (a.mouthMode == 4 && m > 0.02) {
+        // Wide cute "aah!" open eating mouth
+        double rx = 18.0 * m + 6.0, ry = 19.0 * m + 4.0, cy = 635.0;
+        e.oval(555, cy, rx, ry, 0xe46f7f, m);
+        e.oval(555, cy + ry * 0.40, rx * 0.68, ry * 0.44, 0xf6a4ad, 0.90 * m);
+        CGContextSetRGBStrokeColor(e.c, 0x26 / 255.0, 0x16 / 255.0, 0x14 / 255.0, m);
+        CGContextSetLineWidth(e.c, 5.6);
+        CGContextStrokeEllipseInRect(e.c, CGRectMake(555 - rx, cy - ry, 2 * rx, 2 * ry));
+    } else if (a.mouthMode == 5 && m > 0.02) {
+        // Cute happy munching cheek-full curve
+        e.M(534, 634); e.Q(546, 623, 555, 634); e.Q(564, 643, 576, 630);
+        e.stroke(0x261614, 5.8);
+    } else {
+        double soft = a.smileAmt;
+        e.M(530 - 3.0 * soft, 626 - soft * 2.2);
+        e.B(539, 641 + soft * 4.5, 565, 648 + soft * 2.5, 580 + 3.0 * soft, 625 - soft * 2.2);
+        e.stroke(0x261614, 5.7);
+    }
+    if (a.blushAmt > 0.01) {
+        for (int sign : {-1, 1}) {
+            double cx = 552 + sign * 158;
+            for (int i = 0; i < 5; i++)
+                e.oval(cx, 629, 36 + 4 * i, 15 + 2.2 * i, 0xff7884, 0.068 * a.blushAmt);
+            for (int j = -1; j <= 1; j++) {
+                double x = cx + 15 * j;
+                e.M(x - 3, 639); e.L(x + 3, 628);
+                e.stroke(0xe85a62, 3.0, 0.48 * a.blushAmt);
+            }
+        }
+    }
+    if (a.crumbs > 0.1) {
+        // Tiny cute white/pink mochi crumbs by her cheeks while munching
+        e.oval(596, 640, 4.2, 3.8, 0xfff8f2, 0.95 * a.crumbs);
+        e.stroke(0x3a1e1a, 2.0, 0.70 * a.crumbs);
+        e.oval(516, 644, 3.6, 3.2, 0xf8b0be, 0.92 * a.crumbs);
+    }
+    for (int sign : {-1, 1}) {
+        double x0 = sign < 0 ? 427.3 : 676.2;
+        double k = sign < 0 ? 1 : -1;
+        for (auto c : {e.c, t.c}) {
+            CGContextSaveGState(c);
+            CGContextTranslateCTM(c, x0, 0);
+            CGContextScaleCTM(c, k, 1);
+        }
+        double b = sat(sign < 0 ? a.closeL : a.closeR);
+        double happy = sat(sign < 0 ? a.eyeLiftL : a.eyeLiftR);
+        double open = 1 - b, go = k * a.gaze * 8.3, high = a.wake * 10.0 + a.starEyes * 10.0;
+        double top = mix(511 - high, 566, b), bottom = mix(615 + a.starEyes * 4.0, 566, b);
+        double side = go + 1, rx = 48 * (1 - 0.075 * b), mid = (top + bottom) * 0.5;
+        double tail = top + 17 - 26 * b, inner = top - 5;
+        if (b < 0.998) {
+            CGContextSaveGState(e.c);
+            auto iris = [&]() {
+                e.M(side - rx, top - 11);
+                e.B(side - rx - 5, mid + 11 * open, side - 28, bottom, side, bottom);
+                e.B(side + 31, bottom, side + rx + 5, mid + 12 * open, side + rx, top - 11);
+                e.Z();
+            };
+            e.M(-85, tail); e.Q(-24, top - 3 + 9 * b, 72, inner); e.L(86, 657); e.L(-85, 657); e.Z();
+            CGContextClip(e.c);
+            iris(); e.fill(0xc2dbda);
+            CGContextSaveGState(e.c); iris(); CGContextClip(e.c);
+            double h = 551;
+            e.M(-75, 437); e.L(-75, h + 34); e.Q(0, h - 21, 73, h + 32); e.L(80, 429); e.Z();
+            e.fill(0xe8758b);
+            e.M(-84, top); e.Q(0, top - 10, 74, top); e.L(74, top + 15); e.Q(0, top + 5, -84, top + 19); e.Z();
+            e.fill(0x861c43, 0.1 * open);
+            if (a.starEyes > 0.05) {
+                double sx = side, sy = (top + bottom) * 0.5 + 2.0, sr = 24.0 * a.starEyes;
+                e.M(sx, sy - sr);
+                e.Q(sx + sr * 0.22, sy - sr * 0.22, sx + sr, sy);
+                e.Q(sx + sr * 0.22, sy + sr * 0.22, sx, sy + sr);
+                e.Q(sx - sr * 0.22, sy + sr * 0.22, sx - sr, sy);
+                e.Q(sx - sr * 0.22, sy - sr * 0.22, sx, sy - sr);
+                e.Z(); e.fill(0xffffff, 0.94 * a.starEyes * open);
+            }
+            CGContextRestoreGState(e.c);
+            iris(); e.stroke(0x261412, 6 * min(1.0, open * 3));
+            CGContextRestoreGState(e.c);
+        }
+        if (happy > 0.55 && b > 0.65) {
+            double hAmt = sat((happy - 0.55) / 0.45) * sat((b - 0.65) / 0.35);
+            double arch = 30.0 * mix(0.65, 1.0, happy);
+            t.M(-54, 571); t.Q(0, 571 - arch * 1.65, 50, 570);
+            t.stroke(0x261412, 7.2, hAmt);
+        } else {
+            double ax = mix(-80, -55, b), az = mix(69, 54, b), w = mix(27, 6, b);
+            double ctrl = mix(top - 9, top + 15, b), end = mix(inner, top - 6, b);
+            t.M(ax, tail); t.Q(-26, ctrl, az, end);
+            t.L(az - 7, end - w * 0.74); t.Q(-22, ctrl - w * 1.36, ax - 9 * open, tail - w * 0.78); t.Z();
+            t.fill(0x33201c); t.M(ax, tail); t.Q(-26, ctrl, az, end); t.stroke(0x211211, 4.2);
+            if (open > 0.01) {
+                t.M(ax - 9 * open, tail - w * 0.78); t.Q(-22, ctrl - w * 1.36, az - 7, end - w * 0.74);
+                t.stroke(0x221411, 4.6, open);
+                t.M(ax - 1, tail - w * 0.56); t.L(ax + 8 * open, tail + 11 * open); t.L(ax + 20 * open, tail - 6 * open);
+                t.stroke(0x251411, 5, open);
+                CGContextSaveGState(t.c);
+                CGContextSetBlendMode(t.c, kCGBlendModeDestinationOut);
+                t.M(ax - 5, tail - w * 0.72 + 3); t.Q(-53, ctrl - w * 0.66, -8, top - w + 3);
+                t.L(-12, top - 5); t.Q(-53, top + 8, ax + 3, tail - 3); t.Z();
+                t.fill(0x000000, open * 0.83);
+                CGContextRestoreGState(t.c);
+            }
+        }
+        double brow = 355 - high * 0.98 - 6.5 * a.gaze * k + 6 * b;
+        t.M(-77, brow + 35 + a.browOuter);
+        t.Q(-15, brow + 3 + (a.browOuter + a.browInner) * 0.35, 54, brow + a.browInner);
+        t.stroke(0x2d1b17, 4.8);
+        double h = 466 - high * 0.75 + b * 5;
+        t.M(-29, h + 9); t.Q(2, h - 2, 34, h);
+        t.stroke(0x321e1b, 5.2, 1 - b * 0.85);
+        for (auto c : {e.c, t.c}) CGContextRestoreGState(c);
+    }
+}
+
 int main(int argc,char **argv) {
     assert(argc==5);
     Parts p;p.init();
     Raster r(4);
     string key=argv[1];
     int start=atoi(argv[2]), end=atoi(argv[3]);
+    if (key == "E01" || key == "E02") {
+        DualSleeves sleeves(p.coat);
+        FoodSleeves fs(sleeves);
+        for (int n = start; n < end; n++) {
+            FoodPose a(key, n);
+            bool active = (n > 0 && n < 95);
+            foodFeatures(p, a);
+            r.canvas.clear();
+            a.undercap(r);
+            r.draw(p.locks, 91, 516, 1020, 1115, [&](double x, double y) { return a.locks(x, y); });
+            r.draw(p.legs, 340, 1080, 770, 1370, [&](double x, double y) {
+                return V{x + 8.0 * a.lean * s(1220.0, 1108.0, y), y, 1.0};
+            });
+            r.draw(active ? sleeves.torsoBoth : p.coat, 200, 675, 890, 1200,
+                   [&](double x, double y) { return a.fabric(x, y); });
+            if (active && a.rightLift <= 1e-6) {
+                fs.paintArm(r, +1, [&](double x, double y) { return a.fabric(x, y); },
+                            0.0, a.rightTx, a.rightTy, a.rightIdle, a.rightWrist,
+                            [&](double hx, double hy, double ang) {
+                                if (a.dangoAlpha > 0.01) drawDango(r, hx, hy - 16.0, ang, a.dangoScale, a.dangoAlpha, a.dangoBalls);
+                            });
+            }
+            a.shoulders(r);
+            auto bow = [&](double x, double y, bool shadow) {
+                V q = a.bow(x, y, shadow);
+                q.x += a.cloth * s(830.0, 1000.0, y) * 0.30;
+                q.y += a.swing * s(848.0, 1000.0, y) * 0.18 + a.bowLag * s(792.0, 995.0, y)
+                       - a.hipSpring * 0.35;
+                return q;
+            };
+            r.draw(p.cast, 410, 762, 702, 1028, [&](double x, double y) { return bow(x, y, true); });
+            r.draw(p.knot, 410, 762, 702, 1028, [&](double x, double y) { return bow(x, y, false); });
+            a.jawFood(r);
+            r.draw(p.shadow, 296, 361, 816, 696, [&](double x, double y) { return a.skull(x - 2 * a.dir, y + 2, 1); });
+            r.draw(p.eye, 294, 410, 810, 670, [&](double x, double y) { return a.skull(x, y, 0); });
+            r.draw(p.fringe, 84, 22, 1024, 766, [&](double x, double y) { return a.fringeWarp(x, y); });
+            r.draw(p.trim, 292, 311, 822, 611, [&](double x, double y) { return a.skull(x, y, 2); });
+            if (active && a.rightLift > 1e-6) {
+                fs.paintArm(r, +1, [&](double x, double y) { return a.fabric(x, y); },
+                            a.rightLift, a.rightTx, a.rightTy, a.rightIdle, a.rightWrist,
+                            [&](double hx, double hy, double ang) {
+                                if (a.dangoAlpha > 0.01) drawDango(r, hx, hy - 32.0, ang, a.dangoScale, a.dangoAlpha, a.dangoBalls);
+                            });
+            }
+            if (active) {
+                fs.paintArm(r, -1, [&](double x, double y) { return a.fabric(x, y); },
+                            a.leftLift, a.leftTx, a.leftTy, a.leftIdle, a.leftWrist,
+                            [&](double hx, double hy, double ang) {
+                                if (a.daifukuAlpha > 0.01) drawDaifuku(r, hx, hy + a.daifukuYOff, ang, a.daifukuScale, a.daifukuAlpha);
+                            });
+            }
+
+            char name[4096];
+            snprintf(name, sizeof(name), "%s/%03d.png", argv[4], n);
+            r.half().save(name);
+        }
+        return 0;
+    }
     if (key == "A06" || key == "A07" || key == "A08" || key == "A09" || key == "A10" || key == "A11") {
         int count = (key == "A06") ? 48 : (key == "A07") ? 54 : (key == "A08") ? 56
                   : (key == "A09") ? 46 : (key == "A10") ? 60 : 56;

@@ -95,7 +95,7 @@ class Gait:
         if self.state == 'hold':
             dt = min(dt, .021)
         self.last = now
-        moving = self.held and now-self.moved < PAUSE
+        moving = self.held and (self.whirlwind or now-self.moved < PAUSE)
         # A stopped hand keeps the last side pose. Release returns to front.
         target = self.direction if self.held else 0
         pivot = self.yaw != target
@@ -107,6 +107,9 @@ class Gait:
             self.sampled = self.moved
             raw = min(self.distance/span, stride(1)*1.7*MAX_HZ)
             self.velocity = mix(self.velocity, raw, 1-exp(-span/.036))
+        elif self.whirlwind and moving:
+            # Keep whirlwind spinning briskly while held anywhere on screen.
+            self.velocity = mix(self.velocity, 4200., 1-exp(-dt/.08))
         elif not moving:
             self.velocity = 0.
         if self.drive > 0 and (pivot or not moving):
@@ -119,9 +122,17 @@ class Gait:
                     far = foot(self.phase+.5, self.speed, self.reach)[0] - 29
                     self.near_behind = near >= far
             self.state = 'brake'
-            self.drive = approach(self.drive, 0., dt/(.045 if moving else .105))
-            self.dip = sin(pi * self.drive)
-            self.trail = approach(self.trail, -self.dip, dt*23)
+            if self.whirlwind and not self.held:
+                # Turn smoothly toward front while decelerating so release never stalls.
+                self.drive = approach(self.drive, 0., dt/.072)
+                self.phase = (self.phase + min(.16, dt*(1.2 + 2.4*self.drive))) % 1
+                self.yaw = approach(self.yaw, 0, dt/.175)
+                self.dip = .25 * sin(pi * self.drive)
+                self.trail = approach(self.trail, -self.dip, dt*23)
+            else:
+                self.drive = approach(self.drive, 0., dt/(.045 if moving else .105))
+                self.dip = sin(pi * self.drive)
+                self.trail = approach(self.trail, -self.dip, dt*23)
             if not self.drive:
                 self.trail = 0.
         elif pivot:
@@ -129,7 +140,8 @@ class Gait:
             # Show a real front pose even at the 12 fps energy-saving rate.
             goal = 0 if self.yaw * target < 0 else target
             sweep = .097 if self.turn_to else .084
-            self.yaw = approach(self.yaw, goal, dt/(sweep if self.held else .146))
+            turn_time = .175 if (self.whirlwind and not self.held) else (sweep if self.held else .146)
+            self.yaw = approach(self.yaw, goal, dt/turn_time)
             self.dip = self.trail = 0.
             if self.yaw == 0:
                 self.near_behind = True

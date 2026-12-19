@@ -40,7 +40,7 @@ class ActionTests(unittest.TestCase):
             self.skipTest('local masters required')
         a=self.actions
         self.idle.frames[0] = QPixmap(str(CACHE/'000.webp'))
-        for key in ['I05','I02','I01','I04','I05']:
+        for key in ['I05','I02','I01','I04','E01','I05']:
             self.assertIn(a.due,range(240,481,120))
             n=a.origin+a.due
             self.assertEqual(a.picture(n-1),119)
@@ -83,9 +83,9 @@ class ActionTests(unittest.TestCase):
             self.skipTest('local masters required')
         import hashlib
         rest = hashlib.sha256((CACHE/'000.webp').read_bytes()).hexdigest()
-        for key in ('I01', 'I02', 'I04', 'I05', 'A02', 'A05', 'A06', 'A07', 'A08', 'A09', 'A10', 'A11', 'A03a'):
+        for key in ('I01', 'I02', 'I04', 'I05', 'A02', 'A05', 'A06', 'A07', 'A08', 'A09', 'A10', 'A11', 'E01', 'E02', 'A03a'):
             self.assertEqual(a.hashes[key][0], rest, key)
-        for key in ('I01', 'I04', 'I05', 'A02', 'A05', 'A06', 'A07', 'A08', 'A09', 'A10', 'A11', 'A04'):
+        for key in ('I01', 'I04', 'I05', 'A02', 'A05', 'A06', 'A07', 'A08', 'A09', 'A10', 'A11', 'E01', 'E02', 'A04'):
             self.assertEqual(a.hashes[key][-1], rest, key)
         self.assertEqual(a.hashes['A03a'][-1], a.hashes['A03b'][0])
         self.assertEqual(a.hashes['A03b'][0], a.hashes['A04'][0])
@@ -327,6 +327,25 @@ class ActionTests(unittest.TestCase):
         self.assertGreater(len(a._eye_cache), 0)
         a.trim()
         self.assertEqual(len(a._eye_cache), 0)
+
+    def test_food_clips_integrity(self):
+        from PIL import Image, ImageChops, ImageStat
+        a = self.actions
+        if not a.hashes:
+            self.skipTest('local masters required')
+        matte = Image.new('RGBA', (368, 400), (255, 255, 255, 255))
+        for key, peak in (('E01', 37), ('E02', 22)):
+            with self.subTest(key=key):
+                self.assertEqual(COUNTS[key], 96)
+                self.assertEqual(len(a.hashes[key]), 96)
+                def frame(i):
+                    return Image.alpha_composite(matte, Image.open(a.folder/f'{key}-{i:03}.webp').convert('RGBA')).convert('RGB')
+                for i, j in ((0, 1), (94, 95)):
+                    mean = sum(ImageStat.Stat(ImageChops.difference(frame(i), frame(j))).mean) / 3
+                    self.assertLess(mean, 2.5, (key, i, j, mean))
+                face_diff = sum(ImageStat.Stat(ImageChops.difference(
+                    frame(0).crop((110, 110, 260, 250)), frame(peak).crop((110, 110, 260, 250)))).mean) / 3
+                self.assertGreater(face_diff, 8.0, (key, face_diff))
 
     def test_lift_boundary(self):
         a=self.actions

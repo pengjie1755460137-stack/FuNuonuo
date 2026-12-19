@@ -276,6 +276,29 @@ class WindowRunTests(unittest.TestCase):
         self.assertIsNone(self.runner._scratch)
         self.assertIsNone(self.runner.turn_hashes)
 
+    def test_whirlwind_keeps_spinning_when_held_still_and_turns_immediately_on_release(self):
+        g = Gait(1, 0., True)
+        for n in range(1, 20):
+            g.move(10, 160, n / 60)
+            g.step(n / 60)
+        self.assertEqual((g.state, g.yaw), ('run', 1))
+        # Holding stationary for 1.5s anywhere on screen must keep spinning (never 'hold').
+        start_phase = g.phase
+        for n in range(20, 110):
+            g.step(n / 60)
+            self.assertEqual(g.state, 'run')
+            self.assertEqual(g.yaw, 1)
+        self.assertNotEqual(g.phase, start_phase)
+        # Releasing starts turning toward front IMMEDIATELY in parallel with brake (no pause).
+        g.release()
+        g.step(111 / 60)
+        self.assertEqual(g.state, 'brake')
+        self.assertLess(g.yaw, 1.0)
+        self.assertGreater(g.yaw, 0.0)
+        for n in range(112, 125):
+            g.step(n / 60)
+        self.assertEqual((g.state, g.yaw, g.drive), ('idle', 0, 0))
+
     def test_style_is_manual_persistent_and_isolated_per_drag(self):
         self.assertFalse(self.p.settings.whirlwind)
         self.p.open_panel(0)

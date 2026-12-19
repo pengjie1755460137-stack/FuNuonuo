@@ -18,6 +18,7 @@ ACTION_CACHE_LIMIT = 72
 DRAG = ('A03a','A03b','A04')
 COUNTS = {'A03a': 12, 'A03b': 48, 'A04': 24, 'A02': 48, 'A05': 54,
           'A06': 48, 'A07': 54, 'A08': 56, 'A09': 46, 'A10': 60, 'A11': 56,
+          'E01': 96, 'E02': 96,
           'I01': 72, 'I02': 108, 'I04': 120, 'I05': 84}
 # Category, title, representative frame. Shared by the menu and the library.
 CATALOG = {
@@ -33,11 +34,13 @@ CATALOG = {
     'A05': ('点击回应', '气鼓鼓抗议', 21),
     'A11': ('点击回应', '超生气抗议', 20),
     'A10': ('抚摸', '摸头眯眼享受', 22),
+    'E01': ('互动动作', '偷吃大福', 37),
+    'E02': ('互动动作', '大吃特吃', 22),
     'A03a': ('拖拽', '提起与落地', 9),
     'R01': ('拖拽', '正常小跑', None),
     'R02': ('拖拽', '旋风腿', None),
 }
-IDLE_ROTATION = ('I05', 'I02', 'I01', 'I04')
+IDLE_ROTATION = ('I05', 'I02', 'I01', 'I04', 'E01')
 CLICK_NORMAL = ('A02', 'A06', 'A07', 'A08', 'A09')
 CLICK_PROTEST = 'A05'
 CLICK_FURIOUS = 'A11'
