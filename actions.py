@@ -84,6 +84,9 @@ class Actions:
         a = self.idle
         if key not in CATALOG or not self.playable() or not a.timer.isActive():
             return False
+        dock = getattr(a.pet, 'dock', None)
+        if dock and dock.docked:
+            a.pet.undock_from_edge(animate=False)
         if key in RUN_MODES:
             if self.run.begin(1, manual_key=key):
                 return True
@@ -178,7 +181,8 @@ class Actions:
         local = slot-self.origin
         if self.auto and not self.active and local >= self.due:
             p = a.pet
-            if p.offset is not None or p.feedback.state != 'idle' or p.menu.isVisible() or local-self.due>3:
+            dock = getattr(p, 'dock', None)
+            if p.offset is not None or p.feedback.state != 'idle' or p.menu.isVisible() or (dock and dock.active) or local-self.due>3:
                 self.defer(local)
             else:
                 self.active, self.start = next(self.rotation), slot

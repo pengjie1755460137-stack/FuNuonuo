@@ -46,6 +46,8 @@ class Feedback(QObject):
             x, v = spring(self.phase, self.clock.elapsed()) if self.state == 'tap' else (0., 0.)
             self.phase = (x, min(.108, max(.047, .086 + .55*v)))
             self.height = 0.
+            if self.pet.dock.active:
+                self.to_source = self.pet.dock.to_source(bounce=x / 0.08)
         else:
             self.to_source = QTransform()
         self.state = state
@@ -82,6 +84,48 @@ class Feedback(QObject):
         return round(self.height*self.pet.height()/100)/2
 
     def draw(self, painter):
+        if self.pet.dock.active:
+            painter.setRenderHint(painter.RenderHint.Antialiasing)
+            painter.setRenderHint(painter.RenderHint.SmoothPixmapTransform)
+            scale = self.pet.height() / 200
+            ms = self.clock.elapsed() if self.state == 'tap' else 0
+            bounce = (spring(self.phase, ms)[0] / 0.08) if self.state == 'tap' else 0.0
+            transform = self.pet.dock.transform(bounce=bounce)
+            self.to_source = transform.inverted()[0]
+            painter.save()
+            painter.setClipRect(self.pet.rect())
+            painter.setWorldTransform(transform, True)
+            painter.drawPixmap(self.pet.rect(), self.pet.picture)
+            painter.restore()
+            if self.state != 'tap':
+                return
+            painter.save()
+            painter.scale(scale, scale)
+            shift = -34 if (self.pet.dock.side or self.pet.dock.last_side) == 'right' else 34
+            for i, (x, y, size) in enumerate(((122, 62, .92), (76, 48, .72), (138, 92, .62))):
+                u = (ms - 95 * i) / 630
+                if not 0 < u < 1:
+                    continue
+                painter.save()
+                painter.setOpacity(smooth(u * 6) * smooth((1 - u) * 3))
+                painter.translate(x + shift + 4 * sin(2 * pi * u), y - 28 * u)
+                painter.rotate(-15 + 22 * u)
+                painter.scale(size, size)
+                note = QPainterPath()
+                note.moveTo(2, 0)
+                note.lineTo(2, -14)
+                note.cubicTo(3, -10, 12, -10, 8, -4)
+                note.cubicTo(8, -7, 6, -7, 5, -7)
+                note.lineTo(5, 0)
+                note.cubicTo(5, 6, -6, 7, -5, 2)
+                note.cubicTo(-5, 0, -2, -2, 2, 0)
+                note.closeSubpath()
+                painter.setPen(QPen(QColor('#fff9ed'), 2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                painter.setBrush(QColor('#c52b44'))
+                painter.drawPath(note)
+                painter.restore()
+            painter.restore()
+            return
         if self.state == 'idle' or (self.pet.idle and self.pet.idle.actions.active in DRAG):
             if self.state == 'tap':
                 self.to_source = QTransform()
@@ -154,6 +198,16 @@ class PointerFilter(QObject):
 
     def hit(self, local):
         p = self.pet
+        if p.dock.active:
+            if not (0 <= local.x() < p.width() and 0 <= local.y() < p.height()):
+                return False
+            inv = p.feedback.to_source if p.feedback.state == 'tap' else p.dock.to_source()
+            pt = inv.map(QPointF(local))
+            x, y = pt.x(), pt.y()
+            if not (0 <= x < p.width() and 0 <= y < p.height()):
+                return False
+            im = p.picture.toImage()
+            return im.pixelColor(int(x * im.width() / p.width()), int(y * im.height() / p.height())).alpha() >= 16
         if p.feedback.state == 'tap':
             local = p.feedback.to_source.map(QPointF(local))
         x, y = local.x(), local.y() + p.feedback.offset_y()
@@ -181,10 +235,16 @@ class PointerFilter(QObject):
             self.timer.stop()
             self.apply(True)
             return
-        point = self.pet.mapFromGlobal(QCursor.pos())
+        gpos = QCursor.pos()
+        self.pet.dock.update_cursor(gpos)
+        point = self.pet.mapFromGlobal(gpos)
         self.update_point(point)
         near = self.pet.rect().adjusted(-48, -48, 48, 48).contains(point)
-        delay = 12 if near else (48 if self.pet.rect().adjusted(-250,-250,250,250).contains(point) else 90)
+        mid = self.pet.rect().adjusted(-250, -250, 250, 250).contains(point)
+        if self.pet.dock.docked and self.pet.rect().adjusted(-180, -100, 180, 100).contains(point):
+            delay = 16
+        else:
+            delay = 12 if near else (48 if mid else 90)
         if self.timer.interval() != delay or not self.timer.isActive():
             self.timer.start(delay)
 

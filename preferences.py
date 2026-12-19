@@ -58,6 +58,9 @@ def load_settings(path, extras=None):
                         extras["opacity"] = opacity
                     extras["locked"] = data.get("locked") is True
                     extras["whirlwind"] = data.get("whirlwind") is True
+                    extras["edge_dock"] = data.get("edge_dock", True) is True
+                    dock = data.get("dock")
+                    extras["dock"] = dock if (remember and dock in ("left", "right")) else None
                 return scale, top, QPoint(x, y) if remember else None, remember
     except FileNotFoundError:
         return default
@@ -86,6 +89,8 @@ class WindowSettings(QObject):
         self.scale, self.top, self.saved, self.remember = load_settings(path, extras)
         self.locked = extras.get("locked", False)
         self.whirlwind = extras.get("whirlwind", False)
+        self.edge_dock = extras.get("edge_dock", True)
+        self.saved_dock = extras.get("dock")
         self.opacity = extras.get("opacity", 100)
         self.through = False
         pet.setWindowOpacity(self.opacity / 100)
@@ -158,13 +163,19 @@ class WindowSettings(QObject):
         self.whirlwind = bool(enabled)
         self.save()
 
+    def set_edge_dock(self, enabled):
+        self.edge_dock = bool(enabled)
+        self.save()
+
     def save(self):
         self.changed.emit()
         if self.path is None:
             return
         p = self.pet.pos() if self.remember else QPoint()
+        dock = self.pet.dock.side if (self.remember and hasattr(self.pet, "dock")) else None
         data = dict(scale=self.scale, top=self.top, x=p.x(), y=p.y(), remember=self.remember,
-                    opacity=self.opacity, locked=self.locked, whirlwind=self.whirlwind)
+                    opacity=self.opacity, locked=self.locked, whirlwind=self.whirlwind,
+                    edge_dock=self.edge_dock, dock=dock)
         payload = json.dumps(data, indent=2).encode()
         try:
             self.path.parent.mkdir(exist_ok=True, parents=True)
@@ -186,6 +197,19 @@ class WindowSettings(QObject):
             return
         if p.offset is not None:
             self.schedule()
+            return
+        if p.dock.docked:
+            area = screen_for(p.pos(), p.size(), areas)
+            if area is None:
+                p.dock.undock(animate=False)
+                p.move(home(p.size(), areas[0]))
+                self.save()
+            else:
+                old = p.pos()
+                p.dock.snap_window(p.dock.side, area)
+                if p.pos() != old:
+                    self.save()
+            self.apply_level()
             return
         pos = restore(p.pos(), p.size(), areas)
         if p.pos() != pos:
@@ -221,6 +245,7 @@ class WindowSettings(QObject):
         p = self.pet
         old = screen_for(p.pos(), p.size(), areas)
         dest = areas[(areas.index(old)+1) % len(areas)] if old else areas[0]
+        p.dock.undock(animate=False)
         p.show()
         p.move(home(p.size(), dest))
         p.raise_()
@@ -250,8 +275,13 @@ class WindowSettings(QObject):
         area = screen_for(p.pos(), p.size(), areas) or areas[0]
         # Preserve the shoe baseline and horizontal centre except at screen edges.
         size = self.base * (scale/100)
-        pos = p.pos() + QPoint(p.width()//2 - size.width()//2,
-                               round(p.height()*1209/1305) - round(size.height()*1209/1305))
+        if p.dock.docked:
+            from edge_dock import edge_x
+            x = edge_x(p.dock.side, size, area)
+            pos = QPoint(x, p.y() + p.height() // 2 - size.height() // 2)
+        else:
+            pos = p.pos() + QPoint(p.width()//2 - size.width()//2,
+                                   round(p.height()*1209/1305) - round(size.height()*1209/1305))
         self.scale = scale
         self.sync_scale()
         p.setFixedSize(size)

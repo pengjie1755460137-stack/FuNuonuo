@@ -175,10 +175,12 @@ class Panel(QWidget):
             box.addWidget(row(title, hint, editor))
         self.pin = Switch('始终置顶')
         self.lock = Switch('锁定位置')
+        self.edge_dock = Switch('贴边嵌入')
         self.through = Switch('鼠标穿透')
         for control, title, hint, slot in (
                 (self.pin, '始终置顶', '在普通窗口上方显示', s.set_top),
                 (self.lock, '锁定位置', '禁止拖动，仍可点击角色', s.set_locked),
+                (self.edge_dock, '贴边嵌入', '拖到屏幕左右边缘松手时自动嵌入，靠近时探头', s.set_edge_dock),
                 (self.through, '鼠标穿透', '本次运行有效，可从菜单栏关闭', s.set_through)):
             control.clicked.connect(slot)
             box.addWidget(row(title, hint, control))
@@ -196,6 +198,7 @@ class Panel(QWidget):
         s = self.pet.settings
         s.set_through(False)
         s.set_locked(False)
+        s.set_edge_dock(True)
         s.set_opacity(100)
         s.set_remember(True)
         s.resize_to(100)
@@ -341,11 +344,13 @@ class Panel(QWidget):
                     'quality': '按素材原帧率播放。内置红衣待机为 24 fps，每轮 5 秒。'}[perf.mode]
             self.hint.setText(hint if perf.saved else '保存失败，当前模式仅本次有效。')
         self.status.setText('已暂停' if not p.isVisible() else
+                            '贴边嵌入' if p.dock.docked else
                             '拖动 · 侧身跟跑' if p.idle and p.idle.actions.run.gait else
                             f"{p.idle.actions.active or p.idle.meta['action']} · 待机 {perf.idle_rate(p.idle.meta['fps'])} fps" if p.idle and p.idle.frames and p.idle.enabled else '静态显示')
         self.scale.sync(p.settings.scale)
         self.opacity.sync(p.settings.opacity)
         self.lock.setChecked(p.settings.locked)
+        self.edge_dock.setChecked(p.settings.edge_dock)
         self.through.setChecked(p.settings.through)
         self.through.setEnabled(p.can_hide() or p.settings.through)
         self.next_button.setEnabled(len(QApplication.screens()) > 1)

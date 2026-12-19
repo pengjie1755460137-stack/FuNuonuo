@@ -11,15 +11,16 @@ from actions import CATALOG, CATEGORIES
 log = logging.getLogger("pet")
 
 from PySide6.QtCore import QEvent, QPoint, Qt, QStandardPaths
-from PySide6.QtGui import QIcon, QPainter, QPixmap
+from PySide6.QtGui import QCursor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMessageBox, QWidget, QSystemTrayIcon
 
-from preferences import WindowSettings, available, fit_position, home, restore
+from preferences import WindowSettings, available, fit_position, home, restore, screen_for
+from edge_dock import EdgeDock, edge_x, inward_delta, pull_threshold, snap_edge
 from idle import CACHE, Idle
 from performance import Performance
 from interaction import Feedback, PointerFilter
 
-VERSION = "0.0.26"
+VERSION = "0.0.27"
 PORTRAIT = Path(__file__).resolve().parent / "work/red/正面.png"
 
 
@@ -41,6 +42,7 @@ class Pet(QWidget):
         self.performance = Performance(self, settings_path.parent/'performance.json' if settings_path else None)
         self.placed = False
         self.voice = ClickVoice()
+        self.dock = EdgeDock(self)
         self.feedback = Feedback(self)
         self.pointer = PointerFilter(self)
         self.probe = None
@@ -60,7 +62,15 @@ class Pet(QWidget):
                 if category == kind:
                     self.motion_items[key] = group.addAction(title,
                         lambda checked=False, k=key: self.idle.actions.manual_play(k))
+        self.dock_menu = self.menu.addMenu("边缘贴靠")
+        self.dock_left_action = self.dock_menu.addAction("贴到左边缘", lambda: self.dock_to("left"))
+        self.dock_left_action.setCheckable(True)
+        self.dock_right_action = self.dock_menu.addAction("贴到右边缘", lambda: self.dock_to("right"))
+        self.dock_right_action.setCheckable(True)
+        self.dock_menu.addSeparator()
+        self.undock_action = self.dock_menu.addAction("回到桌面", lambda: self.undock_from_edge())
         self.menu.aboutToShow.connect(self.sync_visibility)
+        self.menu.aboutToHide.connect(lambda: self.dock.update_cursor(QCursor.pos()))
         self.motion_menu.setEnabled(False)
         if self.idle:
             self.idle.changed.connect(self.sync_motion_menu)
@@ -85,11 +95,30 @@ class Pet(QWidget):
 
     def sync_visibility(self):
         self.sync_motion_menu()
+        self.dock_left_action.setChecked(self.dock.side == "left")
+        self.dock_right_action.setChecked(self.dock.side == "right")
+        self.undock_action.setEnabled(self.dock.side is not None)
+        self.dock.update_cursor(QCursor.pos())
         self.settings.pass_action.setEnabled(self.can_hide() or self.settings.through)
         self.visibility_action.setText("隐藏桌宠" if self.isVisible() else "显示桌宠")
         self.visibility_action.setEnabled(self.can_hide() or not self.isVisible())
         if self.panel and self.panel.isVisible():
             self.panel.sync()
+
+    def dock_to(self, side, animate=True, peek=1.0):
+        self.offset = None
+        self.dragged = False
+        if self.idle:
+            self.idle.actions.cancel()
+        self.feedback.enter("idle")
+        self.dock.dock(side, animate=animate, peek=peek)
+        self.settings.save()
+
+    def undock_from_edge(self, animate=True):
+        self.offset = None
+        self.dragged = False
+        self.dock.undock_to_screen(animate=animate)
+        self.settings.save()
 
     def reveal(self):
         self.show()
@@ -118,6 +147,10 @@ class Pet(QWidget):
             areas = available()
             if areas:
                 self.move(restore(self.settings.saved, self.size(), areas))
+                if (self.settings.saved_dock in ("left", "right")
+                        and self.settings.saved is not None
+                        and screen_for(self.settings.saved, self.size(), areas) is not None):
+                    self.dock.dock(self.settings.saved_dock, animate=False, peek=0.0)
             self.placed = True
         if self.idle:
             self.idle.start()
@@ -130,6 +163,7 @@ class Pet(QWidget):
         self.performance.poll.stop()
         self.pointer.stop()
         self.offset = None
+        self.dock.stop()
         self.feedback.enter("idle")
         if self.idle:
             self.idle.stop()
@@ -138,6 +172,7 @@ class Pet(QWidget):
 
     def reset_position(self):
         self.offset = None
+        self.dock.undock(animate=False)
         if self.idle:
             self.idle.actions.cancel()
         self.feedback.enter("idle")
@@ -161,6 +196,7 @@ class Pet(QWidget):
     def cancel_gesture(self):
         captured = self.offset is not None and self.dragged
         self.offset = None
+        self.dock.set_pull(0.0)
         if self.idle and (captured or self.idle.actions.run.gait):
             self.idle.actions.cancel()
         if captured:
@@ -205,6 +241,31 @@ class Pet(QWidget):
         point = event.globalPosition().toPoint()
         if self.settings.locked:
             return
+        if self.dock.docked:
+            if not self.dragged:
+                if (point - self.press_point).manhattanLength() < QApplication.startDragDistance():
+                    return
+                self.voice.reset()
+                self.dragged = True
+            areas = available()
+            area = (QApplication.screenAt(point).availableGeometry()
+                    if QApplication.screenAt(point)
+                    else (screen_for(self.pos(), self.size(), areas) or areas[0]))
+            inward = inward_delta(self.dock.side, point.x() - self.press_point.x())
+            threshold = pull_threshold(self.width())
+            if inward < threshold:
+                x = edge_x(self.dock.side, self.size(), area)
+                y = fit_position(QPoint(x, point.y() - self.offset.y()), self.size(), area).y()
+                self.move(x, y)
+                self.dock.set_pull(max(0., inward) / threshold)
+                return
+            self.dock.undock(animate=True)
+            self.move(fit_position(point - self.offset, self.size(), area))
+            clips = self.idle.actions if self.idle else None
+            if clips:
+                clips.lift()
+            self.feedback.enter("lift")
+            return
         first = not self.dragged
         if first:
             delta = point - self.press_point
@@ -231,14 +292,28 @@ class Pet(QWidget):
         if event.button() == Qt.LeftButton and self.offset is not None:
             self.offset = None
             if self.dragged:
-                if self.idle and self.idle.actions.run.gait:
-                    self.idle.actions.run.gait.release()
-                    self.idle.timer.start(1)
+                if self.dock.docked:
+                    self.dock.set_pull(0.0)
+                    self.settings.save()
                 else:
-                    if self.idle:
-                        self.idle.actions.land()
-                    self.feedback.enter("land")
-                self.settings.save()
+                    areas = available()
+                    area = screen_for(self.pos(), self.size(), areas) or (areas[0] if areas else None)
+                    edge = snap_edge(self.pos(), self.size(), area) if (self.settings.edge_dock and area) else None
+                    if edge is not None:
+                        if self.idle:
+                            self.idle.actions.cancel()
+                        self.feedback.enter("idle")
+                        self.dock.dock(edge, animate=True, peek=1.0)
+                        self.settings.save()
+                    elif self.idle and self.idle.actions.run.gait:
+                        self.idle.actions.run.gait.release()
+                        self.idle.timer.start(1)
+                        self.settings.save()
+                    else:
+                        if self.idle:
+                            self.idle.actions.land()
+                        self.feedback.enter("land")
+                        self.settings.save()
             elif ((event.globalPosition().toPoint()-self.press_point).manhattanLength()
                   < QApplication.startDragDistance() and self.pointer.hit(event.position())):
                 self.voice.click(event.timestamp() or time.monotonic_ns() // 1_000_000)
@@ -267,6 +342,8 @@ def main():
     wardrobe_test = "--verify-wardrobe" in sys.argv
     checks.add("--verify-actions")
     action_test = "--verify-actions" in sys.argv
+    checks.add("--verify-edge")
+    edge_test = "--verify-edge" in sys.argv
     testing = bool(checks.intersection(sys.argv))
     manager = "--verify-manager" in sys.argv
     if stress or endurance:
@@ -276,6 +353,9 @@ def main():
         isolated = tempfile.TemporaryDirectory(dir=folder)
     if action_test:
         folder = folder / 'action-check'
+        folder.mkdir(parents=True, exist_ok=True)
+    if edge_test:
+        folder = folder / 'edge-check'
         folder.mkdir(parents=True, exist_ok=True)
     if manager:
         folder = folder / "manager-check"
@@ -372,6 +452,9 @@ def main():
     if action_test:
         from action_check import start as check_actions
         check_actions(pet, folder)
+    if edge_test:
+        from edge_check import start as check_edge
+        check_edge(pet, folder)
     pet.show()
     if not testing and "--settings" in sys.argv:
         pet.open_panel(2)
