@@ -4,6 +4,7 @@ import random
 from itertools import cycle
 from concurrent.futures import ThreadPoolExecutor
 from landing import lift, loop, BASE, Recovery
+from run_motion import DragRun
 
 from PySide6.QtGui import QPixmap
 
@@ -45,6 +46,7 @@ class Actions:
         self.rotation = cycle(IDLE_ROTATION)
         self.blinks = cycle(BLINKS)
         self.eyes = read_json(folder/'eyes.json', {})
+        self.run = DragRun(idle)
         self.reset()
 
     def release_work(self):
@@ -53,6 +55,7 @@ class Actions:
             self.recovery = None
 
     def reset(self):
+        self.run.cancel()
         self.release_work()
         self.active = None
         self.beat = None
@@ -91,6 +94,7 @@ class Actions:
         return self.begin(key)
 
     def begin(self, key, manual=False):
+        self.run.cancel()
         self.manual = manual
         a = self.idle
         self.release_work()
@@ -127,14 +131,21 @@ class Actions:
     def cancel(self):
         self.manual = False
         self.release_work()
-        if self.active:
-            self.beat = None
-            self.origin = max(0, self.idle.slot)
-            self.active = None
-            self.index = -1
-            self.idle.pet.picture = self.idle.frames[0]
-            self.idle.pet.update()
-            self.idle.changed.emit()
+        if self.run.gait:
+            # Run frames have their own cadence. Restart the A01 time base.
+            self.run.cancel()
+            self.idle.clock.start()
+            self.idle.slot = -1
+        elif not self.active:
+            self.defer(max(0, self.idle.slot)-self.origin)
+            return
+        self.beat = None
+        self.origin = max(0, self.idle.slot)
+        self.active = None
+        self.index = -1
+        self.idle.pet.picture = self.idle.frames[0]
+        self.idle.pet.update()
+        self.idle.changed.emit()
         self.defer(max(0,self.idle.slot)-self.origin)
 
     def resting(self, local):

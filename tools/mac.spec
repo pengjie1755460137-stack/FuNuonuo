@@ -10,7 +10,8 @@ portrait = 'work/red'
 a = Analysis([str(root/'funuonuo.py')],
              binaries=[(str(root/"work/voice.dylib"), "."), (str(root/"work/glass.dylib"), "."), (str(root/"work/landing.dylib"), ".")],
              datas=[(str(root/"work/voices"/(key+".wav")), "voices") for key in NORMAL + PROTEST] + [(str(root/'CHANGELOG.md'), '.'), (str(root/portrait/'正面.png'), portrait),
-                    (str(root/'work/idle'), 'idle'), (str(root/'work/actions'), 'actions')])
+                    (str(root/'work/idle'), 'idle'), (str(root/'work/actions'), 'actions'),
+                    (str(root/'work/run'), 'run')])
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name='弗糯糯', console=False)
 coll = COLLECT(exe, a.binaries, a.datas, name='弗糯糯')

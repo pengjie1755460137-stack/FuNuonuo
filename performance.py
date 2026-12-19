@@ -106,7 +106,8 @@ class Performance(QObject):
         return rate(self.mode, self.source, fps)
 
     def target(self, fps):
-        return rate(self.mode, self.source, fps, self.pet.feedback.state != 'idle')
+        busy = self.pet.feedback.state != 'idle' or self.pet.offset is not None
+        return rate(self.mode, self.source, fps, busy)
 
 
 def mark(pet):
@@ -117,9 +118,12 @@ def metrics(pet, previous):
     now, cpu, frames = mark(pet)
     dt = max(now - previous[0], 0.001)
     idle = pet.idle
+    gait = idle.actions.run.gait
+    action = gait.state if gait else idle.actions.active or pet.feedback.state
+    fps = (0 if gait.state == 'hold' else 48) if gait else idle.meta['fps']
     return dict(mode=pet.performance.mode, uptime_s=int(now-pet.performance.started),
                 cpu_pct=round(100*(cpu-previous[1])/dt, 2), rss_mib=resident(),
                 painted_fps=round((frames-previous[2])/dt, 1),
                 cache_mib=round(sum(f.width()*f.height()*f.depth() for f in idle.frames)/8/2**20, 1),
-                visible=pet.isVisible(), action=idle.actions.active or pet.feedback.state, fallback=idle.failed,
-                target_fps=pet.performance.target(idle.meta['fps']) if idle.timer.isActive() else 0)
+                visible=pet.isVisible(), action=action, fallback=idle.failed,
+                target_fps=pet.performance.target(fps) if idle.timer.isActive() else 0)

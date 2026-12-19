@@ -1,0 +1,193 @@
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from PySide6.QtCore import Qt, QEvent, QPoint
+from PySide6.QtGui import QMouseEvent, QPixmap
+from PySide6.QtWidgets import QApplication
+
+from funuonuo import Pet
+from idle import CACHE
+from run_motion import Gait, advance, speed_for
+from run_rig import cadence, stride
+from preferences import read_settings
+
+
+class TrajectoryTests(unittest.TestCase):
+    def test_speed_inverse_and_cap(self):
+        for i in range(11):
+            u = i / 10
+            self.assertAlmostEqual(speed_for(stride(u)*cadence(u)), u)
+            self.assertAlmostEqual(advance(.25, stride(u)*.05, u, u, .1), .30)
+        self.assertEqual(speed_for(1e6), 1.)
+        self.assertLessEqual(advance(0., 1e6, 1., 1., .01), .02551)
+
+    def test_turn_must_plant_then_pass_through_front(self):
+        for fps in (12, 48):
+            g = Gait(-1, 0.)
+            for n in range(1, fps):
+                g.move(-10, 160, n/fps)
+                g.step(n/fps)
+            self.assertEqual((g.yaw, g.drive), (-1, 1))
+            for dx in [2, -2]*20:
+                g.move(dx, 160, 1.)
+            self.assertEqual(g.direction, -1)
+            sequence = []
+            for n in range(fps, 2*fps):
+                g.move(12, 160, n/fps)
+                g.step(n/fps)
+                sequence.append((g.yaw, g.drive))
+                if abs(g.yaw) != 1.:
+                    self.assertEqual(g.drive, 0.)
+            self.assertIn((-1., 0.), sequence)
+            self.assertIn((0., 0.), sequence)
+            self.assertEqual(sequence[-1], (1., 1.))
+
+    def test_pause_restart_brake_and_rapid_reversals(self):
+        g = Gait(1, 0.)
+        for i in range(1, 60):
+            g.move(5, 200, i/50)
+            g.step(i/50)
+        g.step(1.28)
+        self.assertEqual(g.state, 'run')
+        for i in range(65, 90):
+            g.step(i/50)
+        self.assertEqual((g.state, g.drive, g.yaw), ('hold', 0, 1))
+        for i in range(90, 110):
+            g.move(4, 200, i/50)
+            g.step(i/50)
+        self.assertEqual(g.state, 'run')
+        for i in range(110, 140):
+            g.move(20 if i%2 else -20, 200, i/50)
+            g.step(i/50)
+        g.release()
+        for i in range(140, 156):
+            g.step(i/50)
+        self.assertEqual((g.state, g.yaw, g.drive), ('idle', 0, 0))
+
+    def test_release_in_flight_and_during_pivot(self):
+        for stop in range(1, 100):
+            g = Gait(1, 0.)
+            for i in range(1, stop+1):
+                g.move(10 if i < 40 else -10, 160, i/48)
+                g.step(i/48)
+            g.release()
+            for i in range(stop+1, stop+16):
+                g.step(i/48)
+            self.assertEqual(g.state, 'idle')
+
+
+@unittest.skipUnless((CACHE.parent/'run/left.json').exists(), 'run artwork required')
+class WindowRunTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name)/'window.json'
+        self.p = p = Pet(idle_folder=CACHE, settings_path=self.path)
+        self.addCleanup(p.hide)
+        self.addCleanup(p.menu.hide)
+        self.clips = p.idle.actions
+        self.runner = self.clips.run
+        p.idle.frames = [QPixmap(str(CACHE/'000.webp'))]*120
+        p.show()
+        p.move(300, 230)
+        p.idle.ready.stop()
+        p.idle.begin()
+
+    def send(self, kind, dx=0, dy=0, button=Qt.LeftButton):
+        p = self.p
+        pos = p.rect().center()+QPoint(dx,dy)
+        held = Qt.NoButton if kind == QEvent.MouseButtonRelease else button
+        self.app.sendEvent(p, QMouseEvent(kind, pos, p.mapToGlobal(pos),
+                           Qt.NoButton if kind == QEvent.MouseMove else button,
+                           held, Qt.NoModifier))
+
+    def drag(self, x=30, y=0):
+        self.send(QEvent.MouseButtonPress)
+        self.send(QEvent.MouseMove, x, y)
+
+    def test_direction_lock_release_click_and_save(self):
+        self.clips.play('I05')
+        self.drag(-24, -24)
+        self.assertFalse(self.clips.active)
+        self.assertEqual(self.runner.gait.direction, -1)
+        self.assertFalse(self.clips.manual_play('A02'))
+        self.send(QEvent.MouseMove, 0, 120)
+        self.assertTrue(self.runner.gait)
+        dest = self.p.pos()
+        self.send(QEvent.MouseButtonRelease)
+        self.assertEqual(read_settings(self.path)[2], dest)
+        self.assertFalse(self.runner.gait.held)
+        self.assertEqual(self.p.voice.count, 0)
+        self.send(QEvent.MouseButtonPress)
+        self.send(QEvent.MouseButtonRelease)
+        self.assertIsNone(self.runner.gait)
+        self.assertEqual((self.clips.active, self.p.voice.count), ('A02', 1))
+        self.drag(20, 31)
+        self.send(QEvent.MouseMove, -110, 0)
+        self.assertIsNone(self.runner.gait)
+        self.assertEqual((self.clips.active, self.p.voice.count), ('A03a', 0))
+
+    def test_edge_uses_window_not_pointer(self):
+        p = self.p
+        p.move(0, 190)
+        self.drag(-18, 0)
+        g = self.runner.gait
+        for _ in range(4):
+            self.send(QEvent.MouseMove, -40, 0)
+            g.step(g.last+.06)
+        g.step(g.last+.12)
+        self.assertEqual((p.x(), g.distance, g.state), (0, 0, 'hold'))
+
+    def test_stop_on_lock_through_menu_and_capture_loss(self):
+        p = self.p
+        self.drag()
+        p.settings.set_locked(True)
+        self.assertIsNone(self.runner.gait)
+        origin = p.pos()
+        self.drag()
+        self.assertEqual(p.pos(), origin)
+        self.send(QEvent.MouseButtonRelease)
+        p.settings.set_locked(False)
+        self.drag()
+        self.send(QEvent.MouseButtonPress, -150, 0, Qt.RightButton)
+        self.assertTrue(p.menu.isVisible())
+        self.assertIsNone(self.runner.gait)
+        p.menu.hide()
+        for event in (QEvent.UngrabMouse, QEvent.WindowDeactivate):
+            self.drag()
+            self.assertIsNotNone(self.runner.gait)
+            self.app.sendEvent(p, QEvent(event))
+            self.assertIsNone(p.offset)
+            self.assertIsNone(self.runner.gait)
+        self.drag()
+        with patch.object(p, 'can_hide', return_value=True):
+            p.settings.set_through(True)
+        self.assertIsNone(p.offset)
+        self.assertIsNone(self.runner.gait)
+
+    def test_absent_art_falls_back_to_lift(self):
+        with patch('run_motion.Rig', side_effect=OSError):
+            self.drag()
+        self.assertEqual(self.clips.active, 'A03a')
+        self.assertIsNone(self.runner.gait)
+
+    def test_hide_and_disable(self):
+        self.drag()
+        self.p.idle.enable(False)
+        self.assertIsNone(self.runner.gait)
+        self.assertIsNone(self.p.offset)
+        self.send(QEvent.MouseButtonRelease)
+        self.assertEqual(self.p.feedback.state, 'idle')
+        self.p.hide()
+        self.assertFalse(self.p.idle.timer.isActive())
+        self.assertIsNone(self.p.offset)
+
+
+if __name__ == '__main__':
+    unittest.main()

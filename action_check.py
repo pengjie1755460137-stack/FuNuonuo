@@ -25,7 +25,7 @@ def start(pet, folder):
 
     def drag():
         press()
-        send(QEvent.MouseMove, Qt.LeftButton, QPoint(-24,-20))
+        send(QEvent.MouseMove, Qt.LeftButton, QPoint(-20,-24))
 
     def release():
         send(QEvent.MouseButtonRelease, Qt.NoButton)

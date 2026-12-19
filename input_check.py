@@ -50,29 +50,35 @@ def start(pet):
                 results[key+'_target'] = target(pos) == number(window(int(expected.winId())))
         under.hide()
         home = pet.pos()
+        # Warm up Qt's image writer before sampling a sub-second spring.
+        pet.grab().save(str(out/'front.png'))
         send(QEvent.MouseButtonPress, center)
         send(QEvent.MouseMove, center + QPoint(1,0))
         send(QEvent.MouseButtonRelease, center)
-        yield 90
-        pet.grab().save(str(out/'compression.png'))
+        yield max(1, 90-pet.feedback.clock.elapsed())
+        compressed = pet.grab()
+        results['compression_ms'] = pet.feedback.clock.elapsed()
         results['compression'] = pet.feedback.to_source.m22() > 1.025 and pet.pos()==home
-        yield 220
+        yield max(1, 310-pet.feedback.clock.elapsed())
         results['tap'] = pet.feedback.state == 'tap' and pet.pos()==home
-        pet.grab().save(str(out/'tap.png'))
+        rebound = pet.grab()
+        results['rebound_ms'] = pet.feedback.clock.elapsed()
         results['rebound'] = pet.feedback.to_source.m22() < .995
+        compressed.save(str(out/'compression.png'))
+        rebound.save(str(out/'tap.png'))
         send(QEvent.MouseButtonPress, center)
-        send(QEvent.MouseMove, center-QPoint(42,38))
+        send(QEvent.MouseMove, center-QPoint(38,42))
         yield 450
         pet.pointer.update_point(corner)
         results['capture'] = not pet.pointer.passthrough
-        results['held'] = pet.feedback.state=='held' and pet.pos()==home-QPoint(42,38)
+        results['held'] = pet.feedback.state=='held' and pet.pos()==home-QPoint(38,42)
         results['spring_cancelled'] = pet.feedback.to_source.isIdentity()
         pet.grab().save(str(out/'held.png'))
         send(QEvent.MouseButtonRelease,center)
         results['land'] = pet.feedback.state == 'land'
         yield 70
         send(QEvent.MouseButtonPress,center)
-        send(QEvent.MouseMove,center+QPoint(20,20))
+        send(QEvent.MouseMove,center+QPoint(18,20))
         results['interrupt'] = pet.feedback.state=='lift'
         send(QEvent.MouseButtonRelease,center)
         yield 420
@@ -83,6 +89,50 @@ def start(pet):
         pet.reset_action.trigger()
         yield 100
         results['reset'] = pet.pos()==home
+        run = pet.idle.actions.run
+        pet.move(QApplication.primaryScreen().availableGeometry().center()-center)
+        origin = pet.pos()
+        send(QEvent.MouseButtonPress, center)
+        send(QEvent.MouseMove, center+QPoint(14, 14))
+        results['horizontal_start'] = bool(run.gait and run.gait.held)
+        yield 45
+        pet.grab().save(str(out/'start.png'))
+        for i in range(18):
+            send(QEvent.MouseMove, center+QPoint(4, 0))
+            yield 20
+        results['right'] = (run.gait.state == 'run' and run.gait.yaw == 1
+                            and pet.pos() == origin + QPoint(86,14))
+        pet.grab().save(str(out/'run-right.png'))
+        send(QEvent.MouseMove, center-QPoint(3, 0))
+        results['jitter'] = run.gait.direction == 1
+        turns = []
+        for i in range(25):
+            send(QEvent.MouseMove, center-QPoint(6, 0))
+            yield 20
+            turns.append(run.gait.yaw)
+            if turns[-1] == 0:
+                pet.grab().save(str(out/'pivot.png'))
+        results['turn'] = 0 in turns and turns[-1] == -1 and run.gait.state == 'run'
+        pet.grab().save(str(out/'run-left.png'))
+        yield 335
+        results['hold'] = run.gait.state == 'hold' and pet.offset is not None
+        pet.grab().save(str(out/'side.png'))
+        for i in range(12):
+            send(QEvent.MouseMove, center-QPoint(5, 0))
+            yield 20
+        results['restart'] = run.gait.state == 'run'
+        stopped = pet.pos()
+        send(QEvent.MouseButtonRelease, center)
+        yield 55
+        results['brake'] = run.gait.state == 'brake' and pet.offset is None
+        pet.grab().save(str(out/'brake.png'))
+        yield 320
+        results['stopped'] = (pet.pos() == stopped and not run.gait and pet.voice.count == 0
+                              and not pet.idle.actions.active and pet.idle.timer.isActive())
+        pet.grab().save(str(out/'returned.png'))
+        send(QEvent.MouseButtonPress, center)
+        send(QEvent.MouseButtonRelease, center)
+        results['wave_after_run'] = pet.idle.actions.active == 'A02' and pet.voice.count == 1
         results['end_slot'] = pet.idle.slot
 
     checks = sequence()

@@ -189,6 +189,8 @@ class WindowSettings(QObject):
         self.apply_level()
 
     def set_locked(self, enabled):
+        if enabled:
+            self.pet.cancel_gesture()
         self.locked = enabled
         self.lock_action.setChecked(enabled)
         self.save()
@@ -199,8 +201,7 @@ class WindowSettings(QObject):
         self.pass_action.setChecked(self.through)
         if p.isVisible():
             if self.through:
-                p.offset = None
-                p.feedback.enter("idle")
+                p.cancel_gesture()
                 p.pointer.timer.stop()
                 p.pointer.apply(True)
             else:

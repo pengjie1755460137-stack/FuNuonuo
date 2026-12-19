@@ -281,7 +281,7 @@ class Panel(QWidget):
         self.report = dict(version=QApplication.applicationVersion(), **data)
         rss = '不可用' if data['rss_mib'] is None else f"{data['rss_mib']:.1f} MiB"
         h, rest = divmod(data['uptime_s'], 3600)
-        self.stats.setText(f"CPU  {data['cpu_pct']:.2f}%     内存  {rss}     待机  {data['painted_fps']:.1f} fps\n"
+        self.stats.setText(f"CPU  {data['cpu_pct']:.2f}%     内存  {rss}     绘制  {data['painted_fps']:.1f} fps\n"
                            f"帧缓存  {data['cache_mib']} MiB     已运行  {h:02}:{rest//60:02}:{rest%60:02}")
         self.export.setEnabled(True)
 
@@ -327,6 +327,7 @@ class Panel(QWidget):
                     'quality': '按素材原帧率播放。内置红衣待机为 24 fps，每轮 5 秒。'}[perf.mode]
             self.hint.setText(hint if perf.saved else '保存失败，当前模式仅本次有效。')
         self.status.setText('已暂停' if not p.isVisible() else
+                            '拖动 · 侧身跟跑' if p.idle and p.idle.actions.run.gait else
                             f"{p.idle.actions.active or p.idle.meta['action']} · 待机 {perf.idle_rate(p.idle.meta['fps'])} fps" if p.idle and p.idle.frames and p.idle.enabled else '静态显示')
         self.scale.sync(p.settings.scale)
         self.opacity.sync(p.settings.opacity)

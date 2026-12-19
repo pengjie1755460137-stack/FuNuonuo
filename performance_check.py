@@ -110,11 +110,16 @@ def start(pet, folder, endurance):
             dest = origin
             send(QEvent.MouseButtonPress, Qt.LeftButton, Qt.LeftButton, origin)
             if i%2:
-                dest = origin + (QPoint(-40,-30) if i%4 == 1 else QPoint(40,30))
+                # Exercise both axes of the real drag gesture in pairs.
+                delta = QPoint(40,30) if i%8 < 4 else QPoint(30,40)
+                dest = origin - delta if i%4 == 1 else origin + delta
                 send(QEvent.MouseMove, Qt.NoButton, Qt.LeftButton, dest)
             send(QEvent.MouseButtonRelease, Qt.LeftButton, Qt.NoButton, dest)
             assert pet.offset is None and pet.pos() == dest
-            assert pet.feedback.state == ('land' if i%2 else 'tap')
+            if i%2 and i%8 < 4:
+                assert idle.actions.run.gait and not idle.actions.run.gait.held
+            else:
+                assert pet.feedback.state == ('land' if i%2 else 'tap')
             report['gestures'] = i+1
             yield 5
         yield 1000

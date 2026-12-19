@@ -226,12 +226,15 @@ class Idle(QObject):
         self.changed.emit()
 
     def stop(self):
+        if self.actions.run.gait:
+            self.pet.cancel_gesture()
         self.actions.reset()
         self.ready.stop()
         self.timer.stop()
         self.release.start(15000)
 
     def trim(self):
+        self.actions.run.trim()
         if not self.enabled or not self.pet.isVisible():
             self.pet.picture = self.still
             self.pet.update()
@@ -275,6 +278,9 @@ class Idle(QObject):
 
     def tick(self):
         if not self.frames:
+            return
+        if self.actions.run.gait:
+            self.actions.run.tick()
             return
         elapsed = self.clock.nsecsElapsed()
         fps = self.meta['fps']

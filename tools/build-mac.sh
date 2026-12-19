@@ -15,6 +15,7 @@ clang -O2 -dynamiclib -fobjc-arc -framework AppKit -framework QuartzCore tools/g
 clang -O2 -dynamiclib -fobjc-arc -framework AVFoundation -framework Foundation tools/voice.m -o work/voice.dylib
 .venv/bin/python tools/prepare_voices.py
 .venv/bin/python tools/prepare_actions.py
+.venv/bin/python tools/prepare_run.py
 QT_QPA_PLATFORM=offscreen .venv/bin/python -m unittest discover -s tests
 .venv/bin/python -m PyInstaller --distpath "$dest" --log-level WARN tools/mac.spec
 .venv/bin/python tools/archive_mac.py "$version"

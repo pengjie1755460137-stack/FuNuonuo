@@ -10,7 +10,7 @@ from glass import GlassMenu
 from actions import CATALOG, CATEGORIES
 log = logging.getLogger("pet")
 
-from PySide6.QtCore import QPoint, Qt, QStandardPaths
+from PySide6.QtCore import QEvent, QPoint, Qt, QStandardPaths
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMessageBox, QWidget, QSystemTrayIcon
 
@@ -19,7 +19,7 @@ from idle import CACHE, Idle
 from performance import Performance
 from interaction import Feedback, PointerFilter
 
-VERSION = "0.0.22"
+VERSION = "0.0.23"
 PORTRAIT = Path(__file__).resolve().parent / "work/red/正面.png"
 
 
@@ -45,6 +45,7 @@ class Pet(QWidget):
         self.pointer = PointerFilter(self)
         self.probe = None
         self.offset = None
+        self.dragged = False
         self.menu = GlassMenu(self)
         self.updates = None
         self.panel = self.tray = self.login = self.log_dir = None
@@ -157,11 +158,32 @@ class Pet(QWidget):
         if self.probe and self.idle.slot >= 0:
             self.probe.record(self.idle.slot)
 
+    def cancel_gesture(self):
+        captured = self.offset is not None and self.dragged
+        self.offset = None
+        if self.idle and (captured or self.idle.actions.run.gait):
+            self.idle.actions.cancel()
+        if captured:
+            self.settings.save()
+        self.feedback.enter('idle')
+
+    def event(self, event):
+        if (event.type() in (QEvent.UngrabMouse, QEvent.WindowDeactivate)
+                and getattr(self, 'offset', None) is not None):
+            self.cancel_gesture()
+        return super().event(event)
+
     def mousePressEvent(self, event):
         point = event.globalPosition().toPoint()
+        if event.button() == Qt.RightButton and self.offset is not None:
+            self.cancel_gesture()
+            self.menu.popup(point)
+            return
         if self.settings.through or not self.pointer.hit(event.position()):
             return
         self.pointer.apply(False)
+        if self.idle and self.idle.actions.run.gait:
+            self.cancel_gesture()
         if event.button() == Qt.LeftButton:
             self.press_point = point
             self.dragged = False
@@ -175,30 +197,51 @@ class Pet(QWidget):
             self.menu.popup(point)
 
     def mouseMoveEvent(self, event):
-        if self.offset is None or not event.buttons() & Qt.LeftButton:
+        if self.offset is None:
+            return
+        if not event.buttons() & Qt.LeftButton:
+            self.cancel_gesture()
             return
         point = event.globalPosition().toPoint()
         if self.settings.locked:
             return
-        if not self.dragged:
-            if (point - self.press_point).manhattanLength() < QApplication.startDragDistance():
+        first = not self.dragged
+        if first:
+            delta = point - self.press_point
+            if delta.manhattanLength() < QApplication.startDragDistance():
                 return
             self.voice.reset()
             self.dragged = True
-            if self.idle:
-                self.idle.actions.lift()
-            self.feedback.enter("lift")
+        old_x = self.x()
         screen = QApplication.screenAt(point)
         if screen:
             self.move(fit_position(point - self.offset, self.size(), screen.availableGeometry()))
+        clips = self.idle.actions if self.idle else None
+        if first:
+            if (clips and abs(delta.x()) >= abs(delta.y())
+                    and clips.run.begin(delta.x())):
+                return
+            if clips:
+                clips.lift()
+            self.feedback.enter("lift")
+        elif clips and clips.run.gait:
+            gait = clips.run.gait
+            dx = self.x() - old_x
+            gait.move(dx, self.height(), time.monotonic())
+            if dx and gait.state == 'hold' and self.idle.timer.remainingTime() > 15:
+                self.idle.timer.start(1)
 
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.LeftButton and self.offset is not None:
             self.offset = None
             if self.dragged:
-                if self.idle:
-                    self.idle.actions.land()
-                self.feedback.enter("land")
+                if self.idle and self.idle.actions.run.gait:
+                    self.idle.actions.run.gait.release()
+                    self.idle.timer.start(1)
+                else:
+                    if self.idle:
+                        self.idle.actions.land()
+                    self.feedback.enter("land")
                 self.settings.save()
             elif ((event.globalPosition().toPoint()-self.press_point).manhattanLength()
                   < QApplication.startDragDistance() and self.pointer.hit(event.position())):
