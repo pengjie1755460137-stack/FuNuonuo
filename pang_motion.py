@@ -9,9 +9,9 @@ from PySide6.QtGui import QImage, QPixmap
 
 FPS = 24
 INTERVAL = 5.0
-INTRO = 0.45
-CHIP_DUR = 2.05
-OUTRO = 0.62
+INTRO = 0.65
+CHIP_DUR = 2.85
+OUTRO = 0.85
 CHIP_CHOICES = (4, 5)
 ROOT = Path(__file__).resolve().parent
 LIBRARY = (ROOT if getattr(sys, 'frozen', False) else ROOT/'work')/'pang.dylib'
@@ -71,7 +71,7 @@ class Timeline:
         if ct < 0 or ct >= self.chips * CHIP_DUR:
             return False
         u = ct % CHIP_DUR
-        return 0.55 < u < 1.98
+        return 0.78 < u < 2.76
 
     def pose(self, now, busy=False):
         if busy:

@@ -8,13 +8,16 @@ from runtime import Instance, begin_log
 from settings_panel import Panel
 from glass import GlassMenu
 from actions import (CATALOG, CATEGORIES, CLICK_FURIOUS, CLICK_NORMAL,
-                     CLICK_PROTEST, IDLE_AUTO, IDLE_MODES, IDLE_REST,
-                     MENU_INTERACTIVE)
+                     CLICK_PROTEST, IDLE_AUTO, IDLE_INTERVAL_DEFAULT,
+                     IDLE_INTERVAL_MAX, IDLE_INTERVAL_MIN, IDLE_MODES,
+                     IDLE_REST, MENU_INTERACTIVE)
+from window_controls import IdleIntervalControl
 log = logging.getLogger("pet")
 
 from PySide6.QtCore import QEvent, QPoint, Qt, QStandardPaths
 from PySide6.QtGui import QActionGroup, QCursor, QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import QApplication, QMessageBox, QWidget, QSystemTrayIcon
+from PySide6.QtWidgets import (QApplication, QMessageBox, QSystemTrayIcon,
+                               QWidget, QWidgetAction)
 
 from preferences import WindowSettings, available, fit_position, home, restore, screen_for
 from edge_dock import EdgeDock, edge_x, inward_delta, pull_threshold, snap_edge
@@ -22,7 +25,7 @@ from idle import CACHE, Idle
 from performance import Performance
 from interaction import Feedback, PointerFilter
 
-VERSION = "0.0.38"
+VERSION = "0.0.39"
 PORTRAIT = Path(__file__).resolve().parent / "work/red/正面.png"
 
 
@@ -63,7 +66,7 @@ class Pet(QWidget):
         self.idle_mode_group = QActionGroup(self)
         self.idle_mode_group.setExclusive(True)
         self.idle_mode_items = {}
-        idle_submenu = self.motion_menu.addMenu("待机")
+        self.idle_submenu = idle_submenu = self.motion_menu.addMenu("待机")
         for mode, title in IDLE_MODES:
             act = idle_submenu.addAction(title, lambda checked=False, m=mode: self.idle.actions.set_idle_mode(m))
             act.setCheckable(True)
@@ -71,6 +74,13 @@ class Pet(QWidget):
             self.idle_mode_items[mode] = act
             if mode == IDLE_REST:
                 idle_submenu.addSeparator()
+        idle_submenu.addSeparator()
+        initial_interval = self.idle.actions.idle_interval if self.idle else IDLE_INTERVAL_DEFAULT
+        self.idle_interval_control = IdleIntervalControl(IDLE_INTERVAL_MIN, IDLE_INTERVAL_MAX, initial_interval)
+        self.idle_interval_control.changed.connect(self._set_idle_interval)
+        self.idle_interval_action = QWidgetAction(idle_submenu)
+        self.idle_interval_action.setDefaultWidget(self.idle_interval_control)
+        idle_submenu.addAction(self.idle_interval_action)
         click_submenu = self.motion_menu.addMenu("点击回应")
         for key in (*CLICK_NORMAL, CLICK_PROTEST, CLICK_FURIOUS):
             if key == CLICK_PROTEST:
@@ -102,6 +112,10 @@ class Pet(QWidget):
     def can_hide(self):
         return bool(self.tray and self.tray.isVisible() and QSystemTrayIcon.isSystemTrayAvailable())
 
+    def _set_idle_interval(self, seconds):
+        if self.idle and seconds != self.idle.actions.idle_interval:
+            self.idle.actions.set_idle_interval(seconds)
+
     def sync_motion_menu(self):
         self.motion_menu.menuAction().setVisible(not self.idle or self.idle.uses_outfit)
         enabled = bool(self.idle and self.idle.actions.playable())
@@ -110,6 +124,9 @@ class Pet(QWidget):
             current = self.idle.actions.idle_mode
             if current in self.idle_mode_items:
                 self.idle_mode_items[current].setChecked(True)
+        if self.idle and hasattr(self, 'idle_interval_control'):
+            self.idle_interval_control.sync(self.idle.actions.idle_interval)
+            self.idle_interval_control.setEnabled(enabled)
 
     def sync_visibility(self):
         self.sync_motion_menu()

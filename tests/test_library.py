@@ -1,12 +1,15 @@
 import tempfile
 from pathlib import Path
 import unittest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QWidgetAction
 from PySide6.QtGui import QPixmap
-from actions import (CATALOG, CATEGORIES, IDLE_AUTO, IDLE_MODES, IDLE_REST,
-                     MENU_INTERACTIVE, matches_category)
+from actions import (CATALOG, CATEGORIES, IDLE_AUTO, IDLE_INTERVAL_DEFAULT,
+                     IDLE_MODES, IDLE_REST, MENU_INTERACTIVE, matches_category)
 from funuonuo import Pet, PORTRAIT
 from idle import CACHE
+from window_controls import IdleIntervalControl
 
 
 @unittest.skipUnless(PORTRAIT.exists() and (CACHE.parent/'actions/actions.json').exists(),
@@ -85,6 +88,32 @@ class LibraryTests(unittest.TestCase):
         self.assertTrue(self.pet.panel.resources.isVisible())
         self.pet.panel.section_button.click()
         self.assertTrue(self.ui.isVisible())
+
+    def test_idle_interval_control_in_submenu(self):
+        p = self.pet
+        idle_menu = p.motion_menu.actions()[0].menu()
+        widget_actions = [a for a in idle_menu.actions() if isinstance(a, QWidgetAction)]
+        self.assertEqual(len(widget_actions), 1)
+        ctrl = widget_actions[0].defaultWidget()
+        self.assertIsInstance(ctrl, IdleIntervalControl)
+        self.assertEqual(ctrl.slider.value(), IDLE_INTERVAL_DEFAULT)
+        self.assertEqual(ctrl.field.value(), IDLE_INTERVAL_DEFAULT)
+        # Slider drag updates model and spinbox.
+        ctrl.slider.setValue(42)
+        self.assertEqual(self.clips.idle_interval, 42)
+        self.assertEqual(ctrl.field.value(), 42)
+        # Direct keyboard input commits valid value and clamps out-of-range inputs.
+        for typed, expected in (('88', 88), ('3', 5), ('200', 120)):
+            ctrl.field.setFocus()
+            ctrl.field.selectAll()
+            QTest.keyClicks(ctrl.field, typed)
+            QTest.keyClick(ctrl.field, Qt.Key_Return)
+            self.assertEqual(self.clips.idle_interval, expected, typed)
+            self.assertEqual(ctrl.slider.value(), expected, typed)
+            self.assertEqual(ctrl.field.value(), expected, typed)
+        # Mode items remain strictly unaffected.
+        self.assertEqual([a.text() for a in idle_menu.actions() if a.text()],
+                         [t for _, t in IDLE_MODES])
 
     def test_hidden_and_custom(self):
         self.pet.hide()

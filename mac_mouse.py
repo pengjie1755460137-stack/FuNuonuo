@@ -5,6 +5,8 @@ lib = c.CDLL('/usr/lib/libobjc.A.dylib')
 ptr = c.c_void_p
 lib.sel_registerName.argtypes = [c.c_char_p]
 lib.sel_registerName.restype = ptr
+lib.objc_getClass.argtypes = [c.c_char_p]
+lib.objc_getClass.restype = ptr
 
 
 def message(name, result, *args):
@@ -31,3 +33,13 @@ class MacMouse:
 
 set_level = message('setLevel:', None, c.c_long)
 get_level = message('level', c.c_long)
+_shared_app = message('sharedApplication', ptr)
+_activate_app = message('activateIgnoringOtherApps:', None, c.c_bool)
+
+
+def activate_app():
+    cls = lib.objc_getClass(b'NSApplication')
+    if cls:
+        app = _shared_app(cls)
+        if app:
+            _activate_app(app, True)

@@ -4,8 +4,9 @@ import time
 import traceback
 from PySide6.QtCore import QEvent, QPoint, QTimer, Qt
 from PySide6.QtGui import QMouseEvent
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
-from actions import CLICK_NORMAL
+from actions import CLICK_NORMAL, COUNTS, IDLE_INTERVAL_DEFAULT
 from snapshots import atomic_json
 
 
@@ -110,6 +111,20 @@ def start(pet, folder):
         assert report['idle_mode_menu'] == ['自动轮播','自然呼吸','吃薯片','偷吃大福','掩嘴偷笑','左右寻声','好奇歪头','困到点头']
         assert all(a.isCheckable() for a in group.actions() if a.text())
         group.grab().save(str(folder/'idle.png'))
+        ctrl = pet.idle_interval_control
+        ctrl.slider.setValue(30)
+        yield 40
+        assert clips.idle_interval == 30 and ctrl.field.value() == 30, (clips.idle_interval, ctrl.field.value())
+        ctrl.field.setFocus()
+        ctrl.field.selectAll()
+        QTest.keyClicks(ctrl.field, '45')
+        QTest.keyClick(ctrl.field, Qt.Key_Return)
+        yield 40
+        assert clips.idle_interval == 45 and ctrl.slider.value() == 45, (clips.idle_interval, ctrl.slider.value())
+        ctrl.slider.setValue(IDLE_INTERVAL_DEFAULT)
+        yield 30
+        assert clips.idle_interval == IDLE_INTERVAL_DEFAULT
+        report['idle_interval_menu'] = True
         group.hide()
         group = next(item.menu() for item in pet.motion_menu.actions() if item.text() == '点击回应')
         pet.motion_menu.setActiveAction(group.menuAction())
@@ -163,9 +178,9 @@ def start(pet, folder):
         report['manual_run_drag_interrupt'] = True
         pet.open_panel(2)
         report['menu_entries']=len(pet.motion_items)
-        for key, target in [('E03',34),('I05',30),('I02',29),('I01',38),('I04',58),
+        for key, target in [('E03',46),('I05',30),('I02',29),('I01',38),('I04',58),
                             ('A02',24),('A06',22),('A07',22),('A08',26),('A09',11),('A05',21),('A11',20),('A10',22),
-                            ('E01',37),('E02',22)]:
+                            ('E01',62),('E02',41)]:
             ui.clips[key].click()
             assert clips.active==key
             if key=='I02':
@@ -176,7 +191,7 @@ def start(pet, folder):
             if key=='I02':
                 yield from until(lambda: clips.index>=68)
                 capture('I02-right')
-            yield from until(lambda: not clips.active, 13 if key == 'E03' else 7)
+            yield from until(lambda: not clips.active, max(7, COUNTS[key] / 24 + 6))
             if key=='I02':
                 report['listen_duration'] = round(time.monotonic()-start_at, 3)
                 assert 4.35 < report['listen_duration'] < 4.8
@@ -244,7 +259,7 @@ def start(pet, folder):
                 yield from until(lambda: clips.active is not None)
                 report['rotation'].append(clips.active)
                 assert clips.active == key
-                yield from until(lambda: not clips.active, 13 if key == 'E03' else 7)
+                yield from until(lambda: not clips.active, max(7, COUNTS[key] / 24 + 6))
         if report['backend'] == 'cocoa':
             from click_voice import NORMAL, PROTEST
             voice = pet.voice

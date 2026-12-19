@@ -18,13 +18,13 @@ ACTION_CACHE_LIMIT = 72
 DRAG = ('A03a','A03b','A04')
 COUNTS = {'A03a': 12, 'A03b': 48, 'A04': 24, 'A02': 48, 'A05': 54,
           'A06': 48, 'A07': 54, 'A08': 56, 'A09': 46, 'A10': 60, 'A11': 56,
-          'E01': 96, 'E02': 96, 'E03': 240,
+          'E01': 156, 'E02': 174, 'E03': 348,
           'I01': 72, 'I02': 108, 'I04': 120, 'I05': 84}
 # Category, title, representative frame. Shared by the menu and the library.
 CATEGORIES = ('待机', '点击回应', '互动动作')
 CATALOG = {
-    'E03': ('待机', '吃薯片', 34),
-    'E01': ('待机', '偷吃大福', 37),
+    'E03': ('待机', '吃薯片', 46),
+    'E01': ('待机', '偷吃大福', 62),
     'I05': ('待机', '掩嘴偷笑', 30),
     'I02': ('待机', '左右寻声', 29),
     'I01': ('待机', '好奇歪头', 38),
@@ -37,7 +37,7 @@ CATALOG = {
     'A05': ('点击回应', '气鼓鼓抗议', 21),
     'A11': ('点击回应', '超生气抗议', 20),
     'A10': ('互动动作', '摸头眯眼享受', 22),
-    'E02': ('互动动作', '大吃特吃', 22),
+    'E02': ('互动动作', '大吃特吃', 41),
 }
 MENU_INTERACTIVE = ('A10', 'E03', 'E01', 'E02')
 IDLE_ROTATION = ('I05', 'I02', 'I01', 'I04', 'E01', 'E03')
@@ -55,6 +55,9 @@ IDLE_MODES = (
 )
 IDLE_MODE_KEYS = {k for k, _ in IDLE_MODES}
 IDLE_MODE_LABELS = dict(IDLE_MODES)
+IDLE_INTERVAL_MIN = 5
+IDLE_INTERVAL_MAX = 120
+IDLE_INTERVAL_DEFAULT = 15
 CLICK_NORMAL = ('A02', 'A06', 'A07', 'A08', 'A09')
 CLICK_PROTEST = 'A05'
 CLICK_FURIOUS = 'A11'
@@ -77,6 +80,16 @@ def matches_category(key, category):
     return CATALOG.get(key, (None,))[0] == category
 
 
+def clamp_idle_interval(value):
+    if isinstance(value, bool):
+        return IDLE_INTERVAL_DEFAULT
+    try:
+        num = int(value)
+    except (TypeError, ValueError):
+        return IDLE_INTERVAL_DEFAULT
+    return max(IDLE_INTERVAL_MIN, min(IDLE_INTERVAL_MAX, num))
+
+
 def load_idle_mode(root):
     if not root:
         return IDLE_AUTO
@@ -88,9 +101,22 @@ def load_idle_mode(root):
     return IDLE_AUTO
 
 
-def save_idle_mode(root, mode):
+def load_idle_interval(root):
+    if not root:
+        return IDLE_INTERVAL_DEFAULT
+    prefs = read_json(root / 'idle_mode.json')
+    if isinstance(prefs, dict) and 'interval' in prefs:
+        return clamp_idle_interval(prefs.get('interval'))
+    return IDLE_INTERVAL_DEFAULT
+
+
+def save_idle_prefs(root, mode, interval):
     if root and mode in IDLE_MODE_KEYS:
-        atomic_json(root / 'idle_mode.json', {BUILTIN: mode})
+        atomic_json(root / 'idle_mode.json', {BUILTIN: mode, 'interval': clamp_idle_interval(interval)})
+
+
+def save_idle_mode(root, mode):
+    save_idle_prefs(root, mode, load_idle_interval(root))
 
 
 class Actions:
@@ -102,6 +128,7 @@ class Actions:
         self.auto = True
         root = getattr(getattr(idle, 'library', None), 'root', None)
         self.idle_mode = load_idle_mode(root)
+        self.idle_interval = load_idle_interval(root)
         self.rotation = cycle(IDLE_ROTATION)
         self.blinks = cycle(BLINKS)
         self.eyes = read_json(folder/'eyes.json', {})
@@ -158,7 +185,7 @@ class Actions:
         self.idle_mode = mode
         root = getattr(getattr(self.idle, 'library', None), 'root', None)
         try:
-            save_idle_mode(root, mode)
+            save_idle_prefs(root, mode, self.idle_interval)
         except OSError:
             self.idle.message = '待机模式保存失败，仅本次有效'
         if mode == IDLE_REST:
@@ -171,7 +198,7 @@ class Actions:
             self.defer(max(0, self.idle.slot) - self.origin)
             self.idle.changed.emit()
             return True
-        # Specific idle action selected: play it immediately when possible, then repeat every 5s.
+        # Specific idle action selected: play it immediately when possible, then repeat at idle_interval.
         if self.playable() and self.idle.timer.isActive():
             dock = getattr(self.idle.pet, 'dock', None)
             if dock and dock.docked:
@@ -182,12 +209,22 @@ class Actions:
         self.idle.changed.emit()
         return True
 
+    def set_idle_interval(self, seconds):
+        clamped = clamp_idle_interval(seconds)
+        self.idle_interval = clamped
+        root = getattr(getattr(self.idle, 'library', None), 'root', None)
+        try:
+            save_idle_prefs(root, self.idle_mode, clamped)
+        except OSError:
+            self.idle.message = '待机间隔保存失败，仅本次有效'
+        self.defer(max(0, self.idle.slot) - self.origin)
+        self.idle.changed.emit()
+        return clamped
+
     def defer(self, slot):
-        # Always start spontaneous gestures at the resting pose of A01.
-        if self.idle_mode not in (IDLE_AUTO, IDLE_REST):
-            self.due = (slot // 120 + 1) * 120
-        else:
-            self.due = (slot//120 + random.randint(2, 4))*120
+        # Schedule the next idle gesture after the user-configured interval (5-120s).
+        # Multiples of 5s remain aligned to the 120-frame A01 breathing loop boundary.
+        self.due = slot + self.idle_interval * 24
 
     def available(self):
         a = self.idle

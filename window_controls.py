@@ -1,7 +1,11 @@
 """Theme-independent controls for the light settings surface."""
-from PySide6.QtCore import Qt, QRectF, QSignalBlocker, QSize, Signal
-from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import QCheckBox, QSlider, QSpinBox, QWidget, QHBoxLayout
+import re
+import sys
+
+from PySide6.QtCore import Qt, QRectF, QSignalBlocker, Signal
+from PySide6.QtGui import QColor, QPainter, QPen, QValidator
+from PySide6.QtWidgets import (QApplication, QCheckBox, QHBoxLayout, QLabel,
+                               QSlider, QSpinBox, QVBoxLayout, QWidget)
 
 
 class Switch(QCheckBox):
@@ -57,6 +61,155 @@ class Percent(QWidget):
             item.valueChanged.connect(self.update_value)
         layout.addWidget(self.slider, 1)
         layout.addWidget(self.field)
+
+    def update_value(self, value):
+        self.sync(value)
+        self.changed.emit(value)
+
+    def sync(self, value):
+        for item in (self.slider, self.field):
+            if item.value() != value:
+                with QSignalBlocker(item):
+                    item.setValue(value)
+
+
+MENU_INTERVAL_STYLE = """
+QLabel#intervalTitle {color:#262330; font-size:13px; background:transparent}
+QLabel#intervalBound {color:#766f7a; font-size:11px; background:transparent}
+QSpinBox#intervalField {
+    background:#ffffff; color:#28232a; border:1px solid #c7b5bc;
+    border-radius:6px; font-size:13px; font-weight:600; padding:1px 4px;
+    selection-background-color:#a32f4b; selection-color:#ffffff;
+}
+QSpinBox#intervalField:focus {border:2px solid #a32f4b}
+QSpinBox#intervalField QLineEdit {
+    background:transparent; color:#28232a;
+    selection-background-color:#a32f4b; selection-color:#ffffff;
+}
+QSlider#intervalSlider::groove:horizontal {height:4px; background:#dfd5d9; border-radius:2px}
+QSlider#intervalSlider::sub-page:horizontal {background:#a32f4b; border-radius:2px}
+QSlider#intervalSlider::handle:horizontal {
+    background:#ffffff; border:2px solid #a32f4b;
+    width:12px; margin:-5px 0; border-radius:8px;
+}
+QSlider#intervalSlider::handle:horizontal:disabled {border-color:#b8aeb2; background:#f2eef0}
+"""
+
+
+class _MenuSpinBox(QSpinBox):
+    def __init__(self, low, high):
+        super().__init__()
+        self._low = low
+        self._high = high
+        self.setObjectName('intervalField')
+        self.setRange(low, high)
+        self.setSuffix(' 秒')
+        self.setButtonSymbols(QSpinBox.NoButtons)
+        self.setAlignment(Qt.AlignCenter)
+        self.setKeyboardTracking(False)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setAttribute(Qt.WA_MacShowFocusRect, False)
+
+    def _digits(self, text):
+        raw = text
+        suffix = self.suffix()
+        if suffix and raw.endswith(suffix):
+            raw = raw[:-len(suffix)]
+        return raw.strip()
+
+    def validate(self, text, pos):
+        raw = self._digits(text)
+        if not raw:
+            return (QValidator.Intermediate, text, pos)
+        if not re.fullmatch(r'\d{1,4}', raw):
+            return (QValidator.Invalid, text, pos)
+        val = int(raw)
+        if self._low <= val <= self._high:
+            return (QValidator.Acceptable, text, pos)
+        return (QValidator.Intermediate, text, pos)
+
+    def fixup(self, text):
+        raw = self._digits(text)
+        if not raw or not raw.isdigit():
+            return str(self.value())
+        val = max(self._low, min(self._high, int(raw)))
+        return str(val)
+
+    def valueFromText(self, text):
+        raw = self._digits(text)
+        if raw.isdigit():
+            return max(self._low, min(self._high, int(raw)))
+        return self.value()
+
+    def mousePressEvent(self, event):
+        if sys.platform == 'darwin' and QApplication.platformName() == 'cocoa':
+            try:
+                from mac_mouse import activate_app
+                activate_app()
+            except (OSError, AttributeError):
+                pass
+        win = self.window()
+        if win is not None:
+            win.activateWindow()
+        self.setFocus(Qt.MouseFocusReason)
+        super().mousePressEvent(event)
+        self.selectAll()
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            self.interpretText()
+            self.editingFinished.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
+class IdleIntervalControl(QWidget):
+    changed = Signal(int)
+
+    def __init__(self, low=5, high=120, value=15):
+        super().__init__()
+        self.setObjectName('idleInterval')
+        self.setFixedWidth(212)
+        self.setStyleSheet(MENU_INTERVAL_STYLE)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(12, 6, 12, 8)
+        outer.setSpacing(6)
+        top = QHBoxLayout()
+        top.setContentsMargins(0, 0, 0, 0)
+        top.setSpacing(8)
+        title = QLabel('触发间隔')
+        title.setObjectName('intervalTitle')
+        self.field = _MenuSpinBox(low, high)
+        self.field.setFixedSize(68, 26)
+        self.field.setAccessibleName('待机触发间隔秒数')
+        self.field.setToolTip(f'输入 {low}–{high} 秒后按回车确认')
+        top.addWidget(title)
+        top.addStretch(1)
+        top.addWidget(self.field)
+        bottom = QHBoxLayout()
+        bottom.setContentsMargins(0, 0, 0, 0)
+        bottom.setSpacing(6)
+        lo_lbl = QLabel(f'{low}s')
+        lo_lbl.setObjectName('intervalBound')
+        hi_lbl = QLabel(f'{high}s')
+        hi_lbl.setObjectName('intervalBound')
+        self.slider = QSlider(Qt.Horizontal)
+        self.slider.setObjectName('intervalSlider')
+        self.slider.setRange(low, high)
+        self.slider.setSingleStep(1)
+        self.slider.setPageStep(5)
+        self.slider.setFixedHeight(24)
+        self.slider.setAccessibleName('待机触发间隔滑块')
+        self.slider.setToolTip(f'拖动调整 {low}–{high} 秒')
+        bottom.addWidget(lo_lbl)
+        bottom.addWidget(self.slider, 1)
+        bottom.addWidget(hi_lbl)
+        outer.addLayout(top)
+        outer.addLayout(bottom)
+        self.sync(value)
+        for item in (self.slider, self.field):
+            item.valueChanged.connect(self.update_value)
 
     def update_value(self, value):
         self.sync(value)

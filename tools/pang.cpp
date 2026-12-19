@@ -11,7 +11,7 @@ using namespace std;
 using V = simd_float4;
 using Pixel = simd_uchar4;
 constexpr float PI = 3.14159265f, K = 705.f / 1334.f;
-constexpr float INTRO = 0.45f, CHIP_DUR = 2.05f, OUTRO = 0.62f;
+constexpr float INTRO = 0.65f, CHIP_DUR = 2.85f, OUTRO = 0.85f;
 constexpr int W = 736, H = 800;
 const V ink = {50, 32, 35, 255};
 
@@ -99,11 +99,11 @@ struct Pose {
             return;
         }
 
-        hold = S(.02f, .44f, t) * S(total - .04f, total - .46f, t);
-        bagAlpha = S(.04f, .28f, t) * S(total - .06f, total - .38f, t);
-        bagScale = mix(.82f, 1.f, S(.02f, .45f, t) * S(total - .04f, total - .46f, t));
-        rightActive = (t > .06f && t < total - .06f) ? 1.f : 0.f;
-        leftActive = (t > INTRO - .08f && t < INTRO + bodyLen + .42f) ? 1.f : 0.f;
+        hold = S(.03f, .62f, t) * S(total - .05f, total - .66f, t);
+        bagAlpha = S(.05f, .40f, t) * S(total - .08f, total - .54f, t);
+        bagScale = mix(.82f, 1.f, hold);
+        rightActive = (t > .08f && t < total - .08f) ? 1.f : 0.f;
+        leftActive = (t > INTRO - .10f && t < INTRO + bodyLen + .58f) ? 1.f : 0.f;
 
         float ct = t - INTRO;
         float look = 0.f, expect = 0.f, pull = 0.f;
@@ -118,30 +118,30 @@ struct Pose {
             alt = (chipIdx % 2 == 0) ? 1.f : -1.f;
             varAng = .14f * sinf(float(chipIdx) * 2.1f + .5f);
 
-            reach = S(.00f, .34f, u) * S(.58f, .38f, u);
-            pull = S(.32f, .50f, u) * S(.76f, .52f, u);
-            bring = S(.38f, .72f, u) * S(1.18f, .96f, u);
-            into = S(.68f, .94f, u) * S(1.12f, 1.00f, u);
-            emerge = S(.28f, .50f, u);
-            grip = S(.24f, .38f, u) * S(1.06f, .88f, u);
-            bite = S(.74f, .90f, u) * S(1.10f, .96f, u);
-            open = S(.62f, .78f, u) * S(.96f, .84f, u);
-            scoop = S(.14f, .34f, u) * S(.54f, .40f, u);
-            look = S(.00f, .28f, u) * S(.58f, .36f, u);
-            expect = S(.38f, .68f, u) * S(.94f, .74f, u);
-            bitten = S(.82f, .94f, u);
-            crumbsT = u - .86f;
+            reach = S(.00f, .48f, u) * S(.82f, .54f, u);
+            pull = S(.45f, .70f, u) * S(1.06f, .74f, u);
+            bring = S(.54f, 1.00f, u) * S(1.64f, 1.34f, u);
+            into = S(.95f, 1.30f, u) * S(1.56f, 1.38f, u);
+            emerge = S(.40f, .70f, u);
+            grip = S(.34f, .54f, u) * S(1.48f, 1.24f, u);
+            bite = S(1.04f, 1.26f, u) * S(1.54f, 1.34f, u);
+            open = S(.86f, 1.10f, u) * S(1.34f, 1.18f, u);
+            scoop = S(.20f, .48f, u) * S(.76f, .56f, u);
+            look = S(.00f, .40f, u) * S(.82f, .50f, u);
+            expect = S(.54f, .96f, u) * S(1.32f, 1.04f, u);
+            bitten = S(1.14f, 1.32f, u);
+            crumbsT = u - 1.20f;
 
-            float chewEnd = last ? 1.98f : 1.84f;
-            float chewFade = last ? 1.72f : 1.62f;
-            float chewEnv = S(.96f, 1.08f, u) * S(chewEnd, chewFade, u);
-            chew = chewEnv * (.5f + .5f * cosf((u - 1.05f) * 20.f));
+            float chewEnd = last ? 2.76f : 2.58f;
+            float chewFade = last ? 2.40f : 2.26f;
+            float chewEnv = S(1.34f, 1.52f, u) * S(chewEnd, chewFade, u);
+            chew = chewEnv * (.5f + .5f * cosf((u - 1.46f) * 11.5f));
             puff = chewEnv * (.52f + .48f * chew);
-            joy = S(.94f, 1.08f, u) * S(last ? 1.92f : 1.74f, last ? 1.62f : 1.48f, u);
+            joy = S(1.32f, 1.52f, u) * S(last ? 2.68f : 2.44f, last ? 2.26f : 2.08f, u);
         }
 
-        float settleNod = S(INTRO + bodyLen, INTRO + bodyLen + .18f, t)
-                        * S(INTRO + bodyLen + .46f, INTRO + bodyLen + .22f, t);
+        float settleNod = S(INTRO + bodyLen, INTRO + bodyLen + .26f, t)
+                        * S(INTRO + bodyLen + .64f, INTRO + bodyLen + .32f, t);
         eyes = max(blink, joy);
         dx = 19.f * look - 13.f * expect - 6.f * bite + 5.f * alt * puff;
         dy = -16.f * lift + 19.f * look - 8.f * expect + 12.f * bite - 12.f * chew + 9.f * settleNod;
@@ -171,8 +171,8 @@ struct Pose {
         Point readyPos = {356.f - 5.f * breath, 840.f - 10.f * lift};
         Point present = {394.f, 756.f - 7.f * lift};
 
-        float sessionIn = S(INTRO - .08f, INTRO + .10f, t);
-        float sessionOut = S(INTRO + bodyLen + .02f, INTRO + bodyLen + .40f, t);
+        float sessionIn = S(INTRO - .10f, INTRO + .14f, t);
+        float sessionOut = S(INTRO + bodyLen + .04f, INTRO + bodyLen + .56f, t);
         Point baseLeft = blend(leftRest, readyPos, sessionIn);
         baseLeft = blend(baseLeft, leftRest, sessionOut);
 
@@ -185,15 +185,15 @@ struct Pose {
         Point chipInBag = {lipCenter.x + 12.f, lipCenter.y + 52.f};
         Point chipRise = {lipCenter.x - 4.f, lipCenter.y - 68.f};
         Point chipShow = {468.f, 668.f - 8.f * lift};
-        float uRise = S(.26f, .52f, u);
-        float uCarry = S(.46f, .76f, u);
+        float uRise = S(.36f, .72f, u);
+        float uCarry = S(.64f, 1.06f, u);
         chip = blend(chipInBag, chipRise, uRise);
         chip = blend(chip, chipShow, uCarry);
         chip.y -= 30.f * sinf(PI * uCarry);
         chip = blend(chip, mouth, into);
 
         chipAngle = mix(-.35f, .35f + varAng, uCarry) - .58f * into;
-        chipSize = grip * (1.f - .46f * S(.80f, 1.00f, u));
+        chipSize = grip * (1.f - .46f * S(1.12f, 1.40f, u));
     }
 };
 
@@ -528,9 +528,9 @@ struct Canvas {
 
     // Soft small rounded golden potato-chip crumbs fluttering down after each bite.
     void crumbs(const Pose& p) {
-        if (p.crumbsT < -.02f || p.crumbsT > .60f) return;
+        if (p.crumbsT < -.02f || p.crumbsT > .86f) return;
         for (int i = 0; i < 5; ++i) {
-            float t = (p.crumbsT - .028f * i) / .44f;
+            float t = (p.crumbsT - .042f * i) / .65f;
             if (t <= 0.f || t >= 1.f) continue;
             float side = ((i + p.chipIdx) % 2 ? 1.f : -1.f);
             float x = 597.f + p.dx + side * (28.f + (64.f + 15.f * i) * t);

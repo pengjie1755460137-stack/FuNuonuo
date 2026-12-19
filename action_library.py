@@ -156,7 +156,7 @@ class ActionLibrary(QWidget):
         elif a.message and '资源异常' in a.message:
             text = a.message
         elif not current:
-            text = '点击卡片预览播放 · 待机模式可在右上方或右键「待机」中切换'
+            text = f'点击卡片预览播放 · 待机间隔 {a.actions.idle_interval} 秒（右键「待机」可调 5–120 秒）'
         else:
             text = f'正在播放 · {LABELS.get(current, current)}     点击卡片切换动作'
         self.status.setText(text)

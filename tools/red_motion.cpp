@@ -2046,7 +2046,14 @@ struct FoodSleeves {
     }
 };
 
-// Unified whole-body choreography for E01「偷吃大福」& E02「大吃特吃」(96 frames, 24fps, exact rest at 0 and 95).
+// Unified frame counts for E01/E02/E03 eating clips (24fps, exact rest at 0 and count-1).
+inline int foodCount(const string &key) {
+    if (key == "E01") return 156;
+    if (key == "E02") return 174;
+    return 348; // E03
+}
+
+// Unified whole-body choreography for E01「偷吃大福」(156f), E02「大吃特吃」(174f), E03「吃薯片」(348f).
 struct FoodPose : Pose {
     double closeL = 0, closeR = 0, eyeLiftL = 0, eyeLiftR = 0;
     double starEyes = 0, browInner = 0, browOuter = 0;
@@ -2067,7 +2074,7 @@ struct FoodPose : Pose {
     bool neutral = false;
 
     FoodPose(const string &key, int n) : Pose(0) {
-        int end = (key == "E03") ? 239 : 95;
+        int end = foodCount(key) - 1;
         if (n <= 0 || n >= end) { neutral = true; return; }
         fx = 0.0;
         if (key == "E01") initSneak(n);
@@ -2075,16 +2082,16 @@ struct FoodPose : Pose {
         else initFeast(n);
     }
 
-    // E03: 吃薯片 (240f = 10s, 24fps) — holds foil chip bag and eats 5 consecutive ridged crisps!
+    // E03: 吃薯片 (348f = 14.50s, 24fps) — 20 intro + 5 * 60f (2.50s/chip) + 28 outro.
     void initChips(int n) {
-        double env = stay(n, 2, 14, 222, 236);
-        double introStar = stay(n, 6, 12, 16, 22);
-        double nod = stay(n, 217, 223, 223, 232);
-        double endBlink = stay(n, 226, 230, 231, 236);
+        double env = stay(n, 3, 18, 324, 344);
+        double introStar = stay(n, 7, 14, 18, 26);
+        double nod = stay(n, 320, 329, 330, 340);
+        double endBlink = stay(n, 332, 337, 339, 344);
 
         // Bag rises smoothly from lower-right waist and stays held across all 5 chips.
-        chipBagAlpha = stay(n, 2, 13, 223, 236);
-        chipBagScale = mix(0.86, 1.08, stay(n, 2, 14, 222, 236));
+        chipBagAlpha = stay(n, 3, 17, 325, 344);
+        chipBagScale = mix(0.86, 1.08, env);
         chipBagX = mix(668.0, 616.0, env);
         chipBagY = mix(1038.0, 922.0, env);
         chipBagAng = mix(0.18, -0.14, env);
@@ -2097,27 +2104,27 @@ struct FoodPose : Pose {
         double readyTx = 420.0, readyTy = 936.0;
         double lTx = readyTx, lTy = readyTy, lLift = 0.25 * env;
 
-        if (n >= 16 && n < 216) {
-            int local = n - 16;
-            chipIdx = local / 40;
-            int u = local % 40;
+        if (n >= 20 && n < 320) {
+            int local = n - 20;
+            chipIdx = local / 60;
+            int u = local % 60;
             bool last = (chipIdx == 4);
             alt = (chipIdx % 2 == 0) ? 1.0 : -1.0;
 
-            reach = stay(u, 0, 5, 8, 12);
-            carry = stay(u, 8, 16, 21, 26);
-            scoopDip = stay(u, 3, 8, 9, 13);
-            look = stay(u, 0, 6, 10, 15);
-            openAah = stay(u, 14, 18, 20, 23);
-            double chewEnd = last ? 39 : 37;
-            chewEnv = stay(u, 22, 25, chewEnd - 5, chewEnd);
-            double c1 = stay(u, 24, 27, 27, 30);
-            double c2 = stay(u, 30, 33, 33, 36);
+            reach = stay(u, 0, 8, 12, 18);
+            carry = stay(u, 12, 24, 31, 38);
+            scoopDip = stay(u, 5, 12, 14, 20);
+            look = stay(u, 0, 9, 15, 22);
+            openAah = stay(u, 21, 27, 30, 34);
+            double chewEnd = last ? 58 : 56;
+            chewEnv = stay(u, 33, 38, chewEnd - 7, chewEnd);
+            double c1 = stay(u, 36, 41, 42, 47);
+            double c2 = stay(u, 46, 51, 52, 57);
             chewBounce = c1 + 0.90 * c2;
-            happy = sat(stay(u, 22, 25, chewEnd - 6, chewEnd));
+            happy = sat(stay(u, 33, 38, chewEnd - 8, chewEnd));
 
             // 3-layer bag occlusion while dipping into mouth & pulling crisp upward together.
-            leftInBag = (u >= 3 && u <= 11);
+            leftInBag = (u >= 5 && u <= 16);
             crispInBag = leftInBag;
             chipBagY += 6.0 * scoopDip + 2.5 * chewBounce;
             chipBagAng += 0.04 * scoopDip;
@@ -2135,15 +2142,15 @@ struct FoodPose : Pose {
             lTy = mix(lTy, m.y + 42.0, carry);
 
             // Crisp is strictly locked to the left hand tip via drawProp callback.
-            if (u >= 7 && u <= 24) {
-                crispAlpha = stay(u, 7, 9, 21, 24);
-                double pCarry = s(11.0, 18.0, (double)u);
+            if (u >= 10 && u <= 35) {
+                crispAlpha = stay(u, 10, 14, 31, 35);
+                double pCarry = s(16.0, 27.0, (double)u);
                 crispAng = mix(-0.18, 0.24 + 0.12 * sin(chipIdx * 2.1), pCarry);
-                crispBitten = s(19.0, 21.5, (double)u);
-                crispScale = mix(1.18, 0.72, s(19.5, 23.5, (double)u));
+                crispBitten = s(28.5, 32.0, (double)u);
+                crispScale = mix(1.18, 0.72, s(29.0, 34.5, (double)u));
             }
-            if (u >= 19 && u <= 35) {
-                chipCrumbT = (u - 19) / 16.0;
+            if (u >= 29 && u <= 51) {
+                chipCrumbT = (u - 29) / 22.0;
             }
         }
 
@@ -2197,24 +2204,24 @@ struct FoodPose : Pose {
         bowLag = 5.5 * chewBounce;
     }
 
-    // E01: 偷吃大福 (96f) — look left & right sneakily -> sneak strawberry daifuku to mouth -> puffy happy chew
+    // E01: 偷吃大福 (156f = 6.50s, 24fps) — look left & right sneakily -> sneak strawberry daifuku to mouth -> puffy happy chew
     void initSneak(int n) {
-        double lookL = stay(n, 3, 9, 12, 19);
-        double lookR = stay(n, 16, 22, 24, 30);
+        double lookL = stay(n, 4, 15, 22, 33);
+        double lookR = stay(n, 27, 38, 44, 54);
         double look = lookL - 1.05 * lookR;
-        double lookLag = stay(n - 1.6, 3, 9, 12, 19) - 1.05 * stay(n - 1.6, 16, 22, 24, 30);
+        double lookLag = stay(n - 2.4, 4, 15, 22, 33) - 1.05 * stay(n - 2.4, 27, 38, 44, 54);
 
-        double lift = stay(n, 25, 34, 39, 49);
-        double popIn = stay(n, 31, 37, 39, 45);
-        double chewEnv = stay(n, 42, 48, 74, 83);
-        double c1 = stay(n, 45, 50, 50, 56);
-        double c2 = stay(n, 55, 60, 60, 66);
-        double c3 = stay(n, 65, 70, 70, 76);
+        double lift = stay(n, 43, 57, 67, 83);
+        double popIn = stay(n, 53, 62, 66, 75);
+        double chewEnv = stay(n, 70, 79, 124, 138);
+        double c1 = stay(n, 75, 83, 84, 93);
+        double c2 = stay(n, 92, 100, 101, 110);
+        double c3 = stay(n, 109, 117, 118, 127);
         double chew = c1 + 0.92 * c2 + 0.85 * c3;
-        double chewLag = stay(n - 1.4, 45, 50, 50, 56) + 0.92 * stay(n - 1.4, 55, 60, 60, 66) + 0.85 * stay(n - 1.4, 65, 70, 70, 76);
+        double chewLag = stay(n - 2.0, 75, 83, 84, 93) + 0.92 * stay(n - 2.0, 92, 100, 101, 110) + 0.85 * stay(n - 2.0, 109, 117, 118, 127);
         double chewAlt = c1 - 0.95 * c2 + 0.85 * c3;
-        double chewAltLag = stay(n - 1.4, 45, 50, 50, 56) - 0.95 * stay(n - 1.4, 55, 60, 60, 66) + 0.85 * stay(n - 1.4, 65, 70, 70, 76);
-        double nod = stay(n, 77, 83, 83, 91);
+        double chewAltLag = stay(n - 2.0, 75, 83, 84, 93) - 0.95 * stay(n - 2.0, 92, 100, 101, 110) + 0.85 * stay(n - 2.0, 109, 117, 118, 127);
+        double nod = stay(n, 129, 138, 139, 150);
 
         double dLean = -0.34 * look + 0.16 * lift + 0.22 * chewAlt;
         double dTwist = rad(6.5 * look + 2.5 * lift + 3.5 * chewAlt);
@@ -2233,24 +2240,24 @@ struct FoodPose : Pose {
         shLiftR = 2.0 * chew;
 
         // Viewer-left red arm holds strawberry daifuku quietly then lifts right to mouth
-        double showD = stay(n, 18, 25, 39, 43);
+        double showD = stay(n, 30, 42, 66, 72);
         daifukuAlpha = showD;
-        daifukuScale = mix(1.38, 0.25, s(36.0, 42.5, (double)n));
+        daifukuScale = mix(1.38, 0.25, s(61.0, 71.0, (double)n));
         daifukuYOff = -36.0;
         leftLift = lift;
         auto m = surface(0, 628);
         leftTx = m.x - 18.0;
         leftTy = m.y + 42.0;
-        leftIdle = rad(8.0 * stay(n, 16, 24, 24, 52));
-        leftWrist = rad(10.0 * stay(n, 16, 24, 24, 52));
-        rightIdle = rad(-6.0 * stay(n, 24, 34, 48, 76));
-        rightWrist = rad(-5.0 * stay(n, 24, 34, 48, 76));
+        leftIdle = rad(8.0 * stay(n, 26, 40, 40, 86));
+        leftWrist = rad(10.0 * stay(n, 26, 40, 40, 86));
+        rightIdle = rad(-6.0 * stay(n, 40, 56, 80, 128));
+        rightWrist = rad(-5.0 * stay(n, 40, 56, 80, 128));
 
         // Sneaky gaze -> sparkle -> wide 'aah!' -> happy puffy chewing -> innocent blink
         gaze += -0.95 * lookL + 0.95 * lookR;
-        starEyes = stay(n, 26, 31, 37, 43);
-        double happyBlink = stay(n, 43, 49, 73, 81);
-        double endBlink = stay(n, 82, 85, 86, 90);
+        starEyes = stay(n, 44, 52, 62, 71);
+        double happyBlink = stay(n, 71, 80, 122, 135);
+        double endBlink = stay(n, 138, 143, 144, 150);
         closeL = closeR = sat(happyBlink + endBlink);
         eyeLiftL = eyeLiftR = happyBlink;
         browInner = -8.0 * (lookL + lookR) - 10.0 * starEyes - 6.0 * chewEnv;
@@ -2272,24 +2279,24 @@ struct FoodPose : Pose {
         bowLag = 6.5 * (chew - chewLag);
     }
 
-    // E02: 大吃特吃 (96f) — BOTH hands raised: left strawberry daifuku + right tri-color dango skewer!
+    // E02: 大吃特吃 (174f = 7.25s, 24fps) — BOTH hands raised: left strawberry daifuku + right tri-color dango skewer!
     void initFeast(int n) {
-        double env = stay(n, 2, 10, 82, 92);
-        double b1 = stay(n, 16, 22, 26, 33); // bite 1: left daifuku
-        double b2 = stay(n, 32, 38, 42, 49); // bite 2: right dango (pink)
-        double b3 = stay(n, 48, 54, 58, 65); // bite 3: left finishes daifuku
-        double b4 = stay(n, 63, 69, 73, 80); // bite 4: right finishes dango
+        double env = stay(n, 4, 18, 150, 168);
+        double b1 = stay(n, 28, 39, 46, 58);   // bite 1: left daifuku
+        double b2 = stay(n, 58, 69, 76, 88);   // bite 2: right dango (pink)
+        double b3 = stay(n, 88, 99, 106, 118); // bite 3: left finishes daifuku
+        double b4 = stay(n, 116, 127, 134, 146); // bite 4: right finishes dango
         double eatAlt = (b1 + b3) - (b2 + b4);
         double eatSum = b1 + b2 + b3 + b4;
         auto sumAt = [](double f) {
-            return stay(f, 16, 22, 26, 33) + stay(f, 32, 38, 42, 49)
-                 + stay(f, 48, 54, 58, 65) + stay(f, 63, 69, 73, 80);
+            return stay(f, 28, 39, 46, 58) + stay(f, 58, 69, 76, 88)
+                 + stay(f, 88, 99, 106, 118) + stay(f, 116, 127, 134, 146);
         };
-        double sumLag = sumAt(n - 1.4);
-        double chewBounce = stay(n, 24, 29, 29, 34) + stay(n, 40, 45, 45, 50)
-                          + stay(n, 56, 61, 61, 66) + stay(n, 71, 76, 76, 81);
-        double chewAlt = (stay(n, 24, 29, 29, 34) + stay(n, 56, 61, 61, 66))
-                       - (stay(n, 40, 45, 45, 50) + stay(n, 71, 76, 76, 81));
+        double sumLag = sumAt(n - 2.2);
+        double chewBounce = stay(n, 45, 53, 54, 62) + stay(n, 75, 83, 84, 92)
+                          + stay(n, 105, 113, 114, 122) + stay(n, 133, 141, 142, 150);
+        double chewAlt = (stay(n, 45, 53, 54, 62) + stay(n, 105, 113, 114, 122))
+                       - (stay(n, 75, 83, 84, 92) + stay(n, 133, 141, 142, 150));
 
         double dLean = -0.24 * eatAlt + 0.16 * chewAlt;
         double dTwist = rad(4.8 * eatAlt);
@@ -2309,38 +2316,38 @@ struct FoodPose : Pose {
 
         // Dual raised eating arms alternating smoothly between visible side-show & mouth-bite
         auto m = surface(0, 628);
-        double baseL = stay(n, 3, 12, 60, 68);
-        double baseR = stay(n, 3, 12, 74, 83);
+        double baseL = stay(n, 5, 20, 110, 124);
+        double baseR = stay(n, 5, 20, 136, 152);
         leftLift  = clamp(max(0.72 * baseL, b1 + b3), 0.0, 1.0);
         rightLift = clamp(max(0.72 * baseR, b2 + b4), 0.0, 1.0);
         leftTx  = mix(m.x - 168.0, m.x - 18.0, sat(b1 + b3));
         leftTy  = mix(m.y + 112.0, m.y + 42.0, sat(b1 + b3));
         rightTx = mix(m.x + 168.0, m.x + 20.0, sat(b2 + b4));
         rightTy = mix(m.y + 112.0, m.y + 46.0, sat(b2 + b4));
-        leftIdle = rad(14.0 * stay(n, 1, 8, 80, 92));
-        rightIdle = rad(-14.0 * stay(n, 1, 8, 80, 92));
+        leftIdle = rad(14.0 * stay(n, 2, 14, 146, 168));
+        rightIdle = rad(-14.0 * stay(n, 2, 14, 146, 168));
 
         // Left strawberry daifuku (halves on bite 1, finishes on bite 3)
-        daifukuAlpha = stay(n, 4, 9, 57, 62);
-        daifukuScale = (n < 28) ? 1.40 : mix(1.40, 0.96, s(23.0, 29.0, (double)n)) * mix(1.0, 0.18, s(54.0, 60.5, (double)n));
+        daifukuAlpha = stay(n, 6, 16, 104, 113);
+        daifukuScale = (n < 48) ? 1.40 : mix(1.40, 0.96, s(41.0, 51.0, (double)n)) * mix(1.0, 0.18, s(98.0, 110.0, (double)n));
         daifukuYOff = -36.0;
 
         // Right tri-color dango skewer (3 -> 2 -> 0 balls)
-        dangoAlpha = stay(n, 4, 9, 73, 79);
-        dangoScale = (n < 70) ? 1.32 : mix(1.32, 0.25, s(70.0, 77.0, (double)n));
-        dangoBalls = (n < 42) ? 3 : (n < 72) ? 2 : 1;
+        dangoAlpha = stay(n, 6, 16, 134, 144);
+        dangoScale = (n < 128) ? 1.32 : mix(1.32, 0.25, s(128.0, 141.0, (double)n));
+        dangoBalls = (n < 76) ? 3 : (n < 131) ? 2 : 1;
 
         // Starry excited eyes on reveal -> happy ^^ chomp eyes -> bliss blink at end
-        starEyes = stay(n, 5, 11, 15, 22);
+        starEyes = stay(n, 8, 17, 25, 36);
         double chompHappy = sat(eatSum + 0.85 * chewBounce);
-        double endBlink = stay(n, 83, 86, 87, 91);
+        double endBlink = stay(n, 152, 157, 159, 166);
         closeL = closeR = sat(0.92 * chompHappy + endBlink);
         eyeLiftL = eyeLiftR = chompHappy;
         browInner = -12.0 * starEyes - 6.0 * chompHappy;
         browOuter = -10.0 * starEyes - 6.0 * chompHappy;
 
-        double openAah = stay(n, 18, 22, 24, 28) + stay(n, 34, 38, 40, 44)
-                       + stay(n, 50, 54, 56, 60) + stay(n, 65, 69, 71, 75);
+        double openAah = stay(n, 32, 39, 43, 50) + stay(n, 62, 69, 73, 80)
+                       + stay(n, 92, 99, 103, 110) + stay(n, 120, 127, 131, 138);
         if (openAah > 0.20) {
             mouthMode = 4; mouthAmt = sat(openAah);
         } else if (chewBounce > 0.15) {
@@ -2579,7 +2586,7 @@ int main(int argc,char **argv) {
     if (key == "E01" || key == "E02" || key == "E03") {
         DualSleeves sleeves(p.coat);
         FoodSleeves fs(sleeves);
-        int endFrame = (key == "E03") ? 239 : 95;
+        int endFrame = foodCount(key) - 1;
         for (int n = start; n < end; n++) {
             FoodPose a(key, n);
             bool active = (n > 0 && n < endFrame);

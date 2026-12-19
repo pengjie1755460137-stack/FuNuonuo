@@ -334,33 +334,33 @@ class ActionTests(unittest.TestCase):
         if not a.hashes:
             self.skipTest('local masters required')
         matte = Image.new('RGBA', (368, 400), (255, 255, 255, 255))
-        for key, peak in (('E01', 37), ('E02', 22)):
+        for key, count, peak in (('E01', 156, 62), ('E02', 174, 41)):
             with self.subTest(key=key):
-                self.assertEqual(COUNTS[key], 96)
-                self.assertEqual(len(a.hashes[key]), 96)
+                self.assertEqual(COUNTS[key], count)
+                self.assertEqual(len(a.hashes[key]), count)
                 def frame(i):
                     return Image.alpha_composite(matte, Image.open(a.folder/f'{key}-{i:03}.webp').convert('RGBA')).convert('RGB')
-                for i, j in ((0, 1), (94, 95)):
+                for i, j in ((0, 1), (count - 2, count - 1)):
                     mean = sum(ImageStat.Stat(ImageChops.difference(frame(i), frame(j))).mean) / 3
                     self.assertLess(mean, 2.5, (key, i, j, mean))
                 face_diff = sum(ImageStat.Stat(ImageChops.difference(
                     frame(0).crop((110, 110, 260, 250)), frame(peak).crop((110, 110, 260, 250)))).mean) / 3
                 self.assertGreater(face_diff, 8.0, (key, face_diff))
-        # E03: 吃薯片 (240f = 10s, 5 consecutive chips)
+        # E03: 吃薯片 (348f = 14.50s, 5 consecutive chips)
         with self.subTest(key='E03'):
-            self.assertEqual(COUNTS['E03'], 240)
-            self.assertEqual(len(a.hashes['E03']), 240)
+            self.assertEqual(COUNTS['E03'], 348)
+            self.assertEqual(len(a.hashes['E03']), 348)
             def e03(i):
                 return Image.alpha_composite(matte, Image.open(a.folder/f'E03-{i:03}.webp').convert('RGBA')).convert('RGB')
-            for i, j in ((0, 1), (238, 239)):
+            for i, j in ((0, 1), (346, 347)):
                 mean = sum(ImageStat.Stat(ImageChops.difference(e03(i), e03(j))).mean) / 3
                 self.assertLess(mean, 2.5, ('E03', i, j, mean))
             bag_diff = sum(ImageStat.Stat(ImageChops.difference(
-                e03(0).crop((170, 220, 270, 320)), e03(34).crop((170, 220, 270, 320)))).mean) / 3
+                e03(0).crop((170, 220, 270, 320)), e03(46).crop((170, 220, 270, 320)))).mean) / 3
             self.assertGreater(bag_diff, 12.0, bag_diff)
 
     def test_idle_mode_persistence_rest_and_locked_repeat(self):
-        from actions import IDLE_AUTO, IDLE_REST, load_idle_mode
+        from actions import IDLE_AUTO, IDLE_INTERVAL_DEFAULT, IDLE_REST, load_idle_mode
         from snapshots import snapshot, restore_settings
         with TemporaryDirectory() as tmp:
             root = Path(tmp) / 'wardrobe'
@@ -372,19 +372,20 @@ class ActionTests(unittest.TestCase):
             self.idle.tick = Mock()
             a = Actions(self.idle, CACHE.parent/'actions')
             self.assertEqual(a.idle_mode, IDLE_AUTO)
+            self.assertEqual(a.idle_interval, IDLE_INTERVAL_DEFAULT)
             # Rest mode stops automatic insertions.
             self.assertTrue(a.set_idle_mode(IDLE_REST))
             self.assertEqual(load_idle_mode(root), IDLE_REST)
             a.due = 0
             a.picture(10)
             self.assertIsNone(a.active)
-            # Locked mode plays immediately then repeats every 5s (120 slots).
+            # Locked mode plays immediately then repeats at idle_interval (default 15s = 360 slots).
             self.idle.frames[0] = QPixmap(str(CACHE/'000.webp'))
             self.assertTrue(a.set_idle_mode('E03'))
             self.assertEqual(a.active, 'E03')
             self.assertEqual(load_idle_mode(root), 'E03')
             saved = snapshot(Path(tmp))
-            self.assertEqual(saved['wardrobe/idle_mode.json'], {'red': 'E03'})
+            self.assertEqual(saved['wardrobe/idle_mode.json'], {'red': 'E03', 'interval': 15})
             a.set_idle_mode(IDLE_AUTO)
             restore_settings(Path(tmp), saved)
             self.assertEqual(load_idle_mode(root), 'E03')
@@ -392,9 +393,50 @@ class ActionTests(unittest.TestCase):
             a.active = None
             a.origin = 0
             a.defer(0)
-            self.assertEqual(a.due, 120)
-            self.assertFalse(a.picture(120).isNull())
+            self.assertEqual(a.due, 360)
+            self.assertFalse(a.picture(360).isNull())
             self.assertEqual(a.active, 'E03')
+
+    def test_idle_interval_bounds_persistence_and_scheduling(self):
+        from actions import (IDLE_INTERVAL_DEFAULT, IDLE_INTERVAL_MAX,
+                             IDLE_INTERVAL_MIN, clamp_idle_interval,
+                             load_idle_interval)
+        from snapshots import atomic_json, restore_settings, snapshot
+        self.assertEqual(clamp_idle_interval(1), IDLE_INTERVAL_MIN)
+        self.assertEqual(clamp_idle_interval(5), 5)
+        self.assertEqual(clamp_idle_interval(37), 37)
+        self.assertEqual(clamp_idle_interval(120), 120)
+        self.assertEqual(clamp_idle_interval(999), IDLE_INTERVAL_MAX)
+        self.assertEqual(clamp_idle_interval('bad'), IDLE_INTERVAL_DEFAULT)
+        self.assertEqual(clamp_idle_interval(True), IDLE_INTERVAL_DEFAULT)
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'wardrobe'
+            atomic_json(root / 'idle_mode.json', {'red': 'auto', 'interval': 'oops'})
+            self.assertEqual(load_idle_interval(root), IDLE_INTERVAL_DEFAULT)
+            self.idle.library = SimpleNamespace(root=root)
+            self.idle.slot = 0
+            a = Actions(self.idle, CACHE.parent / 'actions')
+            self.assertEqual(a.idle_interval, IDLE_INTERVAL_DEFAULT)
+            self.assertEqual(a.set_idle_interval(2), 5)
+            self.assertEqual(a.due, 120)
+            self.assertEqual(load_idle_interval(root), 5)
+            self.assertEqual(a.set_idle_interval(250), 120)
+            self.assertEqual(a.due, 2880)
+            self.assertEqual(load_idle_interval(root), 120)
+            self.assertEqual(a.set_idle_interval(7), 7)
+            self.assertEqual(a.due, 168)
+            saved = snapshot(Path(tmp))
+            self.assertEqual(saved['wardrobe/idle_mode.json'], {'red': 'auto', 'interval': 7})
+            a.set_idle_interval(30)
+            restore_settings(Path(tmp), saved)
+            self.assertEqual(load_idle_interval(root), 7)
+            # Changing from 120s down to 5s immediately reschedules due relative to current slot.
+            a.origin = 100
+            self.idle.slot = 148
+            a.set_idle_interval(120)
+            self.assertEqual(a.due, 48 + 2880)
+            a.set_idle_interval(5)
+            self.assertEqual(a.due, 48 + 120)
 
     def test_lift_boundary(self):
         a=self.actions
