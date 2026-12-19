@@ -2,6 +2,7 @@
 from actions import DRAG
 from math import cos, exp, pi, sin, tanh
 import sys
+import time
 
 from PySide6.QtCore import QObject, QPointF, QRectF, QElapsedTimer, QTimer, Qt
 from PySide6.QtGui import QColor, QCursor, QPainter, QPainterPath, QPen, QTransform
@@ -182,12 +183,64 @@ class Feedback(QObject):
             painter.restore()
 
 
+class HeadRub:
+    """Detect gentle back-and-forth horizontal rubbing across the head zone."""
+    def __init__(self, window_ms=1200, cooldown_ms=1800):
+        self.window_ms = window_ms
+        self.cooldown_ms = cooldown_ms
+        self.last_trigger_ms = None
+        self.reset()
+
+    def reset(self):
+        self.last_x = None
+        self.last_ms = None
+        self.direction = 0
+        self.leg = 0.0
+        self.travel = 0.0
+        self.turns = 0
+
+    def feed(self, x, y, w, h, hit, now_ms):
+        if not hit or not (0.18 * w <= x <= 0.82 * w and 0.06 * h <= y <= 0.46 * h):
+            self.reset()
+            return False
+        if self.last_ms is None or now_ms - self.last_ms > self.window_ms or now_ms < self.last_ms:
+            self.reset()
+            self.last_x = x
+            self.last_ms = now_ms
+            return False
+        dx = x - self.last_x
+        self.last_x = x
+        self.last_ms = now_ms
+        if abs(dx) < 2.0:
+            return False
+        self.travel += abs(dx)
+        step_dir = 1 if dx > 0 else -1
+        min_leg = max(8.0, 0.07 * w)
+        min_travel = max(50.0, 0.50 * w)
+        if self.direction == 0:
+            self.direction = step_dir
+            self.leg = abs(dx)
+        elif step_dir == self.direction:
+            self.leg += abs(dx)
+        elif self.leg >= min_leg:
+            self.turns += 1
+            self.direction = step_dir
+            self.leg = abs(dx)
+        if self.turns >= 2 and self.travel >= min_travel:
+            if self.last_trigger_ms is None or now_ms - self.last_trigger_ms >= self.cooldown_ms:
+                self.last_trigger_ms = now_ms
+                self.reset()
+                return True
+        return False
+
+
 class PointerFilter(QObject):
     """Do not clip antialiased edges with a one-bit QWidget mask."""
     def __init__(self, pet):
         super().__init__(pet)
         self.pet = pet
         self.passthrough = False
+        self.rub = HeadRub()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
         if sys.platform == 'darwin' and QApplication.platformName() == 'cocoa':
@@ -239,6 +292,15 @@ class PointerFilter(QObject):
         self.pet.dock.update_cursor(gpos)
         point = self.pet.mapFromGlobal(gpos)
         self.update_point(point)
+        p = self.pet
+        if (p.offset is None and not p.menu.isVisible() and not p.dock.active
+                and p.feedback.state == 'idle' and p.idle and p.idle.actions.playable()
+                and self.rub.feed(point.x(), point.y(), p.width(), p.height(),
+                                  self.hit(point), time.monotonic_ns() // 1_000_000)):
+            p.idle.actions.pet_head()
+        else:
+            if p.offset is not None or p.menu.isVisible() or p.dock.active or p.feedback.state != 'idle':
+                self.rub.reset()
         near = self.pet.rect().adjusted(-48, -48, 48, 48).contains(point)
         mid = self.pet.rect().adjusted(-250, -250, 250, 250).contains(point)
         if self.pet.dock.docked and self.pet.rect().adjusted(-180, -100, 180, 100).contains(point):
@@ -250,4 +312,5 @@ class PointerFilter(QObject):
 
     def stop(self):
         self.timer.stop()
+        self.rub.reset()
         self.apply(False)

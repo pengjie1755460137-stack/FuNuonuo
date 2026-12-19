@@ -999,12 +999,658 @@ void poutFeatures(Parts &p, const PoutPose &a) {
     }
 }
 
+// Shared expressive options for v0.0.30 interactive actions (A06–A11).
+// Existing A01..A05 code paths remain 100% untouched.
+struct ExprOpts {
+    double closeL = 0, closeR = 0;
+    double eyeLiftL = 0, eyeLiftR = 0;
+    double sparkleL = 0, sparkleR = 0;
+    double eyeWide = 0;
+    double lidInner = 0, lidTail = 0;
+    double browInner = 0, browOuter = 0, browWidth = 4.8;
+    double smileAmt = 0;
+    int mouthMode = 0;      // 0=smile, 1=surprised 'o', 2=shy tiny curve, 3=chibi shout 'Д'
+    double mouthAmt = 0;
+    double blushAmt = 0, blushShiftX = 0;
+    bool blushHashes = true;
+    int blushColor = 0xff666b;
+    double puff = 0, blushBoost = 0, sheen = 0;
+    bool neutral = false;
+};
+
+void interactiveFeatures(Parts &p, const Pose &a, const ExprOpts &o) {
+    if (o.neutral) {
+        p.features(a.close, a.gaze, a.wake, a.smile, a.fx * abs(a.dir));
+        return;
+    }
+    p.eye.clear(); p.trim.clear();
+    Art e(p.eye), t(p.trim);
+
+    // 1. Mouth (smooth blend from/to neutral smile)
+    double m = sat(o.mouthAmt);
+    if (o.mouthMode == 1 && m > 0.02) {
+        // Surprised cute small rounded 'o'
+        if (m < 0.35) {
+            double k = 1.0 - m / 0.35;
+            e.M(mix(546, 530, k), mix(630, 626, k));
+            e.B(mix(550, 539, k), mix(636, 641, k), mix(560, 565, k), mix(636, 648, k), mix(564, 580, k), mix(630, 625, k));
+            e.stroke(0x261614, 5.7, k);
+        }
+        double r = sat((m - 0.12) / 0.88);
+        if (r > 0.01) {
+            double rx = 12.5 * r + 2.0, ry = 15.0 * r + 2.0;
+            e.oval(555, 631, rx, ry, 0xe87b86, r);
+            e.oval(555, 636, rx * 0.72, ry * 0.50, 0xf6a8b0, 0.85 * r);
+            CGContextSetRGBStrokeColor(e.c, 0x26 / 255.0, 0x16 / 255.0, 0x14 / 255.0, r);
+            CGContextSetLineWidth(e.c, 5.4);
+            CGContextStrokeEllipseInRect(e.c, CGRectMake(555 - rx, 631 - ry, 2 * rx, 2 * ry));
+        }
+    } else if (o.mouthMode == 2 && m > 0.02) {
+        // Tiny bashful shy curve
+        e.M(mix(530, 543, m), mix(626, 629, m));
+        e.B(mix(539, 549, m), mix(641, 637, m), mix(565, 561, m), mix(648, 637, m), mix(580, 567, m), mix(625, 629, m));
+        e.stroke(0x261614, 5.5);
+    } else if (o.mouthMode == 3 && m > 0.02) {
+        // Cute chibi shouting protest arch 'Д'
+        if (m < 0.30) {
+            double k = 1.0 - m / 0.30;
+            e.M(530, 626); e.B(539, 641, 565, 648, 580, 625); e.stroke(0x261614, 5.7, k);
+        }
+        double r = sat((m - 0.10) / 0.90);
+        if (r > 0.01) {
+            double hw = 28.0 * r + 6.0, hh = 25.0 * r + 5.0, cy = 636.0;
+            auto shape = [&]() {
+                e.M(555 - hw, cy + hh * 0.42);
+                e.B(555 - hw * 0.85, cy - hh * 0.92, 555 + hw * 0.85, cy - hh * 0.92, 555 + hw, cy + hh * 0.42);
+                e.Q(555, cy + hh * 0.72, 555 - hw, cy + hh * 0.42);
+                e.Z();
+            };
+            shape(); e.fill(0xe47482, r);
+            CGContextSaveGState(e.c); shape(); CGContextClip(e.c);
+            e.oval(555, cy + hh * 0.48, hw * 0.65, hh * 0.46, 0xf6a4ac, r);
+            CGContextRestoreGState(e.c);
+            shape(); e.stroke(0x261614, 5.6, r);
+        }
+    } else {
+        double soft = o.smileAmt;
+        e.M(530 - 3.0 * soft, 626 - soft * 2.2);
+        e.B(539, 641 + soft * 4.5, 565, 648 + soft * 2.5, 580 + 3.0 * soft, 625 - soft * 2.2);
+        e.stroke(0x261614, 5.7);
+    }
+
+    // 2. Soft blush ovals + optional diagonal blush hash marks on p.eye
+    if (o.blushAmt > 0.01) {
+        for (int sign : {-1, 1}) {
+            double cx = 552 + sign * (157 + o.blushShiftX);
+            for (int i = 0; i < 5; i++)
+                e.oval(cx, 629, 36 + 4 * i, 15 + 2.2 * i, o.blushColor, 0.068 * o.blushAmt);
+            if (o.blushHashes) {
+                for (int j = -1; j <= 1; j++) {
+                    double x = cx + 15 * j;
+                    e.M(x - 3, 639); e.L(x + 3, 628);
+                    e.stroke(0xe85a62, 3.0, 0.52 * o.blushAmt);
+                }
+            }
+        }
+    }
+
+    // 3. Independent left / right eyes, lashes, happy arcs, sparkles & brows
+    for (int sign : {-1, 1}) {
+        double x0 = sign < 0 ? 427.3 : 676.2;
+        double k = sign < 0 ? 1 : -1;
+        for (auto c : {e.c, t.c}) {
+            CGContextSaveGState(c);
+            CGContextTranslateCTM(c, x0, 0);
+            CGContextScaleCTM(c, k, 1);
+        }
+        double b = sat(sign < 0 ? o.closeL : o.closeR);
+        double happy = sat(sign < 0 ? o.eyeLiftL : o.eyeLiftR);
+        double sp = sat(sign < 0 ? o.sparkleL : o.sparkleR);
+        double open = 1 - b, go = k * a.gaze * 8.3;
+        double high = a.wake * 10.0 + o.eyeWide * 14.0;
+        double top = mix(511 - high, 566, b);
+        double bottom = mix(615 + o.eyeWide * 6.0, 566, b);
+        double side = go + 1, rx = (48 + o.eyeWide * 5.0) * (1 - 0.075 * b), mid = (top + bottom) * 0.5;
+        double tail = top + 17 - 26 * b + o.lidTail * open;
+        double inner = top - 5 + o.lidInner * open;
+
+        if (b < 0.998) {
+            CGContextSaveGState(e.c);
+            auto iris = [&]() {
+                e.M(side - rx, top - 11);
+                e.B(side - rx - 5, mid + 11 * open, side - 28, bottom, side, bottom);
+                e.B(side + 31, bottom, side + rx + 5, mid + 12 * open, side + rx, top - 11);
+                e.Z();
+            };
+            e.M(-85, tail); e.Q(-24, top - 3 + 9 * b + o.lidInner * 0.25 * open, 72, inner);
+            e.L(86, 657); e.L(-85, 657); e.Z(); CGContextClip(e.c);
+            iris(); e.fill(0xc2dbda);
+            CGContextSaveGState(e.c); iris(); CGContextClip(e.c);
+            double h = 551;
+            e.M(-75, 437); e.L(-75, h + 34); e.Q(0, h - 21, 73, h + 32); e.L(80, 429); e.Z();
+            e.fill(0xe8758b);
+            e.M(-84, top); e.Q(0, top - 10, 74, top); e.L(74, top + 15); e.Q(0, top + 5, -84, top + 19); e.Z();
+            e.fill(0x861c43, 0.1 * open);
+            if (sp > 0.02) {
+                e.oval(side - 20, top + 40, 12.5 * sp, 13.5 * sp, 0xffffff, 0.92 * sp * open);
+                e.oval(side + 20, bottom - 28, 7.0 * sp, 7.5 * sp, 0xffffff, 0.85 * sp * open);
+            }
+            CGContextRestoreGState(e.c);
+            iris(); e.stroke(0x261412, 6 * min(1.0, open * 3));
+            CGContextRestoreGState(e.c);
+        }
+
+        // Closed happy smile / wink arc vs normal lash ribbon
+        if (happy > 0.55 && b > 0.65) {
+            double hAmt = sat((happy - 0.55) / 0.45) * sat((b - 0.65) / 0.35);
+            if (hAmt < 0.999) {
+                double ax = mix(-80, -55, b), az = mix(69, 54, b), w = mix(27, 6, b);
+                double ctrl = mix(top - 9, top + 15, b), end = mix(inner, top - 6, b);
+                t.M(ax, tail); t.Q(-26, ctrl, az, end);
+                t.L(az - 7, end - w * 0.74); t.Q(-22, ctrl - w * 1.36, ax - 9 * open, tail - w * 0.78); t.Z();
+                t.fill(0x33201c, 1 - hAmt);
+            }
+            double arch = 30.0 * mix(0.65, 1.0, happy);
+            t.M(-54, 571);
+            t.Q(0, 571 - arch * 1.65, 50, 570);
+            t.stroke(0x261412, 7.2, hAmt);
+        } else {
+            double ax = mix(-80, -55, b), az = mix(69, 54, b), w = mix(27, 6, b);
+            double ctrl = mix(top - 9 + o.lidInner * 0.3, top + 15, b), end = mix(inner, top - 6, b);
+            t.M(ax, tail); t.Q(-26, ctrl, az, end);
+            t.L(az - 7, end - w * 0.74); t.Q(-22, ctrl - w * 1.36, ax - 9 * open, tail - w * 0.78); t.Z();
+            t.fill(0x33201c); t.M(ax, tail); t.Q(-26, ctrl, az, end); t.stroke(0x211211, 4.2);
+            if (open > 0.01) {
+                t.M(ax - 9 * open, tail - w * 0.78); t.Q(-22, ctrl - w * 1.36, az - 7, end - w * 0.74);
+                t.stroke(0x221411, 4.6, open);
+                t.M(ax - 1, tail - w * 0.56); t.L(ax + 8 * open, tail + 11 * open); t.L(ax + 20 * open, tail - 6 * open);
+                t.stroke(0x251411, 5, open);
+                CGContextSaveGState(t.c);
+                CGContextSetBlendMode(t.c, kCGBlendModeDestinationOut);
+                t.M(ax - 5, tail - w * 0.72 + 3); t.Q(-53, ctrl - w * 0.66, -8, top - w + 3);
+                t.L(-12, top - 5); t.Q(-53, top + 8, ax + 3, tail - 3); t.Z();
+                t.fill(0x000000, open * 0.83);
+                CGContextRestoreGState(t.c);
+            }
+        }
+
+        // Expressive brow over bangs
+        double brow = 355 - high * 0.98 - 6.5 * a.gaze * k + 6 * b;
+        double bo = o.browOuter, bi = o.browInner;
+        // Slightly lift winking brow playfully if asymmetric wink
+        if (happy > 0.2 && (o.closeL < 0.2 || o.closeR < 0.2)) {
+            bo += -6.0 * happy;
+            bi += -4.0 * happy;
+        }
+        t.M(-77, brow + 35 + bo);
+        t.Q(-15, brow + 3 + (bo + bi) * 0.35, 54, brow + bi);
+        t.stroke(0x2d1b17, o.browWidth);
+
+        double h = 466 - high * 0.75 + b * 5;
+        t.M(-29, h + 9 + bo * 0.22); t.Q(2, h - 2 + (bo + bi) * 0.14, 34, h + bi * 0.28);
+        t.stroke(0x321e1b, 5.2, 1 - b * 0.85);
+        for (auto c : {e.c, t.c}) CGContextRestoreGState(c);
+    }
+}
+
+// Unified whole-body interactive pose base for A06–A11 (exact rest at endpoints, planted feet).
+struct InteractivePose : Pose {
+    ExprOpts expr;
+    double hipSpring = 0, shLiftL = 0, shLiftR = 0;
+    double leftArm = 0, leftWrist = 0, rightArm = 0, rightWrist = 0;
+    double trail = 0, curl = 0, lagY = 0, cloth = 0, swing = 0, bowLag = 0;
+
+    InteractivePose(const string &key, int n, int count) : Pose(0) {
+        if (n <= 0 || n >= count - 1) { expr.neutral = true; return; }
+        fx = 0.0;
+        if (key == "A06") initWink(n);
+        else if (key == "A07") initHappySway(n);
+        else if (key == "A08") initShy(n);
+        else if (key == "A09") initSurprise(n);
+        else if (key == "A10") initHeadPet(n);
+        else if (key == "A11") initFurious(n);
+    }
+
+    void applyBody(double dLean, double dTwist, double dSpine, double dShrug,
+                   double dResp, double dDir, double dPitch, double dRoll,
+                   double hSpring, double sL, double sR) {
+        lean += dLean; twist += dTwist; spine += dSpine; shrug += dShrug; resp += dResp;
+        dir += dDir; turn += dTwist + rad(12.0) * dDir;
+        socket.x += 17.0 * dLean + 3.2 * dDir;
+        socket.y -= dResp;
+        pitch += dShrug + dPitch;
+        roll += dSpine + dRoll;
+        hipSpring = hSpring; shLiftL = sL; shLiftR = sR;
+    }
+
+    // A06: 俏皮眨眼歪头 (48f) — single-eye Wink + bright sparkle + playful tilt + cheerful red-sleeve salute
+    void initWink(int n) {
+        double antic = stay(n, 0, 5, 5, 9);
+        double env = stay(n, 6, 12, 33, 44);
+        double envLag = stay(n - 1.5, 6, 12, 33, 44);
+        double bob = stay(n, 16, 22, 22, 29);
+        double bobLag = stay(n - 1.5, 16, 22, 22, 29);
+        double settle = stay(n, 38, 42, 42, 47);
+
+        applyBody(
+            0.09 * antic - 0.34 * env - 0.08 * bob + 0.04 * settle,
+            rad(-1.5 * antic + 6.5 * env + 1.2 * bob - 0.6 * settle),
+            rad(1.0 * antic - 4.2 * env - 0.8 * bob + 0.5 * settle),
+            rad(-0.8 * antic + 2.2 * env + 1.0 * bob),
+            3.5 * antic - 6.5 * env - 3.5 * bob + 1.2 * settle,
+            -0.12 * envLag,
+            rad(1.8 * antic - 2.5 * env - 1.5 * bob),
+            rad(1.6 * antic - 8.5 * envLag - 2.2 * bobLag + 0.8 * settle),
+            -1.2 * antic + 3.2 * env + 2.0 * bob,
+            -1.5 * antic + 6.0 * env + 2.5 * bob,
+            -1.0 * antic + 2.5 * env
+        );
+        leftArm    = rad(-4.0 * antic + 23.0 * env + 5.5 * bob + 1.0 * settle);
+        leftWrist  = rad(-2.5 * antic + 26.0 * envLag + 9.5 * bobLag + 1.0 * settle);
+        rightArm   = rad( 3.0 * antic - 13.5 * env - 2.5 * bob - 0.8 * settle);
+        rightWrist = rad( 2.0 * antic - 11.0 * envLag - 3.5 * bobLag);
+
+        double wink = stay(n, 7.5, 13.0, 31.5, 38.5);
+        expr.closeR = wink;
+        expr.eyeLiftR = wink;
+        expr.closeL = 0.0;
+        expr.sparkleL = stay(n, 7.5, 13.5, 32.0, 39.0);
+        expr.smileAmt = 1.65 * env;
+        expr.browOuter = -5.0 * env;
+        expr.browInner = -3.0 * env;
+        expr.blushAmt = 0.80 * env;
+        expr.blushBoost = 0.45 * env;
+        expr.blushColor = 0xff7c86;
+        wake += 0.35 * env;
+        gaze += -0.35 * env;
+
+        double ddLean = -0.34 * (envLag - env);
+        trail = 22.0 * ddLean; curl = 4.5 * env; lagY = 9.0 * (bob - bobLag);
+        swing = 5.0 * env + 4.0 * bobLag; cloth = 11.0 * ddLean; bowLag = 6.5 * (bob - bobLag);
+    }
+
+    // A07: 双手开心轻晃 (54f) — joyful ^^ eyes + wide smile + dual arms cheerful rhythm sway
+    void initHappySway(int n) {
+        double antic = stay(n, 0, 5, 5, 9);
+        double env = stay(n, 6, 12, 40, 50);
+        double envLag = stay(n - 1.5, 6, 12, 40, 50);
+        double sway1 = stay(n, 10, 16, 16, 22);
+        double sway2 = stay(n, 20, 26, 26, 32);
+        double sway3 = stay(n, 30, 36, 36, 42);
+        double sway = sway1 - 1.05 * sway2 + 0.82 * sway3;
+        double swayLag = stay(n - 1.4, 10, 16, 16, 22) - 1.05 * stay(n - 1.4, 20, 26, 26, 32) + 0.82 * stay(n - 1.4, 30, 36, 36, 42);
+        double bounce = sway1 + sway2 + 0.82 * sway3;
+        double bounceLag = stay(n - 1.4, 10, 16, 16, 22) + stay(n - 1.4, 20, 26, 26, 32) + 0.82 * stay(n - 1.4, 30, 36, 36, 42);
+
+        applyBody(
+            0.08 * antic + 0.28 * sway,
+            rad(-1.2 * antic + 5.2 * sway),
+            rad(0.8 * antic + 3.8 * sway),
+            rad(-0.8 * antic + 2.4 * env + 1.4 * bounce),
+            4.0 * antic - 6.5 * env - 4.2 * bounce,
+            0.09 * swayLag,
+            rad(1.6 * antic - 2.6 * env - 1.4 * bounce),
+            rad(1.2 * antic + 6.4 * swayLag),
+            -1.4 * antic + 3.0 * env + 3.4 * bounce,
+            -1.5 * antic + 5.0 * env + 2.5 * bounce,
+            -1.5 * antic + 5.0 * env + 2.5 * bounce
+        );
+        leftArm    = rad(-3.5 * antic + 20.5 * env + 5.5 * sway + 2.0 * bounce);
+        leftWrist  = rad(-2.5 * antic + 18.0 * envLag + 7.5 * swayLag + 2.0 * bounceLag);
+        rightArm   = rad( 3.5 * antic - 20.5 * env + 5.5 * sway - 2.0 * bounce);
+        rightWrist = rad( 2.5 * antic - 18.0 * envLag + 7.5 * swayLag - 2.0 * bounceLag);
+
+        double happy = stay(n, 6.5, 12.0, 39.0, 46.5);
+        expr.closeL = expr.closeR = happy;
+        expr.eyeLiftL = expr.eyeLiftR = happy;
+        expr.smileAmt = 2.35 * env;
+        expr.browOuter = -7.0 * env;
+        expr.browInner = -6.0 * env;
+        expr.blushAmt = 0.92 * env;
+        expr.blushBoost = 0.55 * env;
+        expr.blushColor = 0xff7582;
+
+        double ddLean = 0.28 * (swayLag - sway);
+        trail = 24.0 * ddLean; curl = 5.5 * env + 3.5 * bounceLag;
+        lagY = 9.5 * (bounce - bounceLag); swing = 5.5 * env + 4.5 * bounceLag;
+        cloth = 12.0 * ddLean; bowLag = 7.0 * (bounce - bounceLag);
+    }
+
+    // A08: 小害羞低头脸红 (56f) — head ducks down, averted gaze, upturned shy brows, deep blush, inward arms
+    void initShy(int n) {
+        double antic = stay(n, 0, 5, 5, 9);
+        double env = stay(n, 6, 14, 41, 52);
+        double envLag = stay(n - 1.6, 6, 14, 41, 52);
+        double fig1 = stay(n, 16, 22, 22, 28);
+        double fig2 = stay(n, 28, 34, 34, 40);
+        double fidget = fig1 - 0.85 * fig2;
+        double fidgetLag = stay(n - 1.5, 16, 22, 22, 28) - 0.85 * stay(n - 1.5, 28, 34, 34, 40);
+
+        applyBody(
+            -0.06 * antic + 0.16 * env + 0.12 * fidget,
+            rad(-1.2 * antic + 4.5 * env + 2.2 * fidget),
+            rad(-0.8 * antic - 2.6 * env + 1.4 * fidget),
+            rad(0.6 * antic - 1.8 * env),
+            3.0 * antic + 3.2 * env,
+            0.16 * envLag + 0.04 * fidgetLag,
+            rad(-1.5 * antic - 7.8 * env - 1.0 * (fig1 + fig2)),
+            rad(-1.0 * antic - 5.2 * envLag + 2.2 * fidgetLag),
+            -1.0 * antic - 1.2 * env,
+            -0.8 * antic + 1.5 * env,
+            -0.8 * antic + 1.5 * env
+        );
+        // Negative leftArm / positive rightArm gently pull both hands INWARD shyly
+        leftArm    = rad(-2.0 * antic - 9.0 * env + 3.6 * fidget);
+        leftWrist  = rad(-1.5 * antic - 7.5 * envLag + 4.2 * fidgetLag);
+        rightArm   = rad( 2.0 * antic + 8.8 * env + 3.4 * fidget);
+        rightWrist = rad( 1.5 * antic + 7.2 * envLag + 4.0 * fidgetLag);
+
+        double blink = stay(n, 2.0, 4.5, 5.5, 8.2) + 0.90 * stay(n, 43.0, 45.8, 46.8, 49.5);
+        expr.closeL = expr.closeR = blink;
+        expr.browInner = -16.0 * env;
+        expr.browOuter = +10.0 * env;
+        expr.mouthMode = 2;
+        expr.mouthAmt = env;
+        expr.blushAmt = 1.05 * env;
+        expr.blushBoost = 1.00 * env;
+        expr.blushColor = 0xff5f70;
+        gaze += -0.95 * env;
+        wake += -0.22 * env;
+
+        double ddLean = 0.12 * (fidgetLag - fidget);
+        trail = 16.0 * ddLean; curl = 2.8 * env; lagY = 4.0 * (fidget - fidgetLag);
+        swing = 2.8 * env + 2.5 * fabs(fidgetLag); cloth = 8.0 * ddLean; bowLag = 3.5 * (fidget - fidgetLag);
+    }
+
+    // A09: 惊喜小跳眨眼 (46f) — crisp pop up, lifted brows, wide sparkling eyes, rounded 'o' -> smile
+    void initSurprise(int n) {
+        double dip = stay(n, 0, 3, 3, 6);
+        double pop = stay(n, 3, 8, 17, 29);
+        double popLag = stay(n - 1.3, 3, 8, 17, 29);
+        double happy = stay(n, 20, 27, 34, 44);
+        double happyLag = stay(n - 1.2, 20, 27, 34, 44);
+
+        applyBody(
+            0.05 * dip - 0.12 * pop + 0.10 * happy,
+            rad(-1.5 * dip + 2.5 * pop - 2.2 * happy),
+            rad(-1.2 * pop + 2.2 * happy),
+            rad(-1.6 * dip + 3.8 * pop),
+            5.0 * dip - 10.5 * pop - 3.0 * happy,
+            -0.05 * pop + 0.05 * happy,
+            rad(2.0 * dip + 3.8 * pop - 1.8 * happy),
+            rad(-2.8 * popLag + 3.5 * happyLag),
+            -2.0 * dip + 4.8 * pop + 1.8 * happy,
+            -2.0 * dip + 5.8 * pop + 2.5 * happy,
+            -2.0 * dip + 5.8 * pop + 2.5 * happy
+        );
+        leftArm    = rad(-4.0 * dip + 22.5 * pop + 12.0 * happy);
+        leftWrist  = rad(-3.0 * dip + 19.0 * popLag + 10.0 * happyLag);
+        rightArm   = rad( 4.0 * dip - 22.5 * pop - 12.0 * happy);
+        rightWrist = rad( 3.0 * dip - 19.0 * popLag - 10.0 * happyLag);
+
+        double blink = stay(n, 20.5, 22.8, 23.8, 26.8);
+        expr.closeL = expr.closeR = blink;
+        expr.eyeWide = 1.38 * pop;
+        expr.sparkleL = expr.sparkleR = sat(pop + 0.75 * happy);
+        expr.browInner = -20.0 * pop - 5.0 * happy;
+        expr.browOuter = -15.0 * pop - 4.0 * happy;
+        if (n < 22) {
+            expr.mouthMode = 1;
+            expr.mouthAmt = pop;
+        } else {
+            expr.mouthMode = 0;
+            expr.smileAmt = 1.65 * happy;
+        }
+        expr.blushAmt = 0.72 * sat(pop + happy);
+        expr.blushBoost = 0.40 * sat(pop + happy);
+        expr.blushColor = 0xff7c88;
+
+        double ddResp = (popLag - pop);
+        trail = 18.0 * ddResp; curl = 5.0 * pop + 2.5 * happy;
+        lagY = 12.0 * (pop - popLag); swing = 6.0 * popLag + 2.5 * happy;
+        cloth = 8.0 * ddResp; bowLag = 8.5 * (pop - popLag);
+    }
+
+    // A10: 摸头眯眼享受 (60f) — cozy closed smiling eyes, gentle head tilt up + right/left nuzzle sway
+    void initHeadPet(int n) {
+        double env = stay(n, 0, 10, 46, 58);
+        double envLag = stay(n - 2.0, 0, 10, 46, 58);
+        double nuzR = stay(n, 10, 20, 22, 33);
+        double nuzL = stay(n, 28, 38, 40, 51);
+        double nuz = nuzR - 0.96 * nuzL;
+        double nuzLag = stay(n - 2.0, 10, 20, 22, 33) - 0.96 * stay(n - 2.0, 28, 38, 40, 51);
+        double pulse = nuzR + nuzL;
+
+        applyBody(
+            0.22 * nuz,
+            rad(4.2 * nuz),
+            rad(2.6 * nuz),
+            rad(1.4 * env + 0.8 * pulse),
+            -4.2 * env - 2.2 * pulse,
+            0.11 * nuzLag,
+            rad(5.2 * env + 1.5 * pulse),
+            rad(6.2 * nuzLag),
+            1.6 * env + 1.2 * pulse,
+            2.2 * env,
+            2.2 * env
+        );
+        leftArm    = rad( 6.5 * env + 5.0 * nuz);
+        leftWrist  = rad( 6.0 * envLag + 4.5 * nuzLag);
+        rightArm   = rad(-6.5 * env + 5.0 * nuz);
+        rightWrist = rad(-6.0 * envLag + 4.5 * nuzLag);
+
+        double closeEnv = stay(n, 2, 9, 47, 56);
+        expr.closeL = expr.closeR = closeEnv;
+        expr.eyeLiftL = expr.eyeLiftR = 0.82 * closeEnv;
+        expr.smileAmt = 1.65 * env;
+        expr.browInner = -7.0 * env;
+        expr.browOuter = +4.0 * env;
+        expr.blushAmt = 0.88 * env;
+        expr.blushBoost = 0.68 * env;
+        expr.blushColor = 0xff8a88;
+
+        double ddLean = 0.22 * (nuzLag - nuz);
+        trail = 20.0 * ddLean; curl = 3.2 * env; lagY = 6.0 * (pulse - stay(n - 2.0, 10, 20, 22, 33) - stay(n - 2.0, 28, 38, 40, 51));
+        swing = 3.5 * env + 2.5 * fabs(nuzLag); cloth = 10.0 * ddLean; bowLag = 4.5 * (nuz - nuzLag);
+    }
+
+    // A11: 超生气抗议 (56f) — 4 rapid alternating tantrum shakes, steep V-brows, extra puff, chibi shout 'Д'
+    void initFurious(int n) {
+        double antic = stay(n, 0, 4, 4, 8);
+        double env = stay(n, 5, 10, 41, 51);
+        double s1 = stay(n, 7, 11, 11, 15);
+        double s2 = stay(n, 15, 19, 19, 23);
+        double s3 = stay(n, 23, 27, 27, 31);
+        double s4 = stay(n, 31, 35, 35, 39);
+        double alt = s1 - s2 + 0.95 * s3 - 0.90 * s4;
+        double sum = s1 + s2 + 0.95 * s3 + 0.90 * s4;
+        auto altAt = [](double f) {
+            return stay(f, 7, 11, 11, 15) - stay(f, 15, 19, 19, 23)
+                 + 0.95 * stay(f, 23, 27, 27, 31) - 0.90 * stay(f, 31, 35, 35, 39);
+        };
+        auto sumAt = [](double f) {
+            return stay(f, 7, 11, 11, 15) + stay(f, 15, 19, 19, 23)
+                 + 0.95 * stay(f, 23, 27, 27, 31) + 0.90 * stay(f, 31, 35, 35, 39);
+        };
+        double altLag = altAt(n - 1.2), sumLag = sumAt(n - 1.2);
+        double settle = stay(n, 45, 49, 49, 55);
+
+        applyBody(
+            0.12 * antic + 0.30 * alt - 0.05 * settle,
+            rad(-2.0 * antic + 5.8 * alt),
+            rad(1.2 * antic + 3.8 * alt),
+            rad(-1.2 * antic + 3.4 * env + 2.2 * sum),
+            5.0 * antic - 8.5 * env - 5.2 * sum + 1.5 * settle,
+            0.09 * altLag,
+            rad(2.4 * antic - 4.0 * env - 2.4 * sum),
+            rad(5.6 * altLag),
+            -2.0 * antic + 3.5 * env + 3.6 * sum,
+            -2.0 * antic + 5.2 * env + 3.2 * sum,
+            -2.0 * antic + 5.2 * env + 3.2 * sum
+        );
+        // Energetic alternating dual-arm pump/flail (kept inside safe shoulder rotation range)
+        leftArm    = rad(-4.5 * antic + 17.5 * env + 7.5 * alt);
+        leftWrist  = rad(-3.0 * antic + 16.0 * env + 9.0 * altLag);
+        rightArm   = rad( 4.5 * antic - 17.5 * env + 7.5 * alt);
+        rightWrist = rad( 3.0 * antic - 16.0 * env + 9.0 * altLag);
+
+        double blink = stay(n, 1.8, 4.0, 4.8, 7.2) + 0.90 * stay(n, 43.0, 45.6, 46.8, 49.8);
+        expr.closeL = expr.closeR = blink;
+        expr.browInner = +52.0 * env;
+        expr.browOuter = -16.0 * env;
+        expr.browWidth = mix(4.8, 6.8, env);
+        expr.lidInner = +18.0 * env;
+        expr.lidTail = -7.0 * env;
+        expr.mouthMode = 3;
+        expr.mouthAmt = env;
+        expr.puff = clamp(1.18 * env + 0.14 * sum, 0.0, 1.32);
+        expr.blushAmt = 1.05 * env;
+        expr.blushBoost = 1.15 * env;
+        expr.blushColor = 0xff626c;
+        expr.blushShiftX = 12.0 * env;
+        expr.sheen = 0.45 * env;
+
+        double ddLean = 0.30 * (altLag - alt);
+        trail = 28.0 * ddLean; curl = 5.5 * env + 4.5 * sumLag;
+        lagY = 12.0 * (sum - sumLag); swing = 5.5 * env + 5.5 * sumLag;
+        cloth = 13.0 * ddLean; bowLag = 8.5 * (sum - sumLag);
+    }
+
+    V fabric(double x, double y) const {
+        V q = dress(x, y);
+        double side = x - 554.0;
+        double skirt = s(820.0, 1130.0, y) * s(1192.0, 1135.0, y);
+        double hipMask = s(754.0, 1050.0, y) * s(1188.0, 1040.0, y);
+        q.y -= hipSpring * hipMask;
+        q.x += skirt * cloth;
+        q.x += copysign(swing, side) * s(149.0, 248.0, abs(side)) * s(735.0, 920.0, y) * s(1070.0, 997.0, y);
+        double shMaskL = s(495.0, 395.0, x) * s(845.0, 740.0, y);
+        double shMaskR = s(612.0, 712.0, x) * s(845.0, 740.0, y);
+        q.y -= shLiftL * 0.42 * shMaskL + shLiftR * 0.42 * shMaskR;
+        return q;
+    }
+
+    V locks(double x, double y) const {
+        V q = rear(x, y);
+        double w = s(616.0, 1061.0, y);
+        q.x += w * (trail + (x < 554.0 ? -1.0 : 1.0) * swing * 0.56);
+        q.y += w * (trail * 0.28 - lagY * (x < 554.0 ? 1.0 : 0.85));
+        q.x += w * (x < 554.0 ? -curl : curl * 0.90);
+        return q;
+    }
+
+    V fringeWarp(double x, double y) const {
+        if (expr.puff <= 1e-6) return skull(x, y, 1);
+        double side = x - 552.0;
+        double cheekY = s(550.0, 645.0, y) * s(765.0, 680.0, y);
+        double cheekX = s(120.0, 235.0, abs(side));
+        double nx = x + copysign(15.0 * expr.puff * cheekY * cheekX, side);
+        return skull(nx, y, 1);
+    }
+
+    void jawCustom(Raster &r) const {
+        double pf = expr.puff, bb = expr.blushBoost;
+        if (pf <= 1e-6 && bb <= 1e-6) { jaw(r); return; }
+        Brush p(r);
+        auto point = [&](double x, double y, double z) { return bone(x, y - 710, z, 0, pitch, roll); };
+        auto chin = point(80 * dir, 719 - 4 * sq(dir) + 3.0 * pf, 155);
+        auto rim = [&](int i, double u, double y, double first, double second, double h, double z,
+                       double puffX, double puffY) {
+            double d = i * dir;
+            return point(i * (u + first * d + second * d * d + puffX * pf),
+                         y + h * d - 2 * sq(d) + puffY * pf, z - 64 * d);
+        };
+        auto face = [&]() {
+            p.m(chin);
+            auto l = [&](double u, double y, double a, double b, double k, double z, double px, double py) {
+                return rim(-1, u, y, a, b, k, z, px, py);
+            };
+            auto f = [&](double u, double y, double a, double b, double k, double z, double px, double py) {
+                return rim(1, u, y, a, b, k, z, px, py);
+            };
+            p.b(l(87, 719, 54, -4, 0, 141, 10, 4),
+                l(196, 711, 16, -6, 6, 98, 22, 7),
+                l(213, 661, 16, 2, 7, 77, 32, 3));
+            p.b(l(229, 619, 19, 4, 12, 78, 30, -1),
+                l(224, 564, 23, 12, 8, 104, 14, 0),
+                l(235, 475, 22, 10, 3, 91, 0, 0));
+            p.b(l(235, 226, 4, 0, 1, 30, 0, 0),
+                f(232, 234, 4, 0, 1, 30, 0, 0),
+                f(235, 475, 22, 10, 3, 91, 0, 0));
+            p.b(f(224, 564, 23, 12, 8, 104, 14, 0),
+                f(229, 619, 19, 4, 12, 78, 30, -1),
+                f(213, 661, 16, 2, 7, 77, 32, 3));
+            p.b(f(196, 711, 16, -6, 6, 98, 22, 7),
+                f(87, 719, 54, -4, 0, 141, 10, 4), chin);
+            p.Z();
+        };
+        face(); p.fill(0xffe9e1);
+        CGContextSaveGState(p.c); face(); CGContextClip(p.c);
+        for (int j = 1; j < 9; j++) { face(); p.stroke(0xeaa897, 6 + j * 6, 0.056); }
+        for (int i : {-1, 1}) {
+            auto b = surface(i * (158 + 14 * pf), 632 + 3 * pf);
+            double k = 1.0 - 0.32 * i * dir;
+            double grow = 1.0 + 0.36 * max(pf, bb * 0.85);
+            for (int j = 1; j <= 6; j++)
+                p.oval(b.x, b.y, (24 + 5 * j) * k * grow, (11 + 2 * j) * grow, expr.blushColor, 0.052 + 0.022 * bb);
+            p.oval(b.x, b.y, 30 * k * grow, 13.5 * grow, expr.blushColor, 0.25 + 0.22 * bb);
+            if (expr.sheen > 0.01) {
+                p.oval(b.x + i * 24 * pf, b.y - 10 * pf, 12.5 * pf, 7 * pf, 0xfff8f5, expr.sheen);
+            }
+        }
+        CGContextRestoreGState(p.c);
+        face(); p.stroke(0x321e19, 5.8);
+    }
+};
+
 int main(int argc,char **argv) {
     assert(argc==5);
     Parts p;p.init();
     Raster r(4);
     string key=argv[1];
     int start=atoi(argv[2]), end=atoi(argv[3]);
+    if (key == "A06" || key == "A07" || key == "A08" || key == "A09" || key == "A10" || key == "A11") {
+        int count = (key == "A06") ? 48 : (key == "A07") ? 54 : (key == "A08") ? 56
+                  : (key == "A09") ? 46 : (key == "A10") ? 60 : 56;
+        DualSleeves sleeves(p.coat);
+        for (int n = start; n < end; n++) {
+            InteractivePose a(key, n, count);
+            bool active = (n > 0 && n < count - 1);
+            interactiveFeatures(p, a, a.expr);
+            r.canvas.clear();
+            a.undercap(r);
+            r.draw(p.locks, 91, 516, 1020, 1115, [&](double x, double y) { return a.locks(x, y); });
+            r.draw(p.legs, 340, 1080, 770, 1370, [&](double x, double y) {
+                return V{x + 8.0 * a.lean * s(1220.0, 1108.0, y), y, 1.0};
+            });
+            r.draw(active ? sleeves.torsoBoth : p.coat, 200, 675, 890, 1200,
+                   [&](double x, double y) { return a.fabric(x, y); });
+            if (active) {
+                sleeves.paintPoutArms(r, a.leftArm, a.leftWrist, a.rightArm, a.rightWrist,
+                                      [&](double x, double y) { return a.fabric(x, y); });
+            }
+            a.shoulders(r);
+            auto bow = [&](double x, double y, bool shadow) {
+                V q = a.bow(x, y, shadow);
+                q.x += a.cloth * s(830.0, 1000.0, y) * 0.30;
+                q.y += a.swing * s(848.0, 1000.0, y) * 0.18 + a.bowLag * s(792.0, 995.0, y)
+                       - a.hipSpring * 0.35;
+                return q;
+            };
+            r.draw(p.cast, 410, 762, 702, 1028, [&](double x, double y) { return bow(x, y, true); });
+            r.draw(p.knot, 410, 762, 702, 1028, [&](double x, double y) { return bow(x, y, false); });
+            a.jawCustom(r);
+            r.draw(p.shadow, 296, 361, 816, 696, [&](double x, double y) { return a.skull(x - 2 * a.dir, y + 2, 1); });
+            r.draw(p.eye, 294, 410, 810, 670, [&](double x, double y) { return a.skull(x, y, 0); });
+            r.draw(p.fringe, 84, 22, 1024, 766, [&](double x, double y) { return a.fringeWarp(x, y); });
+            r.draw(p.trim, 292, 311, 822, 611, [&](double x, double y) { return a.skull(x, y, 2); });
+
+            char name[4096];
+            snprintf(name, sizeof(name), "%s/%03d.png", argv[4], n);
+            r.half().save(name);
+        }
+        return 0;
+    }
     if (key == "A05") {
         DualSleeves sleeves(p.coat);
         for (int n = start; n < end; n++) {

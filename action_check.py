@@ -5,6 +5,7 @@ import traceback
 from PySide6.QtCore import QEvent, QPoint, QTimer, Qt
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication
+from actions import CLICK_NORMAL
 from snapshots import atomic_json
 
 
@@ -81,10 +82,14 @@ def start(pet, folder):
             from mac_mouse import message, window
             report['title_hidden'] = message('titleVisibility', ctypes.c_long)(window(int(pet.panel.winId()))) == 1
             assert report['title_hidden']
-        for i, count in enumerate((9,4,2,3)):
+        for i, count in enumerate((15,4,7,1,3)):
             ui.filters.button(i).click()
             yield 45
             assert sum(card.isVisible() for card in ui.clips.values()) == count
+            if i == 2:
+                pet.panel.grab().save(str(folder/'click-library.png'))
+            elif i == 3:
+                pet.panel.grab().save(str(folder/'pet-library.png'))
         pet.panel.grab().save(str(folder/'drag-library.png'))
         ui.filters.button(0).click()
         ui.clips['A03a'].click()
@@ -110,8 +115,15 @@ def start(pet, folder):
         pet.motion_menu.setActiveAction(group.menuAction())
         yield from until(group.isVisible, 2)
         report['click_menu'] = [a.text() for a in group.actions()]
-        assert report['click_menu'] == ['挥手', '气鼓鼓抗议']
+        assert report['click_menu'] == ['挥手','俏皮眨眼歪头','双手开心轻晃','小害羞低头脸红','惊喜小跳眨眼','气鼓鼓抗议','超生气抗议']
         group.grab().save(str(folder/'click-menu.png'))
+        group.hide()
+        group = next(item.menu() for item in pet.motion_menu.actions() if item.text() == '抚摸')
+        pet.motion_menu.setActiveAction(group.menuAction())
+        yield from until(group.isVisible, 2)
+        report['pet_menu'] = [a.text() for a in group.actions()]
+        assert report['pet_menu'] == ['摸头眯眼享受']
+        group.grab().save(str(folder/'pet-menu.png'))
         group.hide()
         group = next(item.menu() for item in pet.motion_menu.actions() if item.text() == '拖拽')
         pet.motion_menu.setActiveAction(group.menuAction())
@@ -160,13 +172,9 @@ def start(pet, folder):
         report['manual_run_drag_interrupt'] = True
         pet.open_panel(2)
         report['menu_entries']=len(pet.motion_items)
-        for key, target in [('I05',30),('I02',29),('I01',38),('I04',58),('A05',21),('A02',24)]:
-            if key=='A02':
-                pet.panel.close()
-                press()
-                release()
-            else:
-                ui.clips[key].click()
+        for key, target in [('I05',30),('I02',29),('I01',38),('I04',58),
+                            ('A02',24),('A06',22),('A07',22),('A08',26),('A09',11),('A05',21),('A11',20),('A10',22)]:
+            ui.clips[key].click()
             assert clips.active==key
             if key=='I02':
                 start_at = time.monotonic()
@@ -183,6 +191,7 @@ def start(pet, folder):
                 assert not ui.clips[key].isChecked()
             assert not idle.message and idle.timer.isActive()
             report[key] = True
+        pet.panel.close()
         for name, key, index in [('early','A03a',5),('right','A03b',12),('left','A03b',36)]:
             drag()
             assert pet.voice.count == 0
@@ -197,7 +206,7 @@ def start(pet, folder):
                 if clips.index==11 and 11 not in seen:
                     capture(name+'-landing')
                 seen.add(clips.index)
-                assert time.monotonic()-started<125
+                assert time.monotonic()-started<180
                 yield 5
             assert not idle.message and 11 in seen and len(seen)>=20, (seen,idle.message)
             report[name]=sorted(seen)
@@ -223,7 +232,7 @@ def start(pet, folder):
         assert clips.active == 'I02'
         press()
         release()
-        assert clips.active=='A02'
+        assert clips.active in CLICK_NORMAL
         yield 300
         press()
         release()
@@ -265,9 +274,11 @@ def start(pet, folder):
                 assert voice.count == n, (n, voice.count)
                 assert voice.tier == sum(n >= t for t in (10, 15, 20, 60)), (n, voice.tier)
                 if n == 1:
-                    assert clips.active == 'A02', clips.active
-                elif n in (10, 60):
-                    assert clips.active == 'A05', clips.active
+                    assert clips.active in CLICK_NORMAL, clips.active
+                elif n in (10, 19):
+                    assert clips.active == 'A05', (n, clips.active)
+                elif n in (20, 60):
+                    assert clips.active == 'A11', (n, clips.active)
                 if voice.current != old:
                     changes[n] = voice.current
                 yield 20
@@ -281,8 +292,22 @@ def start(pet, folder):
                 send(QEvent.MouseButtonRelease, Qt.NoButton, stamp=stamp)
                 assert (voice.count, voice.current) == (count, tier)
                 report['click_gaps_ms'].append([gap, voice.count, voice.current])
-            assert clips.active == 'A02', clips.active
+            assert clips.active in CLICK_NORMAL, clips.active
             report['click_combo_action'] = True
+            clips.cancel()
+            rub = pet.pointer.rub
+            rub.reset()
+            w, h = pet.width(), pet.height()
+            y = int(h * 0.25)
+            # Single straight pass must not trigger head-rub petting.
+            for idx, fx in enumerate((0.30, 0.45, 0.60, 0.72)):
+                assert not rub.feed(int(w * fx), y, w, h, True, 10000 + idx * 60)
+            rub.reset()
+            fired = False
+            for idx, fx in enumerate((0.30, 0.70, 0.30, 0.70)):
+                fired = rub.feed(int(w * fx), y, w, h, True, 12000 + idx * 80) or fired
+            assert fired and clips.pet_head() and clips.active == 'A10'
+            report['head_pet_trigger'] = True
             pet.hide()
             assert not voice.player.playing() and not voice.count
         report['complete']=True

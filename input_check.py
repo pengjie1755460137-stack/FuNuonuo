@@ -135,7 +135,8 @@ def start(pet):
         pet.grab().save(str(out/'returned.png'))
         send(QEvent.MouseButtonPress, center)
         send(QEvent.MouseButtonRelease, center)
-        results['wave_after_run'] = pet.idle.actions.active == 'A02' and pet.voice.count == 1
+        from actions import CLICK_NORMAL
+        results['wave_after_run'] = pet.idle.actions.active in CLICK_NORMAL and pet.voice.count == 1
         pet.open_panel(0)
         yield 120
         buttons = pet.panel.run_styles

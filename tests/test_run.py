@@ -188,7 +188,9 @@ class WindowRunTests(unittest.TestCase):
         self.send(QEvent.MouseButtonPress)
         self.send(QEvent.MouseButtonRelease)
         self.assertIsNone(self.runner.gait)
-        self.assertEqual((self.clips.active, self.p.voice.count), ('A02', 1))
+        from actions import CLICK_NORMAL
+        self.assertIn(self.clips.active, CLICK_NORMAL)
+        self.assertEqual(self.p.voice.count, 1)
         self.drag(20, 31)
         self.send(QEvent.MouseMove, -110, 0)
         self.assertIsNone(self.runner.gait)

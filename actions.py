@@ -13,7 +13,9 @@ from wardrobe import BUILTIN, decode, file_bytes
 
 POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix='landing')
 DRAG = ('A03a','A03b','A04')
-COUNTS = {'A03a': 12, 'A03b': 48, 'A04': 24, 'A02': 48, 'A05': 54, 'I01': 72, 'I02': 108, 'I04': 120, 'I05': 84}
+COUNTS = {'A03a': 12, 'A03b': 48, 'A04': 24, 'A02': 48, 'A05': 54,
+          'A06': 48, 'A07': 54, 'A08': 56, 'A09': 46, 'A10': 60, 'A11': 56,
+          'I01': 72, 'I02': 108, 'I04': 120, 'I05': 84}
 # Category, title, representative frame. Shared by the menu and the library.
 CATALOG = {
     'I05': ('待机', '掩嘴偷笑', 30),
@@ -21,14 +23,22 @@ CATALOG = {
     'I01': ('待机', '好奇歪头', 38),
     'I04': ('待机', '困到点头', 58),
     'A02': ('点击回应', '挥手', 24),
+    'A06': ('点击回应', '俏皮眨眼歪头', 22),
+    'A07': ('点击回应', '双手开心轻晃', 22),
+    'A08': ('点击回应', '小害羞低头脸红', 26),
+    'A09': ('点击回应', '惊喜小跳眨眼', 11),
     'A05': ('点击回应', '气鼓鼓抗议', 21),
+    'A11': ('点击回应', '超生气抗议', 20),
+    'A10': ('抚摸', '摸头眯眼享受', 22),
     'A03a': ('拖拽', '提起与落地', 9),
     'R01': ('拖拽', '正常小跑', None),
     'R02': ('拖拽', '旋风腿', None),
 }
 IDLE_ROTATION = ('I05', 'I02', 'I01', 'I04')
-CLICK_NORMAL = ('A02',)
+CLICK_NORMAL = ('A02', 'A06', 'A07', 'A08', 'A09')
 CLICK_PROTEST = 'A05'
+CLICK_FURIOUS = 'A11'
+HEAD_PET = 'A10'
 # Alternate only six affected frames per blink. All choices use the same
 # body pose as the cached loop. Preserve the cadence across interruptions.
 BLINKS = ((75,), (37,94), (75,), (37,), (75,), (94,), (37,), (75,))
@@ -109,6 +119,8 @@ class Actions:
         return self.begin(key)
 
     def click_response(self, tier=0):
+        if tier >= 3:
+            return self.play(CLICK_FURIOUS)
         if tier >= 1:
             return self.play(CLICK_PROTEST)
         if self.active in CLICK_NORMAL:
@@ -119,6 +131,9 @@ class Actions:
             self.last_click = key
             return True
         return False
+
+    def pet_head(self):
+        return self.play(HEAD_PET)
 
     def begin(self, key, manual=False):
         self.run.cancel()

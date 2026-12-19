@@ -43,7 +43,8 @@ def render():
         subprocess.run([renderer, key, '0', str(count), output], cwd=MASTER,
                        env={k:v for k,v in os.environ.items() if k != 'BLOCK'}, check=True)
     with ThreadPoolExecutor(4) as pool:
-        list(pool.map(job, [('A01',121), ('I01',72), ('I04',120), ('A02',48), ('I05',84), ('A05',54), ('eyes',98)]))
+        list(pool.map(job, [('A01',121), ('I01',72), ('I04',120), ('A02',48), ('I05',84), ('A05',54),
+                            ('A06',48), ('A07',54), ('A08',56), ('A09',46), ('A10',60), ('A11',56), ('eyes',98)]))
 
 
 def aligned(path):

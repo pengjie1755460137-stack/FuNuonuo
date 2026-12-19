@@ -4,7 +4,8 @@ from PySide6.QtGui import QPixmap, QIcon
 from PySide6.QtWidgets import (QWidget, QToolButton, QPushButton, QButtonGroup,
                                QScrollArea, QVBoxLayout, QHBoxLayout, QGridLayout,
                                QFrame, QSizePolicy)
-from actions import CATALOG, CATEGORIES, COUNTS, DRAG, DRAG_LENGTH, LABELS
+from actions import (CATALOG, CATEGORIES, CLICK_FURIOUS, CLICK_NORMAL,
+                     CLICK_PROTEST, COUNTS, DRAG, DRAG_LENGTH, HEAD_PET, LABELS)
 from run_motion import RUN_MODES
 from run_rig import Rig
 from wardrobe import BUILTIN, decode, file_bytes
@@ -53,7 +54,18 @@ class ActionLibrary(QWidget):
                 card.setToolTip('原地向右跑 → 转身向左跑 → 收步 · 约 4 秒')
             else:
                 length = (DRAG_LENGTH if key in DRAG else COUNTS[key])/24
-                hint = '提起 → 悬空轻晃 → 轻轻落地' if key in DRAG else category
+                if key in DRAG:
+                    hint = '提起 → 悬空轻晃 → 轻轻落地'
+                elif key in CLICK_NORMAL:
+                    hint = '日常点击随机触发'
+                elif key == CLICK_PROTEST:
+                    hint = '连击 10–19 次触发'
+                elif key == CLICK_FURIOUS:
+                    hint = '连击 ≥20 次触发'
+                elif key == HEAD_PET:
+                    hint = '在头顶轻搓抚摸触发'
+                else:
+                    hint = category
                 card.setToolTip(f'{hint} · {length:.2f} 秒')
             card.setIconSize(QSize(88,94))
             card.setFixedHeight(132)

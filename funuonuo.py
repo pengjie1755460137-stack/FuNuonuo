@@ -20,7 +20,7 @@ from idle import CACHE, Idle
 from performance import Performance
 from interaction import Feedback, PointerFilter
 
-VERSION = "0.0.29"
+VERSION = "0.0.30"
 PORTRAIT = Path(__file__).resolve().parent / "work/red/正面.png"
 
 
@@ -194,6 +194,7 @@ class Pet(QWidget):
             self.probe.record(self.idle.slot)
 
     def cancel_gesture(self):
+        self.pointer.rub.reset()
         captured = self.offset is not None and self.dragged
         self.offset = None
         self.dock.set_pull(0.0)
@@ -210,6 +211,7 @@ class Pet(QWidget):
         return super().event(event)
 
     def mousePressEvent(self, event):
+        self.pointer.rub.reset()
         point = event.globalPosition().toPoint()
         if event.button() == Qt.RightButton and self.offset is not None:
             self.cancel_gesture()

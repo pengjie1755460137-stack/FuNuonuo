@@ -83,9 +83,9 @@ class ActionTests(unittest.TestCase):
             self.skipTest('local masters required')
         import hashlib
         rest = hashlib.sha256((CACHE/'000.webp').read_bytes()).hexdigest()
-        for key in ('I01', 'I02', 'I04', 'I05', 'A02', 'A05', 'A03a'):
+        for key in ('I01', 'I02', 'I04', 'I05', 'A02', 'A05', 'A06', 'A07', 'A08', 'A09', 'A10', 'A11', 'A03a'):
             self.assertEqual(a.hashes[key][0], rest, key)
-        for key in ('I01', 'I04', 'I05', 'A02', 'A05', 'A04'):
+        for key in ('I01', 'I04', 'I05', 'A02', 'A05', 'A06', 'A07', 'A08', 'A09', 'A10', 'A11', 'A04'):
             self.assertEqual(a.hashes[key][-1], rest, key)
         self.assertEqual(a.hashes['A03a'][-1], a.hashes['A03b'][0])
         self.assertEqual(a.hashes['A03b'][0], a.hashes['A04'][0])
@@ -211,7 +211,7 @@ class ActionTests(unittest.TestCase):
             self.assertGreater(diff, threshold, (name, diff))
 
     def test_click_response_routing(self):
-        from unittest.mock import patch
+        from actions import CLICK_NORMAL
         a = self.actions
         if not a.hashes:
             self.skipTest('local masters required')
@@ -220,26 +220,78 @@ class ActionTests(unittest.TestCase):
         self.idle.clock = Mock()
         self.idle.tick = Mock()
         self.assertTrue(a.click_response(0))
-        self.assertEqual(a.active, 'A02')
+        first = a.active
+        self.assertIn(first, CLICK_NORMAL)
         self.assertTrue(a.click_response(0))
-        self.assertEqual(a.active, 'A02')
+        self.assertEqual(a.active, first)
         self.assertEqual(self.idle.tick.call_count, 1)
         self.assertTrue(a.click_response(1))
         self.assertEqual(a.active, 'A05')
-        self.assertTrue(a.click_response(4))
+        self.assertTrue(a.click_response(2))
         self.assertEqual(a.active, 'A05')
         self.assertEqual(self.idle.tick.call_count, 2)
+        self.assertTrue(a.click_response(3))
+        self.assertEqual(a.active, 'A11')
+        self.assertTrue(a.click_response(4))
+        self.assertEqual(a.active, 'A11')
+        self.assertEqual(self.idle.tick.call_count, 3)
         self.assertTrue(a.click_response(0))
-        self.assertEqual(a.active, 'A02')
-        a.active = None
+        self.assertIn(a.active, CLICK_NORMAL)
         seen = []
-        with patch('actions.CLICK_NORMAL', ('A02', 'A05')):
-            for _ in range(8):
-                a.active = None
-                self.assertTrue(a.click_response(0))
-                seen.append(a.active)
+        for _ in range(15):
+            a.active = None
+            self.assertTrue(a.click_response(0))
+            seen.append(a.active)
         for x, y in zip(seen, seen[1:]):
             self.assertNotEqual(x, y, seen)
+        self.assertTrue(a.pet_head())
+        self.assertEqual(a.active, 'A10')
+
+    def test_new_interactive_clips_integrity(self):
+        from PIL import Image, ImageChops, ImageStat
+        a = self.actions
+        if not a.hashes:
+            self.skipTest('local masters required')
+        matte = Image.new('RGBA', (368, 400), (255, 255, 255, 255))
+        specs = [('A06', 48, 22), ('A07', 54, 22), ('A08', 56, 26),
+                 ('A09', 46, 11), ('A10', 60, 22), ('A11', 56, 20)]
+        for key, count, peak in specs:
+            with self.subTest(key=key):
+                self.assertEqual(COUNTS[key], count)
+                self.assertEqual(len(a.hashes[key]), count)
+                def frame(i):
+                    return Image.alpha_composite(matte, Image.open(a.folder/f'{key}-{i:03}.webp').convert('RGBA')).convert('RGB')
+                for i, j in ((0, 1), (count - 2, count - 1)):
+                    mean = sum(ImageStat.Stat(ImageChops.difference(frame(i), frame(j))).mean) / 3
+                    self.assertLess(mean, 3.0, (key, i, j, mean))
+                face_diff = sum(ImageStat.Stat(ImageChops.difference(
+                    frame(0).crop((115, 110, 255, 210)), frame(peak).crop((115, 110, 255, 210)))).mean) / 3
+                self.assertGreater(face_diff, 5.0, (key, face_diff))
+
+    def test_head_rub_gesture(self):
+        from interaction import HeadRub
+        rub = HeadRub()
+        w, h = 184, 200
+        # Single straight pass does not trigger
+        for i, fx in enumerate((0.28, 0.45, 0.62, 0.78)):
+            self.assertFalse(rub.feed(int(w * fx), int(h * 0.25), w, h, True, 100 + i * 60))
+        # Outside head zone or transparent pixel does not trigger
+        rub.reset()
+        for i, fx in enumerate((0.30, 0.70, 0.30, 0.70)):
+            self.assertFalse(rub.feed(int(w * fx), int(h * 0.72), w, h, True, 500 + i * 80))
+        for i, fx in enumerate((0.30, 0.70, 0.30, 0.70)):
+            self.assertFalse(rub.feed(int(w * fx), int(h * 0.25), w, h, False, 1000 + i * 80))
+        # Expired pause does not trigger
+        rub.reset()
+        self.assertFalse(rub.feed(int(w * 0.30), int(h * 0.25), w, h, True, 2000))
+        self.assertFalse(rub.feed(int(w * 0.70), int(h * 0.25), w, h, True, 2100))
+        self.assertFalse(rub.feed(int(w * 0.30), int(h * 0.25), w, h, True, 3500))
+        self.assertFalse(rub.feed(int(w * 0.70), int(h * 0.25), w, h, True, 3600))
+        # Valid back-and-forth head rub triggers
+        rub.reset()
+        fired = [rub.feed(int(w * fx), int(h * 0.25), w, h, True, 5000 + i * 80)
+                 for i, fx in enumerate((0.30, 0.70, 0.30, 0.70))]
+        self.assertTrue(any(fired), fired)
 
     def test_lift_boundary(self):
         a=self.actions
