@@ -2104,8 +2104,8 @@ struct FoodPose : Pose {
             bool last = (chipIdx == 4);
             alt = (chipIdx % 2 == 0) ? 1.0 : -1.0;
 
-            reach = stay(u, 0, 7, 9, 14);
-            carry = stay(u, 9, 17, 21, 26);
+            reach = stay(u, 0, 5, 8, 12);
+            carry = stay(u, 8, 16, 21, 26);
             scoopDip = stay(u, 3, 8, 9, 13);
             look = stay(u, 0, 6, 10, 15);
             openAah = stay(u, 14, 18, 20, 23);
@@ -2116,9 +2116,9 @@ struct FoodPose : Pose {
             chewBounce = c1 + 0.90 * c2;
             happy = sat(stay(u, 22, 25, chewEnd - 6, chewEnd));
 
-            // 3-layer bag occlusion while dipping into mouth & pulling crisp upward.
+            // 3-layer bag occlusion while dipping into mouth & pulling crisp upward together.
             leftInBag = (u >= 3 && u <= 11);
-            crispInBag = (u >= 6 && u <= 11);
+            crispInBag = leftInBag;
             chipBagY += 6.0 * scoopDip + 2.5 * chewBounce;
             chipBagAng += 0.04 * scoopDip;
             bagLipX = chipBagX - 10.0;
@@ -2134,18 +2134,13 @@ struct FoodPose : Pose {
             lTx = mix(lTx, m.x - 16.0, carry);
             lTy = mix(lTy, m.y + 42.0, carry);
 
-            // Crisp rises from inside bag opening, clears lip, arcs to mouth, bitten & eaten.
-            if (u >= 6 && u <= 24) {
-                crispAlpha = stay(u, 6, 8, 21, 24);
-                double pRise = s(6.0, 12.0, (double)u);
+            // Crisp is strictly locked to the left hand tip via drawProp callback.
+            if (u >= 7 && u <= 24) {
+                crispAlpha = stay(u, 7, 9, 21, 24);
                 double pCarry = s(11.0, 18.0, (double)u);
-                crispX = mix(bagLipX + 2.0, bagLipX - 14.0, pRise);
-                crispY = mix(bagLipY + 26.0, bagLipY - 36.0, pRise);
-                crispX = mix(crispX, m.x - 2.0, pCarry);
-                crispY = mix(crispY, m.y + 12.0 - 24.0 * sin(PI * pCarry), pCarry);
-                crispAng = mix(-0.32, 0.30 + 0.14 * sin(chipIdx * 2.1), pCarry);
+                crispAng = mix(-0.18, 0.24 + 0.12 * sin(chipIdx * 2.1), pCarry);
                 crispBitten = s(19.0, 21.5, (double)u);
-                crispScale = mix(1.22, 0.70, s(19.5, 23.5, (double)u));
+                crispScale = mix(1.18, 0.72, s(19.5, 23.5, (double)u));
             }
             if (u >= 19 && u <= 35) {
                 chipCrumbT = (u - 19) / 16.0;
@@ -2621,24 +2616,22 @@ int main(int argc,char **argv) {
             r.draw(p.trim, 292, 311, 822, 611, [&](double x, double y) { return a.skull(x, y, 2); });
             if (key == "E03") {
                 if (active) {
-                    // 3-layer chip bag occlusion: back -> (crisp + dipping left arm) -> front -> (pulled crisp + left arm) -> right arm -> crumbs.
+                    // 3-layer chip bag occlusion: crisp is drawn directly inside left arm's drawProp callback
+                    // so it stays strictly locked to the fingertip on every frame (zero floating separation).
+                    auto drawHeldCrisp = [&](double hx, double hy, double ang) {
+                        if (a.crispAlpha > 0.01) {
+                            drawCrisp(r, hx + 8.0, hy - 22.0, ang + a.crispAng, a.crispScale, a.crispAlpha, a.crispBitten);
+                        }
+                    };
                     drawChipBagBack(r, a.chipBagX, a.chipBagY, a.chipBagAng, a.chipBagScale, a.chipBagAlpha);
-                    if (a.crispInBag && a.crispAlpha > 0.01) {
-                        drawCrisp(r, a.crispX, a.crispY, a.crispAng, a.crispScale, a.crispAlpha, a.crispBitten);
-                    }
                     if (a.leftInBag) {
                         fs.paintArm(r, -1, [&](double x, double y) { return a.fabric(x, y); },
-                                    a.leftLift, a.leftTx, a.leftTy, a.leftIdle, a.leftWrist,
-                                    [&](double, double, double) {});
+                                    a.leftLift, a.leftTx, a.leftTy, a.leftIdle, a.leftWrist, drawHeldCrisp);
                     }
                     drawChipBagFront(r, a.chipBagX, a.chipBagY, a.chipBagAng, a.chipBagScale, a.chipBagAlpha);
                     if (!a.leftInBag) {
                         fs.paintArm(r, -1, [&](double x, double y) { return a.fabric(x, y); },
-                                    a.leftLift, a.leftTx, a.leftTy, a.leftIdle, a.leftWrist,
-                                    [&](double, double, double) {});
-                    }
-                    if (!a.crispInBag && a.crispAlpha > 0.01) {
-                        drawCrisp(r, a.crispX, a.crispY, a.crispAng, a.crispScale, a.crispAlpha, a.crispBitten);
+                                    a.leftLift, a.leftTx, a.leftTy, a.leftIdle, a.leftWrist, drawHeldCrisp);
                     }
                     if (a.rightLift > 1e-6) {
                         fs.paintArm(r, +1, [&](double x, double y) { return a.fabric(x, y); },
