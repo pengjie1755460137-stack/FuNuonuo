@@ -330,7 +330,7 @@ class Panel(QWidget):
             key = PANG if idle.is_nuonuo else PHOEBE
             self.static_portrait.setPixmap(self.portraits[key])
             self.static_title.setText(APPEARANCES[PANG] if idle.is_nuonuo else NAMES[PHOEBE])
-            self.static_hint.setText('点一下听糯糯回应，按住拖动换位置' if idle.is_nuonuo else
+            self.static_hint.setText('自然呼吸与眨眼 · 待机每隔 5 秒吃薯片 · 点击有语音，按住可拖动' if idle.is_nuonuo else
                                      '静态形象 · 暂无动作和语音')
             self.sections.setCurrentWidget(self.static_page)
             self.character_note.setText(idle.message)
@@ -451,6 +451,7 @@ class Panel(QWidget):
             self.hint.setText(hint if perf.saved else '保存失败，当前模式仅本次有效。')
         self.status.setText('已暂停' if not p.isVisible() else
                             '贴边嵌入' if p.dock.docked else
+                            f"胖糯糯 · {'吃薯片' if p.idle.plush.timeline.eating else '自然待机'} · {perf.idle_rate(p.idle.active_fps())} fps" if p.idle and p.idle.plush_running() else
                             '拖动 · 侧身跟跑' if p.idle and p.idle.actions.run.gait else
                             f"{p.idle.actions.active or p.idle.meta['action']} · 待机 {perf.idle_rate(p.idle.meta['fps'])} fps" if p.idle and p.idle.frames and p.idle.enabled else '静态显示')
         self.scale.sync(p.settings.scale)

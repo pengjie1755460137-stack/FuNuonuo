@@ -20,7 +20,7 @@ from idle import CACHE, Idle
 from performance import Performance
 from interaction import Feedback, PointerFilter
 
-VERSION = "0.0.35"
+VERSION = "0.0.36"
 PORTRAIT = Path(__file__).resolve().parent / "work/red/正面.png"
 
 
@@ -112,6 +112,8 @@ class Pet(QWidget):
         self.offset = None
         self.dragged = False
         if self.idle:
+            self.idle.note_interaction()
+            self.idle.cancel_plush_snack()
             self.idle.actions.cancel()
         self.feedback.enter("idle")
         self.dock.dock(side, animate=animate, peek=peek)
@@ -226,6 +228,8 @@ class Pet(QWidget):
         if self.idle and self.idle.actions.run.gait:
             self.cancel_gesture()
         if event.button() == Qt.LeftButton:
+            if self.idle:
+                self.idle.note_interaction()
             self.press_point = point
             self.dragged = False
             self.offset = point - self.pos()
@@ -296,6 +300,8 @@ class Pet(QWidget):
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.LeftButton and self.offset is not None:
             self.offset = None
+            if self.idle:
+                self.idle.note_interaction()
             if self.dragged:
                 if self.dock.docked:
                     self.dock.set_pull(0.0)

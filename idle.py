@@ -49,6 +49,9 @@ class Idle(QObject):
         self.key, self.enabled = self.library.preferences()
         self.meta = builtin_manifest([])
         self.frames = []
+        self.plush = None
+        self.plush_failed = False
+        self.plush_eating = False
         self.message = ''
         self.failed = False
         self.job = None
@@ -91,8 +94,49 @@ class Idle(QObject):
         return self.character == characters.NUONUO
 
     @property
+    def is_pang(self):
+        return self.is_nuonuo and self.appearance == characters.PANG
+
+    @property
     def uses_outfit(self):
         return self.is_nuonuo and self.appearance == characters.ORIGINAL
+
+    def plush_running(self):
+        return bool(self.is_pang and self.plush and not self.plush_failed and self.timer.isActive())
+
+    def active_fps(self):
+        if self.is_pang:
+            import pang_motion
+            return pang_motion.FPS
+        return self.meta['fps']
+
+    def ensure_plush(self):
+        if self.plush is not None:
+            return self.plush
+        if self.plush_failed or self.pang.isNull():
+            return None
+        try:
+            import pang_motion
+            self.plush = pang_motion.Plush(self.pang)
+            return self.plush
+        except Exception as error:
+            log.warning('胖糯糯动态不可用 %s', type(error).__name__)
+            self.plush_failed = True
+            self.message = '胖糯糯动态不可用，已使用静态图'
+            self.changed.emit()
+            return None
+
+    def note_interaction(self):
+        if self.is_pang and self.plush and not self.plush_failed:
+            self.plush.timeline.defer(self.clock.nsecsElapsed() / 1_000_000_000)
+
+    def cancel_plush_snack(self):
+        if self.is_pang and self.plush and not self.plush_failed:
+            was_eating = self.plush_eating
+            self.plush.timeline.cancel_snack(self.clock.nsecsElapsed() / 1_000_000_000)
+            self.plush_eating = False
+            if was_eating:
+                self.changed.emit()
 
     @cached_property
     def pang(self):
@@ -137,6 +181,9 @@ class Idle(QObject):
         self.clear()
         self.character = character
         self.appearance = appearance
+        self.plush = None
+        self.plush_failed = False
+        self.plush_eating = False
         self.failed = False
         self.message = ''
         try:
@@ -150,6 +197,8 @@ class Idle(QObject):
             self.restore_outfit()
         else:
             self.still = self.pet.picture = self.pang if self.is_nuonuo else self.phoebe
+            if self.is_pang and self.pet.isVisible():
+                self.start()
             self.pet.update()
             self.changed.emit()
         return True
@@ -294,6 +343,22 @@ class Idle(QObject):
 
     def start(self):
         self.release.stop()
+        if self.is_pang:
+            if not self.pet.isVisible():
+                return
+            plush = self.ensure_plush()
+            if plush is None:
+                self.pet.picture = self.still
+                self.pet.update()
+                return
+            plush.reset()
+            self.plush_eating = False
+            self.slot = -1
+            self.pet.last_painted = None
+            self.clock.start()
+            self.tick()
+            self.changed.emit()
+            return
         if not self.uses_outfit or self.failed:
             return
         if not self.frames and (self.enabled or (self.key != BUILTIN and self.still is self.original)):
@@ -317,9 +382,20 @@ class Idle(QObject):
         self.actions.reset()
         self.ready.stop()
         self.timer.stop()
+        if self.is_pang and self.plush is not None:
+            self.plush.reset()
+            self.plush_eating = False
         self.release.start(15000)
 
     def trim(self):
+        if self.is_pang:
+            if not self.pet.isVisible():
+                self.plush = None
+                self.plush_eating = False
+                self.pet.picture = self.still
+                self.pet.update()
+                self.changed.emit()
+            return
         self.actions.trim_actions()
         self.actions.run.trim()
         if not self.enabled or not self.pet.isVisible():
@@ -365,6 +441,33 @@ class Idle(QObject):
             self.changed.emit()
 
     def tick(self):
+        if self.is_pang:
+            if not self.plush or self.plush_failed:
+                return
+            import pang_motion
+            elapsed = self.clock.nsecsElapsed()
+            now = elapsed / 1_000_000_000
+            fps = pang_motion.FPS
+            target = self.pet.performance.target(fps)
+            slot = elapsed * fps // 1_000_000_000
+            if slot != self.slot:
+                self.slot = slot
+                p = self.pet
+                docked = bool(getattr(p, 'dock', None) and p.dock.active)
+                if docked and self.plush_eating:
+                    self.plush.timeline.cancel_snack(now)
+                busy = (p.offset is not None or p.feedback.state != 'idle'
+                        or p.menu.isVisible() or docked)
+                pix, eating = self.plush.step(now, busy=busy, large=p.width() > 220)
+                p.picture = pix
+                p.update()
+                if eating != self.plush_eating:
+                    self.plush_eating = eating
+                    self.changed.emit()
+            period = elapsed * target // 1_000_000_000
+            delay = (period + 1) * 1_000_000_000 // target - self.clock.nsecsElapsed()
+            self.timer.start(max(1, (delay + 999_999) // 1_000_000))
+            return
         if not self.frames:
             return
         if self.actions.run.gait:

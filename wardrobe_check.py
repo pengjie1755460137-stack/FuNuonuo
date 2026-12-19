@@ -111,32 +111,42 @@ def start(pet, folder):
         before = pet.pos()
         looks[PANG].click()
         yield 160
-        report['pang'] = (a.is_nuonuo and a.appearance == appearance(a.library.root) == PANG
-                          and pet.pos() == before and pet.picture is a.pang and pet.panel.static_page.isVisible()
+        report['pang'] = (a.is_nuonuo and a.is_pang and a.appearance == appearance(a.library.root) == PANG
+                          and pet.pos() == before and a.still is a.pang and a.plush_running()
+                          and pet.panel.static_page.isVisible()
                           and set(people) == {NUONUO, PHOEBE} and not pet.motion_menu.menuAction().isVisible())
         report['pang_alpha'] = pet.pointer.hit(point) and not pet.pointer.hit(QPoint(2, 2))
         pet.panel.grab().save(str(folder/'pang-settings.png'))
         pet.grab().save(str(folder/'pang-desktop.png'))
+        # Verify the chip-eating pose directly through the live plush renderer as well.
+        saved_pic = pet.picture
+        pet.picture = a.plush.frame(6.34, 0.0, 1.34, large=pet.width() > 220)
+        pet.update()
+        yield 40
+        pet.grab().save(str(folder/'pang-snack.png'))
+        pet.picture = saved_pic
+        pet.update()
         send(QEvent.MouseButtonPress)
         send(QEvent.MouseButtonRelease)
         yield 85
-        report['pang_tap'] = pet.voice.count == 1 and pet.feedback.state == 'tap' and pet.picture is a.pang
+        report['pang_tap'] = pet.voice.count == 1 and pet.feedback.state == 'tap' and a.plush_running()
         pet.grab().save(str(folder/'pang-tap.png'))
         yield 850
         send(QEvent.MouseButtonPress)
         send(QEvent.MouseMove, QPoint(-28, -8))
         yield 120
-        report['pang_move'] = (pet.pos() == before-QPoint(28,8) and pet.picture is a.pang
-                               and not a.actions.run.gait)
+        report['pang_move'] = (pet.pos() == before-QPoint(28,8) and a.still is a.pang
+                               and a.plush_running() and not a.actions.run.gait)
         send(QEvent.MouseButtonRelease)
         yield 400
-        report['pang_no_clips'] = not (a.actions.active or a.frames or a.timer.isActive()
+        report['pang_no_clips'] = not (a.actions.active or a.frames
                                        or a.ready.isActive() or a.job or a.actions.manual_play('R02'))
         fresh = type(pet)(idle_folder=a.library.builtin, resource_root=a.library.root)
         fresh.show()
         fresh.open_panel(2)
         yield 150
-        report['pang_reopen'] = (fresh.picture is fresh.idle.pang and fresh.panel.look_buttons[PANG].isChecked()
+        report['pang_reopen'] = (fresh.idle.still is fresh.idle.pang and fresh.idle.plush_running()
+                                 and fresh.panel.look_buttons[PANG].isChecked()
                                  and not fresh.panel.library.loaded and not fresh.idle.job)
         fresh.panel.close()
         fresh.hide()
@@ -171,12 +181,12 @@ def start(pet, folder):
         pet.panel.grab().save(str(folder/'sample.png'))
         saved = (a.library.root/'selection.json').read_bytes()
         looks[PANG].click()
-        assert pet.picture is a.pang
+        assert a.still is a.pang and a.plush_running()
         people[PHOEBE].click()
         yield 200
-        assert a.character == PHOEBE and not a.frames
+        assert a.character == PHOEBE and not a.frames and a.plush is None
         people[NUONUO].click()
-        report['pang_remembered'] = pet.picture is a.pang and looks[PANG].isChecked()
+        report['pang_remembered'] = a.still is a.pang and a.plush_running() and looks[PANG].isChecked()
         looks[ORIGINAL].click()
         yield from wait()
         yield 300

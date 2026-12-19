@@ -8,7 +8,7 @@ from click_voice import NORMAL, PROTEST
 version = re.search(r'^VERSION = "([0-9.]+)"', (root/'funuonuo.py').read_text(), re.M)[1]
 portrait = 'work/red'
 a = Analysis([str(root/'funuonuo.py')],
-             binaries=[(str(root/"work/voice.dylib"), "."), (str(root/"work/glass.dylib"), "."), (str(root/"work/landing.dylib"), ".")],
+             binaries=[(str(root/"work/voice.dylib"), "."), (str(root/"work/glass.dylib"), "."), (str(root/"work/landing.dylib"), "."), (str(root/"work/pang.dylib"), ".")],
              datas=[(str(root/"work/voices"/(key+".wav")), "voices") for key in NORMAL + PROTEST] + [(str(root/'CHANGELOG.md'), '.'), (str(root/portrait/'正面.png'), portrait),
                     (str(root/'work/characters/phoebe.jpg'), 'work/characters'),
                     (str(root/'work/characters/pang.png'), 'work/characters'),
