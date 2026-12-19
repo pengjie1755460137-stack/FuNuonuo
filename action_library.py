@@ -5,6 +5,8 @@ from PySide6.QtWidgets import (QWidget, QToolButton, QPushButton, QButtonGroup,
                                QScrollArea, QVBoxLayout, QHBoxLayout, QGridLayout,
                                QFrame, QSizePolicy)
 from actions import CATALOG, CATEGORIES, COUNTS, DRAG, DRAG_LENGTH, LABELS
+from run_motion import RUN_MODES
+from run_rig import Rig
 from wardrobe import BUILTIN, decode, file_bytes
 
 
@@ -47,9 +49,12 @@ class ActionLibrary(QWidget):
             card.setText(title)
             card.setCheckable(True)
             card.setAccessibleName('播放'+title)
-            length = (DRAG_LENGTH if key in DRAG else COUNTS[key])/24
-            hint = '提起 → 悬空轻晃 → 轻轻落地' if key in DRAG else category
-            card.setToolTip(f'{hint} · {length:.2f} 秒')
+            if key in RUN_MODES:
+                card.setToolTip('原地向右跑 → 转身向左跑 → 收步 · 约 4 秒')
+            else:
+                length = (DRAG_LENGTH if key in DRAG else COUNTS[key])/24
+                hint = '提起 → 悬空轻晃 → 轻轻落地' if key in DRAG else category
+                card.setToolTip(f'{hint} · {length:.2f} 秒')
             card.setIconSize(QSize(88,94))
             card.setFixedHeight(132)
             card.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Fixed)
@@ -83,12 +88,20 @@ class ActionLibrary(QWidget):
         super().showEvent(event)
         if not self.loaded:
             clips=self.idle.actions
+            rig = None
             for key,card in self.clips.items():
                 pix=self.idle.original
                 i=CATALOG[key][2]
                 try:
-                    data=file_bytes(clips.folder/f'{key}-{i:03}.webp')
-                    pix=QPixmap.fromImage(decode(data,clips.hashes[key][i],i))
+                    if key in RUN_MODES:
+                        if rig is None:
+                            rig = Rig(clips.folder.parent/'run', True)
+                        wheel = RUN_MODES[key]
+                        pix = QPixmap.fromImage(rig.frame(.29 if wheel else .03,
+                                                1. if wheel else .52, 376, whirlwind=wheel))
+                    else:
+                        data=file_bytes(clips.folder/f'{key}-{i:03}.webp')
+                        pix=QPixmap.fromImage(decode(data,clips.hashes[key][i],i))
                 except (OSError,ValueError,TypeError,KeyError,IndexError):
                     pass
                 thumb=pix.scaled(176,188,Qt.KeepAspectRatio,Qt.SmoothTransformation)

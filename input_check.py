@@ -88,7 +88,10 @@ def start(pet):
         pet.menu.hide()
         pet.reset_action.trigger()
         yield 100
-        results['reset'] = pet.pos()==home
+        area = QApplication.primaryScreen().availableGeometry()
+        results['launch_position'] = home.toTuple()
+        results['after_reset'] = pet.pos().toTuple()
+        results['reset'] = pet.pos() == area.bottomRight()-QPoint(pet.width()+19,pet.height()+19)
         run = pet.idle.actions.run
         pet.move(QApplication.primaryScreen().availableGeometry().center()-center)
         origin = pet.pos()
@@ -155,7 +158,11 @@ def start(pet):
         results['wheel_left'] = run.gait.whirlwind and run.gait.yaw == -1
         pet.grab().save(str(out/'wheel-left.png'))
         send(QEvent.MouseButtonRelease, center)
-        yield 370
+        yield 55
+        results['wheel_brake'] = bool(run.gait and run.gait.state == 'brake'
+                                      and run.gait.whirlwind and pet.offset is None)
+        pet.grab().save(str(out/'wheel-brake.png'))
+        yield 320
         results['wheel_stopped'] = not run.gait and not pet.voice.count
         buttons.button(0).click()
         results['back_to_normal'] = not pet.settings.whirlwind

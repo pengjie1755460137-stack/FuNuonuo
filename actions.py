@@ -4,7 +4,7 @@ import random
 from itertools import cycle
 from concurrent.futures import ThreadPoolExecutor
 from landing import lift, loop, BASE, Recovery
-from run_motion import DragRun
+from run_motion import DragRun, RUN_MODES
 
 from PySide6.QtGui import QPixmap
 
@@ -22,6 +22,8 @@ CATALOG = {
     'I04': ('待机', '困到点头', 58),
     'A02': ('点击回应', '挥手', 24),
     'A03a': ('拖拽', '提起与落地', 9),
+    'R01': ('拖拽', '正常小跑', None),
+    'R02': ('拖拽', '旋风腿', None),
 }
 IDLE_ROTATION = ('I05', 'I02', 'I01', 'I04')
 # Alternate only six affected frames per blink. All choices use the same
@@ -81,6 +83,12 @@ class Actions:
     def manual_play(self, key):
         a = self.idle
         if key not in CATALOG or not self.playable() or not a.timer.isActive():
+            return False
+        if key in RUN_MODES:
+            if self.run.begin(1, manual_key=key):
+                return True
+            a.message = '跑姿资源异常，请检查初始红衣资源'
+            a.changed.emit()
             return False
         return self.begin(key, manual=True)
 

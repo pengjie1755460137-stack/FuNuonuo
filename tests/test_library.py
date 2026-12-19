@@ -34,7 +34,9 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(tuple(act.text() for act in p.motion_menu.actions()), CATEGORIES)
         self.assertEqual(set(CATALOG),set(p.motion_items))
         self.assertEqual(set(CATALOG),set(self.ui.clips))
-        self.assertEqual(set(CATALOG), {'I01','I02','I04','I05','A02','A03a'})
+        self.assertEqual(set(CATALOG), {'I01','I02','I04','I05','A02','A03a','R01','R02'})
+        drag = p.motion_menu.actions()[CATEGORIES.index('拖拽')].menu()
+        self.assertEqual([a.text() for a in drag.actions()], ['提起与落地','正常小跑','旋风腿'])
         self.assertEqual(p.motion_items['I02'].text(), '左右寻声')
         self.assertEqual(self.ui.clips['I02'].text(), '左右寻声')
         self.assertFalse(any(b.isChecked() for b in self.ui.clips.values()))
@@ -54,6 +56,19 @@ class LibraryTests(unittest.TestCase):
         self.assertTrue(self.pet.panel.resources.isVisible())
         self.pet.panel.section_button.click()
         self.assertTrue(self.ui.isVisible())
+
+    def test_running_cards_can_interrupt_each_other_and_return_to_clips(self):
+        for key, wheel in [('R02', True), ('R01', False)]:
+            card = self.ui.clips[key]
+            card.click()
+            self.assertTrue(card.isChecked())
+            self.assertTrue(self.clips.manual)
+            self.assertEqual(self.clips.run.gait.whirlwind, wheel)
+            self.assertIn(card.text(), self.ui.status.text())
+        self.ui.clips['A03a'].click()
+        self.assertIsNone(self.clips.run.gait)
+        self.assertEqual(self.clips.active, 'A03a')
+        self.assertEqual(self.pet.voice.count, 0)
 
     def test_manual_clips_land(self):
         card = self.ui.clips['A03a']

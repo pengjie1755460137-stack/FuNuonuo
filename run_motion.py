@@ -13,6 +13,9 @@ from wardrobe import decode, file_bytes
 PAUSE = .120
 FAST = stride(1)*cadence(1)
 MAX_HZ = 5.25
+RUN_MODES = {'R01': False, 'R02': True}
+DEMO_TURN = 1.7
+DEMO_STOP = 3.65
 # Authored head/neck/shoulder poses from I02. Both sequences start at A01.
 PIVOT = {-1: (18, 21, 24, 29), 1: (58, 60, 63, 68)}
 
@@ -162,6 +165,7 @@ class DragRun:
     def __init__(self, idle):
         self.idle = idle
         self.gait = None
+        self.demo_start = None
         self.rigs = {}
         self.pivots = {}
         self.turns = {}
@@ -199,20 +203,28 @@ class DragRun:
             logging.getLogger('pet').warning('侧跑资源不可用，沿用提起与落地')
         return bool(self.rigs)
 
-    def begin(self, dx):
+    def begin(self, dx, manual_key=None):
         a = self.idle
         actions = a.actions
         if not (actions.available() and a.timer.isActive() and self.prepare(actions)):
             return False
         actions.cancel()
-        self.gait = Gait(1 if dx > 0 else -1, time.monotonic(), a.pet.settings.whirlwind)
+        now = time.monotonic()
+        if manual_key is not None:
+            actions.active = manual_key
+            actions.manual = True
+            self.demo_start = now
+        style = RUN_MODES.get(manual_key, a.pet.settings.whirlwind)
+        self.gait = Gait(1 if dx > 0 else -1, now, style)
         a.pet.feedback.enter('idle')
         a.pet.picture = self.frame(a.frames[0], a.pet.height())
+        a.pet.update()
         a.timer.start(round(1000/a.pet.performance.target(48)))
         a.changed.emit()
         return True
 
     def cancel(self):
+        self.demo_start = None
         if self.gait:
             self.gait = None
             self.idle.release.start(15000)
@@ -258,7 +270,19 @@ class DragRun:
         idle = self.idle
         g = self.gait
         previous = g.state
-        g.step(time.monotonic())
+        now = time.monotonic()
+        if self.demo_start is not None and g.held:
+            # Feed virtual travel into the same turn, brake and gait logic.
+            # A demo never captures the mouse or changes the saved window.
+            elapsed = now-self.demo_start
+            if elapsed >= DEMO_STOP:
+                g.release()
+            else:
+                rate = 4000 if g.whirlwind else stride(.52)*cadence(.52)
+                sign = 1 if elapsed < DEMO_TURN else -1
+                dt = min(PAUSE, max(0., now-g.last))
+                g.move(sign*rate*dt, 1512, now)
+        g.step(now)
         if g.state == 'idle':
             idle.begin()
             return

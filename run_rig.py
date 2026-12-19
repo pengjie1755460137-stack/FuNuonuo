@@ -114,49 +114,14 @@ def foot(p, u, reach=1.):
     return (x, y, angle)
 
 def wheel_foot(phase, u):
-    # In local coordinates travel is leftward. The bottom of the orbit
-    # sweeps to the right, with the heel folding as it leaves the ground.
-    angle = 2*pi*phase
-    return ((181+23*u)*sin(angle), (148+12*u)*(1-cos(angle)),
-            -32*sin(angle)-13*(1-cos(angle)))
-
-
-def streak(p, start, sweep, rx, ry, width, color):
-    """One tapered brush stroke following the swept path of a sock or boot."""
-    band = QPainterPath()
-    for side in (1, -1):
-        for i in (range(21) if side == 1 else reversed(range(21))):
-            t = i/20
-            a = start+sweep*t
-            r = side*width*.5*sin(pi*t)*(.42+t)
-            pt = F(730+(rx+r)*sin(a), 1234+(ry+r)*cos(a))
-            if not i and side == 1:
-                band.moveTo(pt)
-            else:
-                band.lineTo(pt)
-    band.closeSubpath()
-    p.fillPath(band, C(color))
-
-
-def whirlwind_tracks(p, phase, u, drive):
-    # Interrupted arcs reveal the two real shoes through the motion trails.
-    # No stationary disc, opaque ground shadow or effect outside the widget.
-    p.save()
-    p.setOpacity(drive)
-    rx = 181+23*u
-    for a in (2*pi*phase, 2*pi*phase+pi):
-        # Delayed silhouettes retract into the hem. Their lower edge turns
-        # from sock to shoe so the foot, not an outline, describes the wheel.
-        streak(p, a-3.65, 3.60, rx-77, 84, 134, '#9ae6b995')
-        streak(p, a-3.07, 3.06, rx-40, 97, 94, '#cdffe4d8')
-        streak(p, a-2.84, 2.80, rx-22, 99, 60, '#f4fff6eb')
-        streak(p, a-2.43, 2.49, rx+14, 136, 65, '#ce443633')
-        streak(p, a-2.7, 2.62, rx+43, 161, 14, '#c1392627')
-        streak(p, a-2.01, 1.94, rx+19, 139, 13, '#c28e7569')
-        streak(p, a-1.84, 1.49, rx+61, 169, 6, '#b2623231')
-        streak(p, a-2.44, 2.14, rx-40, 81, 11, '#c1d68c79')
-        streak(p, a-1.43, 1.37, rx-78, 62, 18, '#ddfff6ec')
-    p.restore()
+    # Roll both shoes through the full revolution. Fold the uphill half of
+    # the orbit under the hem, stretching outwards on the downstroke.
+    a = 2*pi*phase
+    s, c = sin(a), cos(a)
+    radius = 201+9*u
+    x = (243+35*u)*s*(1+.13*c)
+    rise = radius*(1-c)-65*min(0., c)**2
+    return x, rise, -m.degrees(m.atan2(s, c))
 
 
 def path(*pts):
@@ -244,10 +209,53 @@ class Rig:
         place(p, self.boot)
         p.restore()
 
-    def leg(self, p, phase, u, hip, near, drive, near_behind, reach, whirlwind):
-        fx, rise, a = wheel_foot(phase, u) if whirlwind else foot(phase, u, reach)
+    def spin_leg(self, p, phase, u, hip, near, drive, near_behind):
+        # Construct a broad, swept shin in the turning boot's frame. Its
+        # root stays under the skirt, the ankle follows the shoe, and the
+        # bend trails the contact point. No independent rings or streaks.
+        dx, rise, roll = wheel_foot(phase, u)
+        x = 730+mix(94 if near == near_behind else -94, dx, drive)
+        lift = mix(drive, ease(drive/.58), ease(-cos(phase*2*pi)))
+        y = FLOOR-12.4-(rise+3)*lift
+        # Tuck the upside-down boot under the hem during takeoff/braking.
+        turn = ease((drive-.16)/.57)
+        angle = m.degrees(m.atan2(turn*sin(m.radians(roll)), 1-turn+turn*cos(m.radians(roll))))
+        size = 1+(.14+.10*u)*drive
+        p.save()
+        p.translate(x, y)
+        p.rotate(angle)
+        p.scale(size*(1+.11*drive), size)
+        root = (mix(hip, F(730, 1132), drive)-F(x,y))/size
+        root = along(-angle, root.x())+vec(-angle, root.y())
+        # Retract the thigh into the cloth at the top of the orbit.
+        curl = ease((-cos(phase*2*pi)+.12)/.85)*drive
+        root.setX(root.x()/(1+.11*drive))
+        root.setY(min(root.y(), -144+44*curl))
+        k = mix(-20, -47, drive)*(1-curl)
+        knee = F(k+root.x()*.46, -145+45*curl)
+        L, R = F(-59, -76), F(59, -76)
+        leg = QPainterPath(L)
+        leg.cubicTo(F(-59,-111), knee-F(60,-35), knee-F(58,0))
+        leg.quadTo(knee-F(52,42), root-F(56,0))
+        leg.lineTo(root+F(56,0))
+        leg.quadTo(knee+F(53,-33), knee+F(57,0))
+        leg.cubicTo(knee+F(61,32), F(59,-117), R)
+        leg.closeSubpath()
+        skin = grad(-96,-185,27,-85,(0,'#dc9992'),(.65,'#ffdbcd'),(1,'#ffece4'))
+        brush(p, skin if near else '#efbfb5', 7)
+        p.drawPath(leg)
+        p.save()
+        p.setClipPath(leg)
+        brush(p, grad(-106,-143,48,-84,(0,'#eccdc7'),(.5,'#fff9f1'),(1,'#e1c0bb')))
+        p.drawPath(path((-156,-113),(-81,-152,19,-139,92,-116),(92,-63),(-156,-63)))
+        p.restore()
+        self.shoe(p, 0, 0, 0)
+        p.restore()
+
+    def leg(self, p, phase, u, hip, near, drive, near_behind, reach):
+        fx, rise, a = foot(phase, u, reach)
         # The two track lines are at different depths in this oblique pose.
-        x = 730+(0 if whirlwind else (29 if near else -29))+fx
+        x = 730+(29 if near else -29)+fx
         # Braking gathers the feet into a staggered, flat-footed stance.
         x = mix(730+(94 if near == near_behind else -94), x, drive)
         a*=drive
@@ -352,6 +360,8 @@ class Rig:
         amp = (11+20*u)*drive*damping
         # One centre-of-mass trough on each weight acceptance.
         vertical = amp*cos(2*w-1.63)-u*7*drive+dip*34
+        lift = (26+12*u)*drive if whirlwind else 0.
+        vertical -= lift
         pelvis = F(733+sin(w-.7)*(11+8*u)*drive, 1063+vertical)
         chest = F(726+(6+6*u)*sin(w+.8)*drive, 862+vertical)
         pitch = mix(-7, -4.8+8.4*u+1.1*sin(2*w+.12), drive)+trail*3.2
@@ -361,7 +371,7 @@ class Rig:
         lean = F(-2.4*pitch, 0)
         root = F(0, vertical)
         headShift = F(chest.x()-726+lean.x()*1.5+sin(2*w-.35)*4*drive,
-                  amp*.78*cos(2*w-2.2)-u*7*drive+dip*30)
+                  amp*.78*cos(2*w-2.2)-u*7*drive+dip*30-lift*.68)
         headAngle = pitch*.61+(.65+.78*u)*sin(2*w-1.25)*drive*damping
         # Back locks share a fixed root with the crown and follow a few frames later.
         p.save()
@@ -371,17 +381,19 @@ class Rig:
         turn(p, 1078, 615, mix(6, hairAngle, drive)-trail*6)
         place(p, self.back)
         p.restore()
-        if whirlwind:
-            whirlwind_tracks(p, t, u, drive)
-        self.leg(p, (t+.5)%1, u, pelvis+F(-47, 0), False, drive, near_behind, reach, whirlwind)
-        self.leg(p, t, u, pelvis+F(47, 0), True, drive, near_behind, reach, whirlwind)
-        if whirlwind:
+        if whirlwind and drive > 0:
+            # Short stepped exposures of the very same legs, scaled by
+            # stride. At a stop both the trails and the spin disappear.
             p.save()
-            p.setOpacity(drive)
-            for a in (w, w+pi):
-                streak(p, a-2.54, 2.28, 156+23*u, 109, 17, '#c8fffaf2')
-                streak(p, a-1.58, 1.34, 201+23*u, 158, 8, '#e8fff3da')
+            for lag, alpha in ((.214,.13), (.151,.25), (.093,.44), (.043,.65), (0.,1.)):
+                p.setOpacity(alpha*drive if lag else 1.)
+                offset = t-lag*drive*(.79+.21*u)
+                self.spin_leg(p, offset+.5, u, pelvis+F(-47,0), False, drive, near_behind)
+                self.spin_leg(p, offset, u, pelvis+F(47,0), True, drive, near_behind)
             p.restore()
+        else:
+            self.leg(p, (t+.5)%1, u, pelvis+F(-47, 0), False, drive, near_behind, reach)
+            self.leg(p, t, u, pelvis+F(47, 0), True, drive, near_behind, reach)
         # Swing behind body before restoring the shoulder and the skirt.
         swing = cos(w+.34)
         p.save()

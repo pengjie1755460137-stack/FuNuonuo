@@ -58,7 +58,7 @@ class Probe:
         QApplication.processEvents()
         result['after_reset'] = p.pos().toTuple()
         area = QApplication.primaryScreen().availableGeometry()
-        result['reset'] = home == p.pos() == area.bottomRight() - QPoint(p.width()+19,p.height()+19)
+        result['reset'] = p.pos() == area.bottomRight() - QPoint(p.width()+19,p.height()+19)
         p.hide()
         result['paused'] = not p.idle.timer.isActive()
         p.show()

@@ -51,6 +51,9 @@ class TrajectoryTests(unittest.TestCase):
     def test_wheel_orbit_and_cadence(self):
         for u in (0., .5, 1.):
             self.assertGreater(wheel_foot(.05, u)[0], wheel_foot(0, u)[0])
+            self.assertAlmostEqual(wheel_foot(.25, u)[2], -90)
+            self.assertAlmostEqual(wheel_foot(.75, u)[2], 90)
+            self.assertAlmostEqual(abs(wheel_foot(.5, u)[2]), 180)
             for a,b in zip(wheel_foot(0,u), wheel_foot(1,u)):
                 self.assertAlmostEqual(a,b)
         g = Gait(-1, 0., True)
@@ -59,6 +62,20 @@ class TrajectoryTests(unittest.TestCase):
             g.step(n/48)
         self.assertTrue(g.whirlwind)
         self.assertEqual(g.state, 'run')
+        seq = []
+        for n in range(50, 98):
+            g.move(12, 160, n/48)
+            g.step(n/48)
+            seq.append((g.state, g.yaw))
+        self.assertIn(('brake', -1), seq)
+        self.assertIn(('turn', 0), seq)
+        self.assertEqual(seq[-1], ('run', 1))
+        g.release()
+        g.step(98/48)
+        self.assertEqual(g.state, 'brake')
+        for n in range(99, 120):
+            g.step(n/48)
+        self.assertEqual((g.state, g.yaw, g.drive), ('idle', 0, 0))
 
     def test_turn_must_plant_then_pass_through_front(self):
         for fps in (12, 48):
@@ -169,6 +186,65 @@ class WindowRunTests(unittest.TestCase):
         self.send(QEvent.MouseMove, -110, 0)
         self.assertIsNone(self.runner.gait)
         self.assertEqual((self.clips.active, self.p.voice.count), ('A03a', 0))
+
+    def test_manual_runs_turn_stop_and_do_not_change_preference_or_position(self):
+        p = self.p
+        p.settings.set_locked(True)
+        for key, wheel, fps in [('R01', False, 48), ('R02', True, 12)]:
+            p.settings.set_whirlwind(not wheel)
+            config = self.path.read_bytes()
+            pos = p.pos()
+            with patch('run_motion.time.monotonic', return_value=10.) as clock:
+                p.motion_items[key].trigger()
+                self.assertTrue(self.clips.manual)
+                self.assertEqual(self.runner.gait.whirlwind, wheel)
+                poses = set()
+                for i in range(1, fps*5):
+                    clock.return_value = 10+i/fps
+                    p.idle.tick()
+                    if not self.runner.gait:
+                        break
+                    g = self.runner.gait
+                    poses.add((g.state,g.yaw))
+                    self.assertEqual(pos, p.pos())
+                    self.assertIsNone(p.offset)
+                self.assertTrue({('run',1),('turn',0),('run',-1)} <= poses)
+                self.assertIsNone(self.clips.active)
+                self.assertIsNone(self.runner.gait)
+                self.assertIsNone(self.runner.demo_start)
+                self.assertTrue(p.idle.timer.isActive())
+            self.assertIsNone(p.panel)
+            self.assertEqual(p.voice.count, 0)
+            self.assertEqual(p.settings.whirlwind, not wheel)
+            self.assertEqual(self.path.read_bytes(), config)
+
+    def test_real_drag_replaces_manual_run_with_saved_style(self):
+        self.assertTrue(self.clips.manual_play('R02'))
+        self.drag()
+        self.assertFalse(self.runner.gait.whirlwind)
+        self.assertIsNone(self.runner.demo_start)
+        self.assertIsNone(self.clips.active)
+        self.assertFalse(self.clips.manual_play('R02'))
+        self.send(QEvent.MouseButtonRelease)
+        self.p.settings.set_whirlwind(True)
+        self.assertTrue(self.clips.manual_play('R01'))
+        self.drag()
+        self.assertTrue(self.runner.gait.whirlwind)
+        self.assertIsNone(self.runner.demo_start)
+        self.assertIsNone(self.clips.active)
+        self.send(QEvent.MouseButtonRelease)
+        self.assertTrue(self.clips.manual_play('R02'))
+        self.drag(0, -30)
+        self.assertIsNone(self.runner.gait)
+        self.assertEqual(self.clips.active, 'A03a')
+        self.send(QEvent.MouseButtonRelease)
+        self.p.settings.set_whirlwind(False)
+
+    def test_missing_run_art_keeps_idle_playable(self):
+        with patch('run_motion.Rig', side_effect=OSError):
+            self.assertFalse(self.clips.manual_play('R01'))
+        self.assertIsNone(self.runner.gait)
+        self.assertTrue(self.clips.manual_play('A02'))
 
     def test_style_is_manual_persistent_and_isolated_per_drag(self):
         self.assertFalse(self.p.settings.whirlwind)

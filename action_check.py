@@ -81,10 +81,11 @@ def start(pet, folder):
             from mac_mouse import message, window
             report['title_hidden'] = message('titleVisibility', ctypes.c_long)(window(int(pet.panel.winId()))) == 1
             assert report['title_hidden']
-        for i, count in enumerate((6,4,1,1)):
+        for i, count in enumerate((8,4,1,3)):
             ui.filters.button(i).click()
             yield 45
             assert sum(card.isVisible() for card in ui.clips.values()) == count
+        pet.panel.grab().save(str(folder/'drag-library.png'))
         ui.filters.button(0).click()
         ui.clips['A03a'].click()
         for key in ('A03a','A03b','A04',None):
@@ -104,14 +105,52 @@ def start(pet, folder):
         pet.motion_menu.setActiveAction(group.menuAction())
         yield from until(group.isVisible, 2)
         group.grab().save(str(folder/'idle.png'))
+        group.hide()
+        group = next(item.menu() for item in pet.motion_menu.actions() if item.text() == '拖拽')
+        pet.motion_menu.setActiveAction(group.menuAction())
+        yield from until(group.isVisible, 2)
+        report['drag_menu'] = [a.text() for a in group.actions()]
+        assert report['drag_menu'] == ['提起与落地','正常小跑','旋风腿']
+        group.grab().save(str(folder/'drag-menu.png'))
         for menu in (group,pet.motion_menu,pet.menu):
             menu.hide()
         for key, action in pet.motion_items.items():
             action.trigger()
             yield 100
             assert clips.active == key and not pet.panel.isVisible()
+            if key in ('R01', 'R02'):
+                pos, style = pet.pos(), pet.settings.whirlwind
+                g = clips.run.gait
+                assert g.whirlwind == (key == 'R02')
+                for side in (1, -1):
+                    yield from until(lambda: g.state == 'run' and g.yaw == side)
+                    yield 180
+                    capture(key+('-right' if side == 1 else '-left'))
+                    assert pet.pos() == pos and pet.offset is None
+                yield from until(lambda: clips.run.gait is None)
+                assert not clips.active and idle.timer.isActive() and not pet.panel.isVisible()
+                assert pet.settings.whirlwind == style and pet.pos() == pos
+                report[key] = True
         assert pet.voice.count == 0
         report['menu_without_settings'] = True
+        pos = pet.pos()
+        assert not pet.settings.whirlwind
+        pet.motion_items['R02'].trigger()
+        yield from until(lambda: clips.run.gait is not None and clips.run.gait.state == 'run')
+        assert clips.run.gait.whirlwind and clips.run.demo_start is not None
+        press()
+        send(QEvent.MouseMove, Qt.LeftButton, QPoint(-24, 0))
+        assert (clips.run.gait is not None and clips.run.gait.direction == -1
+                and not clips.run.gait.whirlwind and clips.run.demo_start is None
+                and not clips.active and not clips.manual)
+        for _ in range(4):
+            send(QEvent.MouseMove, Qt.LeftButton, QPoint(-10, 0))
+            yield 20
+        release()
+        yield from until(lambda: clips.run.gait is None)
+        assert not pet.settings.whirlwind and pet.voice.count == 0
+        pet.move(pos)
+        report['manual_run_drag_interrupt'] = True
         pet.open_panel(2)
         report['menu_entries']=len(pet.motion_items)
         for key, target in [('I05',30),('I02',29),('I01',38),('I04',58),('A02',24)]:
