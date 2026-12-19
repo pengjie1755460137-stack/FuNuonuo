@@ -233,11 +233,10 @@ class Panel(QWidget):
             line.addWidget(label('人物'))
             self.people = QButtonGroup(self)
             self.character_buttons = {}
-            for key, pix in ((NUONUO, self.pet.idle.original), (PHOEBE, self.pet.idle.phoebe)):
+            for key in NAMES:
                 choice = QPushButton(NAMES[key])
                 choice.setObjectName('person')
                 choice.setAccessibleName('切换人物到'+NAMES[key])
-                choice.setIcon(QIcon(pix))
                 choice.setIconSize(QSize(38, 42))
                 choice.setFixedHeight(52)
                 choice.setCheckable(True)
@@ -245,6 +244,7 @@ class Panel(QWidget):
                 self.people.addButton(choice)
                 self.character_buttons[key] = choice
                 line.addWidget(choice, 1)
+            self.character_buttons[NUONUO].setIcon(QIcon(self.pet.idle.original))
             box.addLayout(line)
 
             self.static_page = QFrame()
@@ -252,11 +252,8 @@ class Panel(QWidget):
             content = QVBoxLayout(self.static_page)
             content.setSpacing(10)
             content.addStretch()
-            portrait = QLabel()
-            pic = self.pet.idle.phoebe.scaledToHeight(440, Qt.SmoothTransformation)
-            pic.setDevicePixelRatio(2)
-            portrait.setPixmap(pic)
-            content.addWidget(portrait, 0, Qt.AlignCenter)
+            self.static_portrait = QLabel()
+            content.addWidget(self.static_portrait, 0, Qt.AlignCenter)
             content.addWidget(label(NAMES[PHOEBE], 'brand'), 0, Qt.AlignCenter)
             content.addWidget(label('静态形象 · 暂无动作和语音', 'muted'), 0, Qt.AlignCenter)
             self.character_note = label('', 'alert')
@@ -274,10 +271,18 @@ class Panel(QWidget):
 
     def sync_character(self):
         idle = self.pet.idle
+        # Settings may be opened at launch, during the first outfit read.
+        # Keep JPEG and thumbnail initialization out of that interval.
+        busy = bool(idle.job)
+        if not busy and self.static_portrait.pixmap().isNull() and not idle.phoebe.isNull():
+            self.character_buttons[PHOEBE].setIcon(QIcon(idle.phoebe))
+            pic = idle.phoebe.scaledToHeight(440, Qt.SmoothTransformation)
+            pic.setDevicePixelRatio(2)
+            self.static_portrait.setPixmap(pic)
         self.character_buttons[idle.character].setChecked(True)
         for key, choice in self.character_buttons.items():
-            missing = key == PHOEBE and idle.phoebe.isNull()
-            choice.setEnabled(not idle.job and not missing)
+            missing = not busy and key == PHOEBE and idle.phoebe.isNull()
+            choice.setEnabled(not busy and not missing)
             choice.setToolTip('人物图片不可用' if missing else '')
         self.run_row.setVisible(idle.is_nuonuo)
         self.section_button.setVisible(idle.is_nuonuo)

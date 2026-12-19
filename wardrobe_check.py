@@ -80,6 +80,25 @@ def start(pet, folder):
         pet.show()
         yield 250
         report['static_resume'] = pet.picture is a.phoebe and not a.timer.isActive()
+        # Reopen against the same isolated preferences, with no cached
+        # action thumbnails. This is the cold-switch regression path.
+        fresh = type(pet)(idle_folder=a.library.builtin, resource_root=a.library.root)
+        fresh.show()
+        fresh.open_panel(2)
+        yield 150
+        assert fresh.idle.character == PHOEBE and not fresh.panel.library.loaded
+        fresh.panel.character_buttons[NUONUO].click()
+        assert fresh.idle.job and not fresh.panel.library.loaded
+        for _ in range(200):
+            if fresh.idle.timer.isActive():
+                break
+            yield 30
+        report['cold_return'] = (fresh.idle.actions.playable() and fresh.panel.library.loaded
+                                 and all(not c.icon().isNull() for c in fresh.panel.library.clips.values()))
+        fresh.panel.grab().save(str(folder/'cold-return.png'))
+        fresh.panel.close()
+        fresh.hide()
+        fresh.deleteLater()
         people[NUONUO].click()
         yield from wait()
         yield 320

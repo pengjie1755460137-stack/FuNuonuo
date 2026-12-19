@@ -132,3 +132,32 @@ class CharacterTests(unittest.TestCase):
         with patch.object(a,'job',('load',None)):
             self.assertFalse(a.select_character(PHOEBE))
         self.assertTrue(a.is_nuonuo and a.timer.isActive())
+
+    def test_settings_at_launch_only_decode_after_worker_signals(self):
+        p = self.pet
+        with patch.object(self.idle, 'job', ('load', None)):
+            p.open_panel(2)
+            self.addCleanup(p.panel.close)
+            self.assertFalse(p.panel.library.loaded)
+            self.assertNotIn('phoebe', vars(self.idle))
+            self.assertFalse(p.panel.character_buttons[PHOEBE].isEnabled())
+        self.idle.changed.emit()
+        self.assertTrue(p.panel.library.loaded)
+        self.assertFalse(p.panel.static_portrait.pixmap().isNull())
+        self.assertTrue(p.panel.character_buttons[PHOEBE].isEnabled())
+
+    def test_cold_switch_waits_for_first_loop_before_loading_run_icons(self):
+        characters.remember(self.root, PHOEBE)
+        p = self.create()
+        p.show()
+        p.open_panel(2)
+        self.addCleanup(p.panel.close)
+        self.assertFalse(p.panel.library.loaded)
+        p.panel.character_buttons[NUONUO].click()
+        a = p.idle
+        self.assertIsNotNone(a.job)
+        self.assertFalse(p.panel.library.loaded)
+        a.job[1].result(timeout=5)
+        a.finish()
+        self.assertTrue(p.panel.library.loaded)
+        self.assertTrue(all(not c.icon().isNull() for c in p.panel.library.clips.values()))

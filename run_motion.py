@@ -222,7 +222,7 @@ class DragRun:
     def begin(self, dx, manual_key=None):
         a = self.idle
         actions = a.actions
-        if not (actions.available() and a.timer.isActive() and self.prepare(actions)):
+        if a.job or not (actions.available() and a.timer.isActive() and self.prepare(actions)):
             return False
         actions.cancel()
         now = time.monotonic()

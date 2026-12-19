@@ -102,7 +102,14 @@ class ActionLibrary(QWidget):
 
     def showEvent(self,event):
         super().showEvent(event)
-        if not self.loaded:
+        self.refresh()
+
+    def refresh(self):
+        a=self.idle
+        # On a cold switch from Phoebe, the worker is still reading A01.
+        # Delay the first PNG/WebP thumbnail pass until Idle.finish signals
+        # completion. Concurrent plugin discovery can deadlock on the GIL.
+        if self.isVisible() and a.is_nuonuo and not a.job and not self.loaded:
             clips=self.idle.actions
             rig = None
             for key,card in self.clips.items():
@@ -123,10 +130,6 @@ class ActionLibrary(QWidget):
                 thumb.setDevicePixelRatio(2)
                 card.setIcon(QIcon(thumb))
             self.loaded=True
-        self.refresh()
-
-    def refresh(self):
-        a=self.idle
         ready=a.actions.playable()
         current=a.actions.active
         selected='A03a' if current in DRAG else current
