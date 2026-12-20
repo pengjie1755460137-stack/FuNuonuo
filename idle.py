@@ -448,7 +448,6 @@ class Idle(QObject):
             elapsed = self.clock.nsecsElapsed()
             now = elapsed / 1_000_000_000
             fps = pang_motion.FPS
-            target = self.pet.performance.target(fps)
             slot = elapsed * fps // 1_000_000_000
             if slot != self.slot:
                 self.slot = slot
@@ -464,6 +463,7 @@ class Idle(QObject):
                 if eating != self.plush_eating:
                     self.plush_eating = eating
                     self.changed.emit()
+            target = self.pet.performance.target(fps)
             period = elapsed * target // 1_000_000_000
             delay = (period + 1) * 1_000_000_000 // target - self.clock.nsecsElapsed()
             self.timer.start(max(1, (delay + 999_999) // 1_000_000))
@@ -476,12 +476,12 @@ class Idle(QObject):
         elapsed = self.clock.nsecsElapsed()
         fps = self.meta['fps']
         # Always select by original elapsed time, even after a mode change or wake.
-        target = self.pet.performance.target(fps)
         slot = elapsed * fps // 1_000_000_000
         if slot != self.slot:
             self.slot = slot
             self.pet.picture = self.actions.picture(slot)
             self.pet.update()
+        target = self.pet.performance.target(fps)
         period = elapsed * target // 1_000_000_000
         delay = (period + 1) * 1_000_000_000 // target - self.clock.nsecsElapsed()
         self.timer.start(max(1, (delay + 999_999) // 1_000_000))

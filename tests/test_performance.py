@@ -97,3 +97,29 @@ class PerformanceTests(TestCase):
         pf.stop()
         self.assertEqual(pf._hit_cache, (None, None))
         self.assertIsNone(pf._last_state)
+
+    def test_active_actions_stay_full_rate_on_battery(self):
+        with patch('performance.power', return_value='battery'):
+            self.pet.show()
+            self.assertEqual(self.perf.mode, 'auto')
+            self.assertEqual(self.perf.source, 'battery')
+            # Pure idle breathes at 12fps on battery.
+            self.assertEqual(self.perf.target(24), 12)
+            # Active clip keeps full 24fps even after TAP feedback returns to idle.
+            self.pet.idle.actions.active = 'A08'
+            self.assertEqual(self.perf.target(24), 24)
+            self.pet.idle.actions.active = 'E03'
+            self.assertEqual(self.perf.target(24), 24)
+            self.pet.idle.actions.active = None
+            self.assertEqual(self.perf.target(24), 12)
+            # Drag run gait stays full rate on battery.
+            self.pet.idle.actions.run.gait = object()
+            self.assertEqual(self.perf.target(24), 24)
+            self.pet.idle.actions.run.gait = None
+            # Pang snacking stays full 24fps on battery.
+            self.pet.idle.plush_eating = True
+            self.assertEqual(self.perf.target(24), 24)
+            # Explicit eco mode still caps at 12fps.
+            self.perf.choose('eco')
+            self.assertEqual(self.perf.target(24), 12)
+            self.pet.idle.plush_eating = False

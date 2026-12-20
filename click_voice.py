@@ -24,6 +24,7 @@ def source_file(key):
 class MacVoice:
     def __init__(self, volume=0.65):
         self.volume = volume
+        self._paths = {}
         base = ROOT if getattr(sys, 'frozen', False) else ROOT/'work'
         self.lib = ctypes.CDLL(str(base/'voice.dylib'))
         self.lib.playVoice.argtypes = [ctypes.c_char_p, ctypes.c_float]
@@ -32,6 +33,29 @@ class MacVoice:
         self.lib.voicePlaying.restype = ctypes.c_int
         self.lib.stopVoice.argtypes = []
         self.lib.stopVoice.restype = None
+        if hasattr(self.lib, 'warmVoice'):
+            self.lib.warmVoice.argtypes = [ctypes.c_char_p, ctypes.c_float]
+            self.lib.warmVoice.restype = None
+
+    def _path(self, key):
+        path = self._paths.get(key)
+        if path is not None:
+            return path
+        if getattr(sys, 'frozen', False):
+            path = ROOT/'voices'/f'{key}.wav'
+        else:
+            path = source_file(key)
+        self._paths[key] = path
+        return path
+
+    def warm(self):
+        if not hasattr(self.lib, 'warmVoice'):
+            return
+        for key in NORMAL + PROTEST:
+            try:
+                self.lib.warmVoice(bytes(self._path(key)), self.volume)
+            except OSError:
+                pass
 
     def playing(self):
         return bool(self.lib.voicePlaying())
@@ -40,11 +64,7 @@ class MacVoice:
         self.lib.stopVoice()
 
     def play(self, key):
-        if getattr(sys, 'frozen', False):
-            path = ROOT/'voices'/f'{key}.wav'
-        else:
-            path = source_file(key)
-        return bool(self.lib.playVoice(bytes(path), self.volume))
+        return bool(self.lib.playVoice(bytes(self._path(key)), self.volume))
 
 
 class ClickVoice:

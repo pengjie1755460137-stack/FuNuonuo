@@ -14,7 +14,7 @@ from actions import (CATALOG, CATEGORIES, CLICK_FURIOUS, CLICK_NORMAL,
 from window_controls import IdleIntervalControl
 log = logging.getLogger("pet")
 
-from PySide6.QtCore import QEvent, QPoint, Qt, QStandardPaths
+from PySide6.QtCore import QEvent, QPoint, Qt, QStandardPaths, QTimer
 from PySide6.QtGui import QActionGroup, QCursor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (QApplication, QMessageBox, QSystemTrayIcon,
                                QWidget, QWidgetAction)
@@ -25,7 +25,7 @@ from idle import CACHE, Idle
 from performance import Performance
 from interaction import Feedback, PointerFilter
 
-VERSION = "0.0.40"
+VERSION = "0.0.41"
 PORTRAIT = Path(__file__).resolve().parent / "work/red/正面.png"
 
 
@@ -435,6 +435,7 @@ def main():
     if (not testing or action_test) and app.platformName() == "cocoa":
         try:
             pet.voice.player = MacVoice(volume=0 if testing else 0.65)
+            QTimer.singleShot(350, pet.voice.player.warm)
         except (OSError, AttributeError):
             log.warning("点击音效不可用，继续静音运行")
     if testing and not (stress or endurance):

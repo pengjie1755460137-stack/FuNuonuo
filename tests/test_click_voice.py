@@ -93,3 +93,19 @@ class VoiceTests(unittest.TestCase):
         silent.click(65 * 100 + 5001 + 100)
         silent.reset()
         self.assertEqual((silent.count, silent.tier), (0, 0))
+
+    @unittest.skipUnless(SOURCE.parent.is_dir(), 'requires local recording assets')
+    def test_mac_voice_warm_and_cached_play(self):
+        import sys
+        import time
+        from pathlib import Path
+        from click_voice import MacVoice
+        if sys.platform != 'darwin' or not Path('work/voice.dylib').exists():
+            self.skipTest('requires macOS voice.dylib')
+        mv = MacVoice(volume=0.0)
+        mv.warm()
+        time.sleep(0.25)
+        for key in NORMAL[:4] + PROTEST[:2]:
+            self.assertTrue(mv.play(key), key)
+        mv.stop()
+        self.assertFalse(mv.playing())

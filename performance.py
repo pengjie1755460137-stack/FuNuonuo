@@ -111,7 +111,12 @@ class Performance(QObject):
         return rate(self.mode, self.source, fps)
 
     def target(self, fps):
-        busy = self.pet.feedback.state != 'idle' or self.pet.offset is not None
+        idle = getattr(self.pet, 'idle', None)
+        actions = getattr(idle, 'actions', None) if idle else None
+        active_clip = bool(actions and (actions.active is not None or actions.run.gait is not None))
+        plush_snack = bool(idle and getattr(idle, 'plush_eating', False))
+        busy = (self.pet.feedback.state != 'idle' or self.pet.offset is not None
+                or active_clip or plush_snack)
         return rate(self.mode, self.source, fps, busy)
 
 
