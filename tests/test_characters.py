@@ -260,3 +260,40 @@ class CharacterTests(unittest.TestCase):
         a.finish()
         self.assertTrue(p.panel.library.loaded)
         self.assertTrue(all(not c.icon().isNull() for c in p.panel.library.clips.values()))
+
+    @unittest.skipUnless(characters.PANG_ART.exists(), 'local plush art required')
+    def test_right_click_outfit_submenu_switches_looks_directly(self):
+        p, a = self.pet, self.idle
+        top_texts = [act.text() for act in p.menu.actions() if act.text()]
+        self.assertIn('装扮', top_texts)
+        self.assertNotIn('装扮与动作…', top_texts)
+        p.sync_outfit_menu()
+        self.assertEqual(set(p.outfit_items), {'original', PANG})
+        self.assertTrue(p.outfit_items['original'].isChecked())
+        self.assertFalse(p.outfit_items[PANG].isChecked())
+        # Direct switch to 胖糯糯 without opening Settings panel.
+        p.outfit_items[PANG].trigger()
+        self.assertTrue(a.is_pang)
+        self.assertTrue(p.outfit_items[PANG].isChecked())
+        self.assertEqual(characters.appearance(self.root), PANG)
+        # Switch to Phoebe -> shows disabled hint, keeps panel entry.
+        a.select_character(PHOEBE)
+        p.sync_outfit_menu()
+        self.assertEqual(p.outfit_items, {})
+        outfit_texts = [act.text() for act in p.outfit_menu.actions() if act.text()]
+        self.assertEqual(outfit_texts, ['当前人物暂无其他装扮', '打开装扮与动作…'])
+        self.assertFalse(p.outfit_menu.actions()[0].isEnabled())
+        # Switch back to FuNuonuo and return to 原版 via right-click menu.
+        a.select_character(NUONUO)
+        p.sync_outfit_menu()
+        self.assertTrue(p.outfit_items[PANG].isChecked())
+        p.outfit_items['original'].trigger()
+        self.assertTrue(a.uses_outfit)
+        a.job[1].result(timeout=5)
+        a.finish()
+        self.assertTrue(p.outfit_items['original'].isChecked())
+
+    def test_outfit_menu_does_not_decode_pang_on_cold_launch(self):
+        p = self.create()
+        p.sync_outfit_menu()
+        self.assertNotIn('pang', vars(p.idle))

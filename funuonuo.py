@@ -12,6 +12,8 @@ from actions import (CATALOG, CATEGORIES, CLICK_FURIOUS, CLICK_NORMAL,
                      IDLE_INTERVAL_MAX, IDLE_INTERVAL_MIN, IDLE_MODES,
                      IDLE_REST, MENU_INTERACTIVE)
 from window_controls import IdleIntervalControl
+import characters
+from wardrobe import BUILTIN
 log = logging.getLogger("pet")
 
 from PySide6.QtCore import QEvent, QPoint, Qt, QStandardPaths, QTimer
@@ -25,7 +27,7 @@ from idle import CACHE, Idle
 from performance import Performance
 from interaction import Feedback, PointerFilter
 
-VERSION = "0.0.42"
+VERSION = "0.0.43"
 PORTRAIT = Path(__file__).resolve().parent / "work/red/正面.png"
 
 
@@ -60,7 +62,10 @@ class Pet(QWidget):
         self.panel = self.tray = self.login = self.log_dir = None
         self.menu.addAction("弗糯糯 v"+VERSION).setEnabled(False)
         self.panel_action = self.menu.addAction("设置…", self.open_panel)
-        self.menu.addAction("装扮与动作…", lambda: self.open_panel(2))
+        self.outfit_menu = self.menu.addMenu("装扮")
+        self.outfit_group = QActionGroup(self)
+        self.outfit_group.setExclusive(True)
+        self.outfit_items = {}
         self.motion_menu = self.menu.addMenu("手动动作")
         self.motion_items = {}
         self.idle_mode_group = QActionGroup(self)
@@ -103,6 +108,7 @@ class Pet(QWidget):
         self.reset_action = self.menu.addAction("回到主屏右下角", self.find_pet)
         self.menu.addSeparator()
         self.quit_action = self.menu.addAction("退出弗糯糯", self.close)
+        self.sync_outfit_menu()
 
     def open_panel(self, index=0):
         if self.panel is None:
@@ -116,7 +122,68 @@ class Pet(QWidget):
         if self.idle and seconds != self.idle.actions.idle_interval:
             self.idle.actions.set_idle_interval(seconds)
 
+    def _select_outfit(self, appearance, pack_key=None):
+        idle = self.idle
+        if not idle or idle.job or not idle.is_nuonuo:
+            return
+        if appearance == characters.PANG:
+            idle.select_appearance(characters.PANG)
+        else:
+            if idle.appearance != characters.ORIGINAL:
+                if not idle.select_appearance(characters.ORIGINAL):
+                    return
+            if pack_key is not None and idle.key != pack_key:
+                idle.select(pack_key)
+        self.sync_outfit_menu()
+
+    def sync_outfit_menu(self):
+        menu = self.outfit_menu
+        for act in list(self.outfit_group.actions()):
+            self.outfit_group.removeAction(act)
+        menu.clear()
+        self.outfit_items = {}
+        idle = self.idle
+        if not idle:
+            menu.addAction("打开装扮与动作…", lambda: self.open_panel(2))
+            return
+        busy = bool(idle.job)
+        if idle.is_nuonuo:
+            def add_choice(item_key, title, checked, enabled, appearance, pack_key=None):
+                act = menu.addAction(
+                    title, lambda checked=False, ap=appearance, pk=pack_key: self._select_outfit(ap, pk))
+                act.setCheckable(True)
+                act.setChecked(checked)
+                act.setEnabled(enabled and not busy)
+                self.outfit_group.addAction(act)
+                self.outfit_items[item_key] = act
+                return act
+
+            add_choice('original', characters.APPEARANCES[characters.ORIGINAL],
+                       idle.uses_outfit and idle.key == BUILTIN, True,
+                       characters.ORIGINAL, BUILTIN)
+            for key in idle.library.choices():
+                if key == BUILTIN:
+                    continue
+                try:
+                    name = idle.library.info(key)['name']
+                except Exception:
+                    name = key
+                add_choice(key, name, idle.uses_outfit and idle.key == key, True,
+                           characters.ORIGINAL, key)
+            # Check disk presence only — never trigger lazy idle.pang decoding at startup.
+            pang_ok = characters.PANG_ART.exists()
+            pang_act = add_choice(characters.PANG, characters.APPEARANCES[characters.PANG],
+                                  idle.is_pang, pang_ok, characters.PANG)
+            if not pang_ok:
+                pang_act.setToolTip('图片不可用')
+        else:
+            note = menu.addAction("当前人物暂无其他装扮")
+            note.setEnabled(False)
+        menu.addSeparator()
+        menu.addAction("打开装扮与动作…", lambda: self.open_panel(2))
+
     def sync_motion_menu(self):
+        self.sync_outfit_menu()
         self.motion_menu.menuAction().setVisible(not self.idle or self.idle.is_nuonuo)
         enabled = bool(self.idle and self.idle.actions.playable())
         self.motion_menu.setEnabled(enabled)

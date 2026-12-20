@@ -104,6 +104,7 @@ struct Pose {
     float into = 0.f, emerge = 0.f, crumbsT = -1.f, bitten = 0.f;
     int chipIdx = 0, crumbKind = 0;
     Point bag = {838.f, 1228.f}, left = {310.f, 854.f}, right = {864.f, 849.f}, chip = {0.f, 0.f};
+    Point leftShoulder = {312.f, 848.f}, rightShoulder = {864.f, 844.f};
     float bagAngle = .22f, chipAngle = 0.f, chipSize = 0.f;
 
     // Extra props for E01 / E02
@@ -144,6 +145,8 @@ struct Pose {
         eyeL = eyeR = blink;
         left = {310.f - 8.f * breath, 854.f - 12.f * lift};
         right = {864.f + 7.f * breath, 849.f - 13.f * lift};
+        leftShoulder = {312.f - 5.f * breath, 848.f - 10.f * lift};
+        rightShoulder = {864.f + 5.f * breath, 844.f - 10.f * lift};
     }
 
     // Legacy E03 / A01 constructor (100% compatible with render_plush).
@@ -296,31 +299,36 @@ struct Pose {
                         * S(INTRO + bodyLen + .78f, INTRO + bodyLen + .38f, snack);
         eyeL = eyeR = max(eyeL, joy);
         joyL = joyR = joy;
-        dx = (20.f + 5.f * alt) * look - 14.f * expect - 6.f * bite + 6.f * alt * puff;
-        dy = -16.f * lift + 21.f * look - 8.f * expect + 12.f * bite - 12.f * chew + 10.f * settleNod;
-        tilt = (.044f * alt) * look - .052f * expect - .022f * bite + .026f * alt * puff;
+        // Head & torso lean smoothly toward bag when reaching, and toward left paw when biting!
+        dx = (26.f + 4.f * alt) * look - 24.f * expect - 18.f * bite + 6.f * alt * puff;
+        dy = -14.f * lift + 22.f * look - 2.f * expect + 20.f * bite - 10.f * chew + 10.f * settleNod;
+        tilt = (.055f * alt) * look - .065f * expect - .040f * bite + .026f * alt * puff;
 
-        Point bagOff = {838.f, 1228.f};
-        Point bagHold = {696.f + 12.f * shake, 1018.f - 9.f * breath + 5.f * chew - 14.f * fabs(shake)};
+        // Place foil packet closer to center-right of the plump belly so short paws hold & dip naturally.
+        Point bagOff = {760.f, 1218.f};
+        Point bagHold = {608.f + 10.f * shake, 984.f - 8.f * breath + 4.f * chew - 12.f * fabs(shake)};
         bag = blend(bagOff, bagHold, hold);
-        bag.x += 8.f * scoop;
-        bag.y += 12.f * scoop;
-        bagAngle = mix(.22f, -.14f + bagTiltVar, hold) + .05f * scoop - .04f * reach + .12f * shake;
+        bag.x += 6.f * scoop;
+        bag.y += 10.f * scoop;
+        bagScale = mix(.74f, .90f, hold);
+        bagAngle = mix(.20f, -.12f + bagTiltVar, hold) + .04f * scoop - .04f * reach + .10f * shake;
 
+        rightShoulder = blend(rightShoulder, {838.f + dx * .25f, 856.f - 8.f * lift}, hold);
         Point rightRest = {864.f + 7.f * breath, 849.f - 13.f * lift};
-        Point rightHold = {828.f + 6.f * scoop + 12.f * shake, 998.f - 8.f * breath + 5.f * chew - 14.f * fabs(shake)};
+        Point rightHold = {758.f + 6.f * scoop + 10.f * shake, 922.f - 7.f * breath + 4.f * chew - 12.f * fabs(shake)};
         right = blend(rightRest, rightHold, hold);
+        rightElbow = 16.f * hold;
 
         Point mouth = {598.f + dx, 656.f + dy};
-        Point bagLipLocal = {-24.f, -150.f};
+        Point bagLipLocal = {-22.f, -150.f};
         Point bagLipOffset = rot(bagLipLocal, bagAngle);
         Point lipCenter = {bag.x + bagLipOffset.x * bagScale, bag.y + bagLipOffset.y * bagScale};
-        Point dipInside = {lipCenter.x + 8.f, lipCenter.y + 42.f + deepDip};
-        Point pullOut = {lipCenter.x - 16.f, lipCenter.y - 36.f};
+        Point dipInside = {min(516.f, lipCenter.x + 2.f), min(866.f, lipCenter.y + 34.f + deepDip * .6f)};
+        Point pullOut = {lipCenter.x - 24.f, lipCenter.y - 26.f};
 
         Point leftRest = {310.f - 8.f * breath, 854.f - 12.f * lift};
-        Point readyPos = {398.f - 10.f * alt, 822.f - 14.f * float(chipIdx % 2) - 8.f * lift};
-        Point present = {406.f - 12.f * alt, 748.f - 8.f * lift};
+        Point readyPos = {394.f - 8.f * alt, 834.f - 10.f * float(chipIdx % 2) - 8.f * lift};
+        Point present = {442.f - 8.f * alt, 766.f - 8.f * lift};
         float sessionIn = S(INTRO - .14f, INTRO + .18f, snack);
         float sessionOut = S(INTRO + bodyLen + .04f, INTRO + bodyLen + .68f, snack);
         Point baseLeft = blend(leftRest, readyPos, sessionIn);
@@ -328,16 +336,22 @@ struct Pose {
         left = blend(baseLeft, dipInside, reach);
         left = blend(left, pullOut, pull);
         left = blend(left, present, bring);
-        left = blend(left, {mouth.x - 102.f, mouth.y + 72.f}, into);
+        left = blend(left, {494.f + dx * .35f, 726.f + dy * .35f}, into);
+        leftShoulder = blend(
+            blend(leftShoulder, {336.f + dx * .35f, 836.f - 8.f * lift}, sessionIn * (1.f - sessionOut)),
+            {362.f + dx * .35f, 826.f - 8.f * lift},
+            max(bring, into));
+        leftElbow = -18.f * reach - 24.f * max(bring, into);
+        leftPawScale = mix(1.f, .92f, max(reach, max(bring, into)));
 
-        Point chipInBag = {lipCenter.x + 12.f, lipCenter.y + 52.f + deepDip};
-        Point chipRise = {lipCenter.x - 4.f, lipCenter.y - 68.f};
-        Point chipShow = {468.f - 8.f * alt, 668.f - 8.f * lift};
+        Point chipInBag = {lipCenter.x + 8.f, lipCenter.y + 44.f + deepDip * .6f};
+        Point chipRise = {lipCenter.x - 8.f, lipCenter.y - 56.f};
+        Point chipShow = {496.f - 6.f * alt, 694.f - 6.f * lift};
         float uRise = S(.42f, .86f, u);
         float uCarry = S(.78f, 1.28f, u);
         chip = blend(chipInBag, chipRise, uRise);
         chip = blend(chip, chipShow, uCarry);
-        chip.y -= 30.f * sinf(PI * uCarry);
+        chip.y -= 24.f * sinf(PI * uCarry);
         chip = blend(chip, mouth, into);
         chipAngle = mix(-.35f, .35f + varAng, uCarry) - .58f * into;
         chipSize = chipScaleVar * grip * (1.f - .46f * S(1.36f, 1.70f, u));
@@ -356,9 +370,9 @@ struct Pose {
         float joy = envSmooth(p, .56f, .62f, .81f, .90f);
         float settleNod = envSmooth(p, .86f, .91f, .94f, .99f);
 
-        dx = 22.f * glance - 10.f * bringIn + 5.f * munchEnv * sinf(p * 18.f);
-        dy += -12.f * raise + 10.f * biteEnv - 9.f * munchEnv * chewWave + 14.f * settleNod;
-        tilt = .050f * glance - .045f * raise + .028f * munchEnv * sinf(p * 18.f);
+        dx = 22.f * glance - 26.f * bringIn + 5.f * munchEnv * sinf(p * 18.f);
+        dy += -8.f * raise + 22.f * biteEnv - 9.f * munchEnv * chewWave + 14.f * settleNod;
+        tilt = .050f * glance - .068f * raise + .028f * munchEnv * sinf(p * 18.f);
         hairSway = -12.f * glance + 8.f * munchEnv * sinf(p * 18.f);
 
         gazeX = 24.f * glance;
@@ -375,19 +389,20 @@ struct Pose {
 
         leftActive = S(.26f, .33f, p) * S(.92f, .84f, p);
         rightActive = S(.28f, .36f, p) * S(.90f, .82f, p);
+        leftShoulder = blend(leftShoulder, {348.f + dx * .4f, 822.f + dy * .3f}, raise);
         Point lRest = left;
-        Point lHold = {442.f + dx * .6f, 756.f + dy * .4f - 18.f * raise};
-        Point lBite = {508.f + dx * .7f, 704.f + dy * .6f};
+        Point lHold = {424.f + dx * .5f, 772.f + dy * .35f - 10.f * raise};
+        Point lBite = {468.f + dx * .5f, 736.f + dy * .45f};
         left = blend(lRest, lHold, raise);
         left = blend(left, lBite, bringIn);
-        leftElbow = -32.f * raise;
+        leftElbow = -18.f * raise;
 
         Point rRest = right;
-        Point rShy = {822.f + dx * .3f, 804.f + dy * .2f + 16.f * munchEnv * chewWave};
+        Point rShy = {828.f + dx * .3f, 824.f + dy * .2f + 10.f * munchEnv * chewWave};
         right = blend(rRest, rShy, raise * .6f);
 
         daifukuAlpha = S(.28f, .35f, p) * S(.88f, .76f, p);
-        daifuku = {left.x + 56.f, left.y - 46.f};
+        daifuku = {left.x + 48.f, left.y - 44.f};
         daifukuAngle = -.18f + .16f * bringIn;
         daifukuScale = mix(.82f, 1.04f, raise) * (1.f - .42f * S(.57f, .72f, p));
         daifukuBite = S(.53f, .59f, p);
@@ -410,9 +425,9 @@ struct Pose {
         float joy = max(envSmooth(p, .28f, .34f, .47f, .52f), envSmooth(p, .60f, .66f, .89f, .95f));
         float munch = max(chew1, chew2);
 
-        dx = -16.f * bite1 + 18.f * bite2 + 7.f * munch * sinf(p * 26.f);
-        dy += -12.f * up + 12.f * (bite1 + bite2) - 11.f * munch * chewWave - 18.f * bounce;
-        tilt = -.045f * bite1 + .052f * bite2 + .035f * munch * sinf(p * 26.f);
+        dx = -28.f * bite1 + 28.f * bite2 + 7.f * munch * sinf(p * 26.f);
+        dy += -8.f * up + 22.f * (bite1 + bite2) - 10.f * munch * chewWave - 14.f * bounce;
+        tilt = -.068f * bite1 + .068f * bite2 + .035f * munch * sinf(p * 26.f);
         hairSway = -12.f * bite1 + 12.f * bite2 + 10.f * munch * sinf(p * 26.f);
 
         eyeOpen = envSmooth(p, .06f, .12f, .20f, .28f) + envSmooth(p, .44f, .49f, .53f, .58f);
@@ -429,23 +444,25 @@ struct Pose {
 
         leftActive = S(.02f, .10f, p) * S(.98f, .90f, p);
         rightActive = S(.02f, .10f, p) * S(.98f, .90f, p);
-        Point lHold = {394.f + dx * .4f, 756.f + dy * .3f - 10.f * bounce};
-        Point lBite = {506.f + dx * .6f, 704.f + dy * .5f};
-        Point rHold = {792.f + dx * .4f, 758.f + dy * .3f - 10.f * bounce};
-        Point rBite = {686.f + dx * .6f, 706.f + dy * .5f};
+        leftShoulder = blend(leftShoulder, {344.f + dx * .35f, 822.f + dy * .25f}, up);
+        rightShoulder = blend(rightShoulder, {834.f + dx * .35f, 822.f + dy * .25f}, up);
+        Point lHold = {402.f + dx * .35f, 774.f + dy * .3f - 8.f * bounce};
+        Point lBite = {466.f + dx * .45f, 738.f + dy * .4f};
+        Point rHold = {776.f + dx * .35f, 776.f + dy * .3f - 8.f * bounce};
+        Point rBite = {712.f + dx * .45f, 740.f + dy * .4f};
         left = blend(blend(left, lHold, up), lBite, bite1);
         right = blend(blend(right, rHold, up), rBite, bite2);
-        leftElbow = -26.f * up;
-        rightElbow = 26.f * up;
+        leftElbow = -16.f * up;
+        rightElbow = 16.f * up;
 
         daifukuAlpha = S(.04f, .12f, p) * S(.88f, .76f, p);
-        daifuku = {left.x + 56.f, left.y - 46.f};
+        daifuku = {left.x + 50.f, left.y - 44.f};
         daifukuAngle = -.22f + .25f * bite1;
-        daifukuScale = mix(.82f, 1.0f, up) * (1.f - .34f * S(.30f, .46f, p));
+        daifukuScale = mix(.82f, .98f, up) * (1.f - .34f * S(.30f, .46f, p));
         daifukuBite = S(.25f, .32f, p);
 
         dangoAlpha = S(.04f, .12f, p) * S(.94f, .82f, p);
-        dango = {right.x - 42.f, right.y - 68.f};
+        dango = {right.x - 42.f, right.y - 62.f};
         dangoAngle = -.32f - .20f * bite2;
         dangoScale = mix(.84f, 1.04f, up);
         dangoBite = S(.56f, .64f, p);
@@ -469,10 +486,10 @@ struct Pose {
         float bob = sinf((p - .22f) * 24.f) * laughEnv;
         float bobSlow = sinf((p - .22f) * 12.f) * laughEnv;
 
-        dx = -10.f * antic - 8.f * raise + 5.f * bobSlow;
-        dy += 12.f * antic - 10.f * raise + 10.f * bob;
-        tilt = -.048f * raise + .026f * bobSlow + .018f * bob;
-        hairSway = -10.f * raise + 8.f * bobSlow;
+        dx = -10.f * antic - 28.f * raise + 5.f * bobSlow;
+        dy += 12.f * antic + 26.f * raise + 9.f * bob;
+        tilt = -.072f * raise + .026f * bobSlow + .018f * bob;
+        hairSway = -12.f * raise + 8.f * bobSlow;
 
         float joy = envSmooth(p, .16f, .28f, .74f, .88f);
         eyeL = eyeR = max(eyeL, joy);
@@ -482,15 +499,16 @@ struct Pose {
 
         leftActive = S(.05f, .14f, p) * S(.96f, .86f, p);
         rightActive = S(.08f, .20f, p) * S(.94f, .82f, p);
-        Point lCover = {582.f + dx * .95f, 686.f + dy * .90f + 7.f * bob};
+        leftShoulder = blend(leftShoulder, {366.f + dx * .45f, 800.f + dy * .45f}, raise);
+        Point lCover = {548.f + dx * .45f, 690.f + dy * .45f + 6.f * bob};
         left = blend(left, lCover, raise);
-        leftElbow = -52.f * raise;
-        leftPawScale = mix(1.f, .88f, raise);
+        leftElbow = -22.f * raise;
+        leftPawScale = mix(1.f, .96f, raise);
         leftFrontOfFace = (raise > .05f);
 
-        Point rTuck = {838.f + dx * .35f, 826.f + dy * .30f + 4.f * bob};
+        Point rTuck = {838.f + dx * .25f, 834.f + dy * .25f + 4.f * bob};
         right = blend(right, rTuck, raise * .6f);
-        rightElbow = 16.f * raise;
+        rightElbow = 12.f * raise;
     }
 
     // I02: 左右寻声 (4.50s) — look left, pause, look right, settle.
@@ -576,11 +594,12 @@ struct Pose {
         mouthAmt = up * .88f;
 
         leftActive = rightActive = S(.04f, .12f, p) * S(.96f, .88f, p);
-        Point rWave = {956.f + 56.f * wave, 620.f - 18.f * up + 22.f * fabsf(wave)};
+        rightShoulder = blend(rightShoulder, {874.f + dx * .2f, 816.f - 8.f * lift}, up);
+        Point rWave = {936.f + 32.f * wave, 720.f - 10.f * up + 14.f * fabsf(wave)};
         right = blend(right, rWave, up);
-        rightElbow = 48.f * up;
+        rightElbow = 20.f * up;
         rightFrontOfFace = false;
-        left = blend(left, {300.f, 822.f}, up * .55f);
+        left = blend(left, {304.f, 834.f}, up * .55f);
         (void)joy;
     }
 
@@ -601,10 +620,11 @@ struct Pose {
         mouthAmt = .72f * holdT;
 
         leftActive = rightActive = S(.06f, .16f, p) * S(.94f, .84f, p);
-        Point lPose = {416.f, 742.f};
+        leftShoulder = blend(leftShoulder, {316.f + dx * .2f, 824.f - 8.f * lift}, holdT);
+        Point lPose = {396.f, 766.f};
         left = blend(left, lPose, holdT);
-        leftElbow = -38.f * holdT;
-        right = blend(right, {878.f, 838.f}, holdT * .5f);
+        leftElbow = -18.f * holdT;
+        right = blend(right, {874.f, 842.f}, holdT * .5f);
     }
 
     // A07: 双手开心轻晃 (2.25s) — both paws raised swaying happily + ^ ^ squint + big smile.
@@ -623,12 +643,14 @@ struct Pose {
         mouthAmt = .95f * up;
 
         leftActive = rightActive = S(.04f, .12f, p) * S(.96f, .88f, p);
-        Point lUp = {232.f + 36.f * sway, 650.f - 28.f * sway};
-        Point rUp = {946.f + 36.f * sway, 650.f + 28.f * sway};
+        leftShoulder = blend(leftShoulder, {300.f + dx * .25f, 816.f - 8.f * lift}, up);
+        rightShoulder = blend(rightShoulder, {878.f + dx * .25f, 816.f - 8.f * lift}, up);
+        Point lUp = {254.f + 26.f * sway, 728.f - 18.f * sway};
+        Point rUp = {924.f + 26.f * sway, 728.f + 18.f * sway};
         left = blend(left, lUp, up);
         right = blend(right, rUp, up);
-        leftElbow = -34.f * up;
-        rightElbow = 34.f * up;
+        leftElbow = -14.f * up;
+        rightElbow = 14.f * up;
     }
 
     // A08: 小害羞低头脸红 (2.33s) — shy duck, deep pink blush + /// lines, averted eyes, tucked paws.
@@ -651,10 +673,12 @@ struct Pose {
         mouthAmt = .48f * shy;
 
         leftActive = rightActive = S(.06f, .16f, p) * S(.94f, .84f, p);
-        left = blend(left, {458.f + dx * .5f, 804.f + dy * .4f}, shy);
-        right = blend(right, {718.f + dx * .5f, 804.f + dy * .4f}, shy);
-        leftElbow = -26.f * shy;
-        rightElbow = 26.f * shy;
+        leftShoulder = blend(leftShoulder, {334.f + dx * .3f, 842.f + dy * .2f}, shy);
+        rightShoulder = blend(rightShoulder, {844.f + dx * .3f, 842.f + dy * .2f}, shy);
+        left = blend(left, {428.f + dx * .4f, 820.f + dy * .3f}, shy);
+        right = blend(right, {750.f + dx * .4f, 820.f + dy * .3f}, shy);
+        leftElbow = -14.f * shy;
+        rightElbow = 14.f * shy;
     }
 
     // A09: 惊喜小跳眨眼 (1.92s) — crouch anticipation, cute hop up, wide starry eyes, 'o' mouth, soft land.
@@ -679,10 +703,12 @@ struct Pose {
         mouthAmt = (p < .62f) ? envSmooth(p, .10f, .20f, .52f, .62f) : envSmooth(p, .62f, .70f, .82f, .94f);
 
         leftActive = rightActive = S(.06f, .14f, p) * S(.92f, .82f, p);
-        left = blend(left, {212.f, 704.f}, spread);
-        right = blend(right, {968.f, 704.f}, spread);
-        leftElbow = -22.f * spread;
-        rightElbow = 22.f * spread;
+        leftShoulder = blend(leftShoulder, {302.f, 824.f - 8.f * lift}, spread);
+        rightShoulder = blend(rightShoulder, {876.f, 824.f - 8.f * lift}, spread);
+        left = blend(left, {244.f, 756.f}, spread);
+        right = blend(right, {934.f, 756.f}, spread);
+        leftElbow = -12.f * spread;
+        rightElbow = 12.f * spread;
     }
 
     // A10: 摸头眯眼享受 (2.50s) — cozy smiling eyes, head tilts upward into hand, gentle left/right nuzzle.
@@ -703,8 +729,8 @@ struct Pose {
         squashX = 1.f + .020f * cozy;
 
         leftActive = rightActive = S(.06f, .18f, p) * S(.94f, .82f, p);
-        left = blend(left, {352.f + dx * .3f, 822.f}, cozy * .7f);
-        right = blend(right, {824.f + dx * .3f, 822.f}, cozy * .7f);
+        left = blend(left, {348.f + dx * .3f, 826.f}, cozy * .7f);
+        right = blend(right, {830.f + dx * .3f, 826.f}, cozy * .7f);
     }
 
     // A05: 气鼓鼓抗议 (2.25s) — furrowed V-brows, puffed cheeks, pout mouth, indignant dual-paw shakes.
@@ -725,10 +751,10 @@ struct Pose {
         mouthAmt = mad;
 
         leftActive = rightActive = S(.04f, .12f, p) * S(.96f, .88f, p);
-        left = blend(left, {254.f + 16.f * shake, 774.f + 24.f * fabsf(shake)}, mad);
-        right = blend(right, {924.f + 16.f * shake, 774.f + 24.f * fabsf(shake)}, mad);
-        leftElbow = -24.f * mad;
-        rightElbow = 24.f * mad;
+        left = blend(left, {264.f + 12.f * shake, 796.f + 16.f * fabsf(shake)}, mad);
+        right = blend(right, {914.f + 12.f * shake, 796.f + 16.f * fabsf(shake)}, mad);
+        leftElbow = -12.f * mad;
+        rightElbow = 12.f * mad;
     }
 
     // A11: 超生气抗议 (2.33s) — steep V-brows, big chibi 'Д' shout, bright blush, anger vein '#', rapid tantrum!
@@ -750,10 +776,12 @@ struct Pose {
         mouthAmt = mad;
 
         leftActive = rightActive = S(.03f, .10f, p) * S(.96f, .88f, p);
-        left = blend(left, {226.f + 18.f * tantrum, 678.f + 36.f * max(0.f, tantrum)}, mad);
-        right = blend(right, {952.f + 18.f * tantrum, 678.f + 36.f * max(0.f, -tantrum)}, mad);
-        leftElbow = -32.f * mad;
-        rightElbow = 32.f * mad;
+        leftShoulder = blend(leftShoulder, {298.f + dx * .25f, 818.f - 8.f * lift}, mad);
+        rightShoulder = blend(rightShoulder, {880.f + dx * .25f, 818.f - 8.f * lift}, mad);
+        left = blend(left, {252.f + 14.f * tantrum, 744.f + 24.f * max(0.f, tantrum)}, mad);
+        right = blend(right, {926.f + 14.f * tantrum, 744.f + 24.f * max(0.f, -tantrum)}, mad);
+        leftElbow = -14.f * mad;
+        rightElbow = 14.f * mad;
     }
 
     // A03a: 提起 (0.50s) — stretch softly upward, paws dangle/spread slightly.
@@ -851,22 +879,23 @@ struct Pose {
     }
 };
 
-// Reconstruct the two small patches normally hidden behind the resting paws.
+// Reconstruct the two patches behind the resting paws while protecting wavy side hair.
 inline V underArm(const Pixel* src, V c, float x, float y, float amount) {
     if (amount <= 0.f) return c;
     const bool left = x < 587.f;
-    float cx = left ? 310.f : 864.f;
-    float cy = left ? 842.f : 838.f;
-    float r2 = sq((x - cx) / 116.f) + sq((y - cy) / 118.f);
-    if (r2 > 1.52f) return c;
-    float bellyLimit = left ? 222.f : 952.f;
-    float inside = left ? S(bellyLimit - 8.f, bellyLimit + 28.f, x)
-                        : S(bellyLimit + 8.f, bellyLimit - 28.f, x);
-    float alpha = S(1.48f, .78f, r2) * S(736.f, 774.f, y) * inside * amount;
-    float sampleY = min(1090.f, y + 148.f);
-    float sampleX = mix(x, 588.f, .28f);
+    float cx = left ? 306.f : 868.f;
+    float cy = left ? 844.f : 840.f;
+    float r2 = sq((x - cx) / 136.f) + sq((y - cy) / 124.f);
+    if (r2 > 1.48f) return c;
+    V orig = unpremul(c);
+    float visible = 1.f - hairMaskOf(orig);
+    if (visible <= .01f) return c;
+    float alpha = S(1.45f, .72f, r2) * S(736.f, 774.f, y) * visible * amount;
+    // Sample horizontally inward from the smooth plush chest center to eliminate edge seams.
+    float sampleX = mix(x, 588.f, .52f);
+    float sampleY = clamp(y + 38.f, 818.f, 1085.f);
     V cloth = at(src, sampleX, sampleY);
-    cloth = light(cloth, -6.f * S(855.f, 760.f, y) - 10.f * (1.f - inside));
+    cloth = light(cloth, -5.f * S(865.f, 765.f, y));
     return mix(c, cloth, alpha);
 }
 
@@ -888,7 +917,7 @@ inline V renderEye(const Pixel* src, V c, float x, float y, const Pose& p) {
     bool redrawIris = (fabsf(p.gazeX) > .5f || fabsf(p.gazeY) > .5f || p.eyeOpen > .02f || p.sparkle > .02f);
 
     float topFade = S(490.f, 496.f, y);
-    float botFade = S(652.f, 643.f, y);
+    float botFade = S(658.f, 646.f, y);
     float sideFade = S(1.48f, 1.32f, abs(u));
     float socket = topFade * botFade * sideFade;
     if (socket <= .005f) return c;
@@ -904,7 +933,8 @@ inline V renderEye(const Pixel* src, V c, float x, float y, const Pose& p) {
 
     float luma = (orig.x + orig.y + orig.z) / 3.f;
     float colorDiff = abs(orig.x - baseSide.x) + abs(orig.y - baseSide.y) + abs(orig.z - baseSide.z);
-    float isEye = max(S(172.f, 115.f, luma), S(10.f, 28.f, colorDiff));
+    float isEye = max(S(172.f, 115.f, luma),
+                      joy > .2f ? S(6.f, 20.f, colorDiff) : S(10.f, 28.f, colorDiff));
 
     // Step 1: If we need shifted gaze / wide open / sparkle (and not purely squinted), cleanly redraw plush iris.
     if (redrawIris && joy < .98f) {
@@ -1377,31 +1407,33 @@ struct Canvas {
         });
     }
 
-    // Unified single-piece short plush arm SDF with subtle quadratic elbow curve (zero seams!).
+    // Seamless plump stubby plush arm SDF — melts naturally out of the torso fur with zero sausage end-cap!
     void plushArm(const Pixel* src, const Pose& p, bool left) {
         float active = left ? p.leftActive : p.rightActive;
         if (active <= .005f) return;
         float swayY = -p.jumpY;
-        Point shoulder = {left ? (298.f + p.dx * .55f) : (878.f + p.dx * .35f),
-                          846.f - 12.f * p.lift + (left ? p.dy * .20f : 0.f) + swayY};
+        Point rawShoulder = left ? p.leftShoulder : p.rightShoulder;
+        Point shoulder = {rawShoulder.x, rawShoulder.y + swayY};
         Point tip = {left ? p.left.x : p.right.x, (left ? p.left.y : p.right.y) + swayY};
         float elbow = left ? p.leftElbow : p.rightElbow;
         Point mid = blend(shoulder, tip, .5f);
         float vx0 = tip.x - shoulder.x, vy0 = tip.y - shoulder.y;
         float len0 = sqrtf(max(1.f, vx0 * vx0 + vy0 * vy0));
-        // Gentle outward perpendicular control offset so raised arms curve naturally like plush limbs.
-        Point ctrl = {mid.x + (-vy0 / len0) * elbow, mid.y + (vx0 / len0) * elbow};
+        float dirX = vx0 / len0, dirY = vy0 / len0;
+        Point ctrl = {mid.x + (-dirY) * elbow, mid.y + dirX * elbow};
         float sc = left ? p.leftPawScale : p.rightPawScale;
 
-        float minX = min({shoulder.x, ctrl.x, tip.x}) - 130.f;
-        float maxX = max({shoulder.x, ctrl.x, tip.x}) + 130.f;
-        float minY = min({shoulder.y, ctrl.y, tip.y}) - 130.f;
-        float maxY = max({shoulder.y, ctrl.y, tip.y}) + 130.f;
+        float minX = min({shoulder.x, ctrl.x, tip.x}) - 135.f;
+        float maxX = max({shoulder.x, ctrl.x, tip.x}) + 135.f;
+        float minY = min({shoulder.y, ctrl.y, tip.y}) - 135.f;
+        float maxY = max({shoulder.y, ctrl.y, tip.y}) + 135.f;
+
+        V chestCol = unpremul(at(src, 588.f, 940.f));
+        chestCol.w = 255.f;
 
         box(.5f * (minX + maxX), .5f * (minY + maxY), .5f * (maxX - minX), .5f * (maxY - minY),
             [&](V base, float mx, float my) {
                 float px = mx + .5f * (minX + maxX), py = my + .5f * (minY + maxY);
-                // Find closest point along curved quadratic spine (fast 8-sample search + 1 refine).
                 float bestU = 0.f, bestD2 = 1e20f, bestCx = shoulder.x, bestCy = shoulder.y;
                 if (fabsf(elbow) < 1.f) {
                     float len2 = vx0 * vx0 + vy0 * vy0;
@@ -1425,26 +1457,38 @@ struct Canvas {
                     }
                 }
                 float dx = px - bestCx, dy = py - bestCy;
-                float r = mix(70.f, (90.f + 4.f * p.bite * (left ? 1.f : 0.f)) * sc, S(0.f, 1.f, bestU));
-                float qx = dx / r, qy = dy / (r * .93f);
+                // Plump stubby silhouette: broad soft shoulder root tapering gently to a round plush paw.
+                float r = mix(96.f, 92.f + 3.f * p.bite * (left ? 1.f : 0.f), S(0.f, 1.f, bestU)) * sc;
+                float qx = dx / r, qy = dy / (r * .94f);
                 float d2 = qx * qx + qy * qy;
                 if (d2 > 1.68f) return base;
 
-                float shadow = S(1.62f, .96f, d2) * S(-.15f, .85f, qy) * active;
-                base = light(base, -18.f * shadow * base.w / 255.f);
+                float backProj = ((px - shoulder.x) * dirX + (py - shoulder.y) * dirY) / max(1.f, r);
+                // Cast soft shadow only under the raised forearm & paw — never wrap around the shoulder root!
+                float shadowGate = S(.22f, .68f, bestU);
+                float shadow = S(1.58f, .96f, d2) * S(-.12f, .88f, qy) * active * shadowGate;
+                base = light(base, -14.f * shadow * base.w / 255.f);
                 float aa = step / r;
                 float dist = sqrtf(d2);
                 if (dist > 1.f + aa) return base;
 
+                // Soft matte cream plush lighting matched to the doll's genuine body fur.
                 float z = sqrtf(max(0.f, 1.f - min(1.f, d2)));
-                float shade = 12.f * z - 14.f * qy - 6.f * qx - 18.f * sq(1.f - z) - 6.f * (1.f - bestU);
+                float shade = 6.f * z - 11.f * qy - 4.f * qx - 14.f * sq(1.f - z);
                 V nap = at(src, 588.f + dx * .75f, 1030.f + dy * .75f);
                 V pawBase = left ? p.pawLeft : p.pawRight;
-                pawBase = pawBase + V{1, 1, 1, 0} * (nap.x - 230.f) * .85f;
+                pawBase = mix(chestCol, pawBase, S(.08f, .52f, bestU));
+                pawBase = pawBase + V{1, 1, 1, 0} * (nap.x - 230.f) * .65f;
                 V col = light(pawBase, shade);
-                float rim = S(.82f, 1.f, dist);
-                col = mix(col, light(pawBase, -36.f), rim * .55f);
-                float cov = active * S(1.f + aa, 1.f - aa, dist);
+                // Suppress outline crease around shoulder root so the limb reads as one seamless plush body.
+                float rimMask = S(.10f, .58f, bestU) * S(-.15f, .45f, backProj);
+                float rim = S(.82f, 1.f, dist) * rimMask;
+                col = mix(col, light(pawBase, -30.f), rim * .48f);
+
+                V origBase = unpremul(base);
+                float isTorso = S(195.f, 235.f, base.w) * (1.f - S(.15f, .45f, hairMaskOf(origBase)));
+                float rootMelt = mix(1.f, S(-.42f, .44f, backProj), isTorso * S(.52f, .10f, bestU));
+                float cov = active * S(1.f + aa, 1.f - aa, dist) * rootMelt;
                 return mix(base, col, cov);
             });
     }

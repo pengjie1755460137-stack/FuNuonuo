@@ -109,6 +109,16 @@ def start(pet, folder):
         yield 180
         assert a.actions.active == 'E02'
         before = pet.pos()
+        pet.sync_outfit_menu()
+        top_texts = [act.text() for act in pet.menu.actions() if act.text()]
+        assert '装扮' in top_texts and '装扮与动作…' not in top_texts
+        pet.outfit_items[PANG].trigger()
+        yield 160
+        assert a.is_pang and pet.outfit_items[PANG].isChecked()
+        pet.outfit_items['original'].trigger()
+        yield from wait()
+        yield 200
+        report['outfit_menu_switch'] = a.uses_outfit and pet.outfit_items['original'].isChecked()
         looks[PANG].click()
         yield 160
         report['pang'] = (a.is_nuonuo and a.is_pang and a.appearance == appearance(a.library.root) == PANG

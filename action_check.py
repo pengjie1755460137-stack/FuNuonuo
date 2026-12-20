@@ -98,8 +98,16 @@ def start(pet, folder):
         yield 200
         assert pet.motion_menu.isEnabled()
         assert '边缘贴靠' not in [a.text() for a in pet.menu.actions()]
+        assert '装扮' in [a.text() for a in pet.menu.actions()]
+        assert '装扮与动作…' not in [a.text() for a in pet.menu.actions()]
         pet.menu.grab().save(str(folder/'menu.png'))
         report['menu_material'] = pet.menu.glass
+        pet.menu.setActiveAction(pet.outfit_menu.menuAction())
+        yield from until(pet.outfit_menu.isVisible, 2)
+        report['outfit_menu'] = [a.text() for a in pet.outfit_menu.actions() if a.text()]
+        assert report['outfit_menu'][:2] == ['原版', '胖糯糯'] and report['outfit_menu'][-1] == '打开装扮与动作…'
+        pet.outfit_menu.grab().save(str(folder/'outfit-menu.png'))
+        pet.outfit_menu.hide()
         pet.menu.setActiveAction(pet.motion_menu.menuAction())
         yield from until(pet.motion_menu.isVisible, 2)
         assert [a.text() for a in pet.motion_menu.actions()] == ['待机', '点击回应', '互动动作']
