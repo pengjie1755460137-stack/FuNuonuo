@@ -134,6 +134,8 @@ class Actions:
         self.eyes = read_json(folder/'eyes.json', {})
         self.run = DragRun(idle)
         self.last_click = None
+        self._pang_chips = 4
+        self._pang_land_from = (1.0, 0.0)
         self._cache = OrderedDict()
         self._eye_cache = {}
         self._cache_trim = QTimer(idle if isinstance(idle, QObject) else None)
@@ -226,8 +228,30 @@ class Actions:
         # Multiples of 5s remain aligned to the 120-frame A01 breathing loop boundary.
         self.due = slot + self.idle_interval * 24
 
+    def _is_pang(self):
+        return bool(getattr(self.idle, 'is_pang', False))
+
+    def _action_length(self, key):
+        if self._is_pang() and key == 'E03':
+            import pang_motion
+            return round(pang_motion.session_length(self._pang_chips) * 24)
+        return COUNTS[key]
+
+    def _rest_picture(self):
+        a = self.idle
+        if self._is_pang():
+            plush = getattr(a, 'plush', None)
+            if plush and not getattr(a, 'plush_failed', False):
+                now = plush.continuous_time()
+                return plush.render_action(now, plush.next_blink(now), 'A01',
+                                           large=a.pet.width() > 220)
+            return a.still
+        return a.frames[0] if a.frames else getattr(a, 'still', None)
+
     def available(self):
         a = self.idle
+        if self._is_pang():
+            return bool(a.plush and not a.plush_failed and a.pet.isVisible() and not a.ready.isActive())
         return (a.uses_outfit and a.key == BUILTIN and a.enabled and not a.failed and
                 bool(a.frames) and a.pet.isVisible() and not a.ready.isActive())
 
@@ -283,6 +307,12 @@ class Actions:
         self.manual = manual
         a = self.idle
         self.release_work()
+        if self._is_pang():
+            if key == 'E03':
+                import pang_motion
+                self._pang_chips = random.choice(pang_motion.CHIP_CHOICES)
+            if key == 'A03a':
+                self._pang_land_from = (1.0, 0.0)
         self.active = key
         self.start = self.origin = 0
         a.clock.start()
@@ -299,6 +329,22 @@ class Actions:
     def land(self):
         a = self.idle
         if self.active not in ('A03a','A03b'):
+            return
+        if self._is_pang():
+            import math
+            if self.active == 'A03a':
+                lift_amt = max(0.0, min(1.0, max(0, self.index) / max(1, LIFT_END)))
+                swing_amt = 0.0
+            else:
+                phase = (max(0, self.index) % COUNTS['A03b']) / COUNTS['A03b']
+                lift_amt = 1.0
+                swing_amt = 0.105 * math.sin(2.0 * math.pi * phase)
+            self._pang_land_from = (lift_amt, swing_amt)
+            self.active = 'A04'
+            self.start = self.origin = self.index = a.slot = 0
+            a.clock.start()
+            a.timer.start(max(1, 42 - a.clock.elapsed()))
+            a.changed.emit()
             return
         pose = (lift if self.active == 'A03a' else loop)(self.index)
         if not any(pose):
@@ -328,7 +374,11 @@ class Actions:
         self.origin = max(0, self.idle.slot)
         self.active = None
         self.index = -1
-        self.idle.pet.picture = self.idle.frames[0]
+        if self._is_pang():
+            self.idle.plush_eating = False
+            if self.idle.plush is not None:
+                self.idle.plush.timeline.eating = False
+        self.idle.pet.picture = self._rest_picture()
         self.idle.pet.update()
         self.idle.changed.emit()
         self.defer(max(0,self.idle.slot)-self.origin)
@@ -356,8 +406,75 @@ class Actions:
                 pass
         return self.idle.frames[i]
 
+    def _pang_picture(self, slot):
+        import pang_motion
+        a = self.idle
+        plush = a.plush
+        if not plush or a.plush_failed:
+            return a.still
+        local = slot - self.origin
+        if self.auto and self.idle_mode != IDLE_REST and not self.active and local >= self.due:
+            p = a.pet
+            dock = getattr(p, 'dock', None)
+            if (p.offset is not None or p.feedback.state != 'idle' or p.menu.isVisible()
+                    or (dock and dock.active) or local - self.due > 3):
+                self.defer(local)
+            else:
+                next_key = next(self.rotation) if self.idle_mode == IDLE_AUTO else self.idle_mode
+                if next_key == 'E03':
+                    self._pang_chips = random.choice(pang_motion.CHIP_CHOICES)
+                self.active, self.start = next_key, slot
+                a.changed.emit()
+        key = self.active
+        now = plush.continuous_time()
+        large = a.pet.width() > 220
+        if not key:
+            a.plush_eating = False
+            plush.timeline.eating = False
+            return plush.render_action(now, plush.next_blink(now), 'A01', large=large)
+        i = slot - self.start
+        if key == 'A03a' and i > LIFT_END:
+            self.active = key = 'A03b'
+            self.start += LIFT_END
+            i -= LIFT_END
+            a.changed.emit()
+        if self.manual and key == 'A03b' and i >= COUNTS[key]:
+            self.start += COUNTS[key]
+            i = slot - self.start
+            self._pang_land_from = (1.0, 0.0)
+            self.active = key = 'A04'
+            a.changed.emit()
+        if key == 'A03b':
+            i %= COUNTS[key]
+        total = self._action_length(key)
+        if i < total:
+            self.index = i
+            eating = (key == 'E03')
+            if eating != a.plush_eating:
+                a.plush_eating = eating
+                plush.timeline.eating = eating
+                a.changed.emit()
+            blink = plush.next_blink(now, suppress=key in pang_motion.BLINK_SUPPRESSED)
+            if key == 'E03':
+                return plush.render_action(now, blink, 'E03', progress=i / 24.0,
+                                           large=large, chips=self._pang_chips)
+            if key == 'A04':
+                lift_amt, swing_amt = self._pang_land_from
+                return plush.render_action(now, blink, 'A04',
+                                           progress=i / max(1, total - 1),
+                                           yaw=swing_amt, drive=lift_amt, large=large)
+            if key == 'A03b':
+                return plush.render_action(now, blink, 'A03b', progress=i / COUNTS[key],
+                                           large=large)
+            return plush.render_action(now, blink, key, progress=i / max(1, total - 1),
+                                       large=large)
+        self.cancel()
+        return self._rest_picture()
+
     def picture(self, slot):
         a = self.idle
+        if self._is_pang():
+            return self._pang_picture(slot)
         if a.key != BUILTIN:
             return a.frames[slot % len(a.frames)]
         local = slot-self.origin
@@ -404,4 +521,4 @@ class Actions:
                 logging.getLogger('pet').warning('动作 %s 第 %d 帧不可用', key, i)
                 a.message = LABELS.get(key, '拖动')+'资源异常，已恢复自然待机'
         self.cancel()
-        return a.frames[0]
+        return self._rest_picture()

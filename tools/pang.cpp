@@ -1,4 +1,4 @@
-// Live plush rig. Positions in the 1179 x 1334 portrait space.
+// Live plush rig for 胖糯糯. Positions in the 1179 x 1334 portrait space.
 // Source and target are premultiplied RGBA, on the same contact line as A01.
 #include <algorithm>
 #include <cmath>
@@ -14,6 +14,30 @@ constexpr float PI = 3.14159265f, K = 705.f / 1334.f;
 constexpr float INTRO = 0.80f, CHIP_DUR = 3.40f, OUTRO = 1.00f;
 constexpr int W = 736, H = 800;
 const V ink = {50, 32, 35, 255};
+
+enum ActionId {
+    ACT_A01 = 0,
+    ACT_E03 = 1,
+    ACT_E01 = 2,
+    ACT_E02 = 3,
+    ACT_I05 = 4,
+    ACT_I02 = 5,
+    ACT_I01 = 6,
+    ACT_I04 = 7,
+    ACT_A02 = 8,
+    ACT_A06 = 9,
+    ACT_A07 = 10,
+    ACT_A08 = 11,
+    ACT_A09 = 12,
+    ACT_A10 = 13,
+    ACT_A05 = 14,
+    ACT_A11 = 15,
+    ACT_A03A = 16,
+    ACT_A03B = 17,
+    ACT_A04 = 18,
+    ACT_R01 = 19,
+    ACT_R02 = 20,
+};
 
 inline float sat(float a) { return min(1.f, max(0.f, a)); }
 inline float sq(float a) { return a * a; }
@@ -42,6 +66,16 @@ inline V at(const Pixel* src, float x, float y) {
     return mix(mix(read(s[0]), read(s[1]), px - ix),
                mix(read(s[W]), read(s[W + 1]), px - ix), py - iy);
 }
+// Color-key the neutral cool grey-cyan bangs so bangs always stay in front of face effects.
+inline float hairMaskOf(V orig) {
+    return S(136.f, 168.f, orig.y)
+         * S(11.f, 5.f, orig.x - orig.z)
+         * S(11.f, 4.f, orig.z - orig.x)
+         * S(13.f, 6.f, abs(orig.x - orig.y));
+}
+inline float envSmooth(float p, float in0, float in1, float out0, float out1) {
+    return S(in0, in1, p) * S(out1, out0, p);
+}
 struct Point { float x, y; };
 inline Point blend(Point a, Point b, float w) { return {mix(a.x, b.x, w), mix(a.y, b.y, w)}; }
 inline Point rot(Point p, float a) {
@@ -50,28 +84,49 @@ inline Point rot(Point p, float a) {
 }
 
 struct Pose {
-    float t, breath, lift, hair, dx, dy, tilt, eyes, joy, open, chew, puff;
-    float hold, bagAlpha, bagScale, leftActive, rightActive;
-    float reach, bring, bite, grip, scoop, into, emerge, crumbsT, bitten;
-    int chipIdx;
-    Point bag, left, right, chip;
-    float bagAngle, chipAngle, chipSize;
-    V skinLeft, skinRight, pawLeft, pawRight;
+    int actionId = ACT_A01;
+    float t = -1.f, breath = 0.f, lift = 0.f, hair = 0.f;
+    float dx = 0.f, dy = 0.f, tilt = 0.f;
+    float hairSway = 0.f, bodyPivotY = 766.f, swing = 0.f, swingPivotY = 92.f;
+    float jumpY = 0.f, squashX = 1.f, squashY = 1.f, footHide = 0.f;
+    float eyeL = 0.f, eyeR = 0.f, joyL = 0.f, joyR = 0.f;
+    float gazeX = 0.f, gazeY = 0.f, eyeOpen = 0.f, sparkle = 0.f;
+    float browAmt = 0.f, browTilt = 0.f, browDrop = 0.f;
+    float blushAmt = 0.f, blushLines = 0.f, veinAmt = 0.f;
+    float open = 0.f, chew = 0.f, puff = 0.f;
+    int mouthMode = 0; // 0=chip/default, 1=pout, 2='o', 3='Д', 4='D' smile, 5=munch open, 6=yawn
+    float mouthAmt = 0.f;
+    float hold = 0.f, bagAlpha = 0.f, bagScale = 0.f, leftActive = 0.f, rightActive = 0.f;
+    float leftElbow = 0.f, rightElbow = 0.f;
+    float leftPawScale = 1.f, rightPawScale = 1.f;
+    bool leftFrontOfFace = false, rightFrontOfFace = false;
+    float reach = 0.f, bring = 0.f, bite = 0.f, grip = 0.f, scoop = 0.f;
+    float into = 0.f, emerge = 0.f, crumbsT = -1.f, bitten = 0.f;
+    int chipIdx = 0, crumbKind = 0;
+    Point bag = {838.f, 1228.f}, left = {310.f, 854.f}, right = {864.f, 849.f}, chip = {0.f, 0.f};
+    float bagAngle = .22f, chipAngle = 0.f, chipSize = 0.f;
 
-    Pose(const Pixel* src, float time, float blink, float snack, int chipCount)
-        : t(snack), crumbsT(-1.f), bitten(0.f), chipIdx(0) {
-        // The belly leads the head, and the tips of the hair settle last.
+    // Extra props for E01 / E02
+    float daifukuAlpha = 0.f, daifukuBite = 0.f, daifukuAngle = 0.f, daifukuScale = 1.f;
+    Point daifuku = {420.f, 760.f};
+    float dangoAlpha = 0.f, dangoBite = 0.f, dangoAngle = 0.f, dangoScale = 1.f;
+    Point dango = {760.f, 760.f};
+    float crumbOriginX = 597.f, crumbOriginY = 662.f;
+
+    // Running state for R01 / R02
+    int runMode = 0;
+    float runPhase = 0.f, runYaw = 0.f, runDrive = 0.f, runSpeed = 0.f;
+
+    // Cached source fur colors
+    V skinLeft, skinRight, pawLeft, pawRight, footCol;
+
+    void initBase(const Pixel* src, float time, float blink) {
         float phase = 1.61f * time + .23f * sinf(.93f * time);
         auto wave = [&](float lag) { return .5f - .5f * cosf(phase - lag); };
         breath = wave(0.f) * (.93f + .07f * cosf(time * .87f));
         lift = wave(.19f);
         hair = wave(.54f);
 
-        int chips = chipCount > 0 ? chipCount : 4;
-        float bodyLen = chips * CHIP_DUR;
-        float total = INTRO + bodyLen + OUTRO;
-
-        // Sample actual plush face & paw lighting separately for left/right sides.
         skinLeft = mix(unpremul(at(src, 308.f, 595.f)), unpremul(at(src, 498.f, 595.f)), .5f);
         skinLeft.w = 255.f;
         skinRight = mix(unpremul(at(src, 686.f, 595.f)), unpremul(at(src, 882.f, 595.f)), .5f);
@@ -80,37 +135,117 @@ struct Pose {
         pawLeft.w = 255.f;
         pawRight = unpremul(at(src, 864.f, 845.f));
         pawRight.w = 255.f;
+        footCol = unpremul(at(src, 410.f, 1280.f));
+        footCol.w = 255.f;
 
-        if (t < 0.f || t >= total) {
-            hold = bagAlpha = bagScale = 0.f;
-            reach = bring = bite = grip = scoop = into = emerge = 0.f;
-            leftActive = rightActive = 0.f;
-            chew = puff = joy = open = 0.f;
-            dx = 0.f;
-            dy = -16.f * lift;
-            tilt = 0.f;
-            eyes = blink;
-            bag = {838.f, 1228.f};
-            bagAngle = .22f;
-            left = {310.f - 8.f * breath, 854.f - 12.f * lift};
-            right = {864.f + 7.f * breath, 849.f - 13.f * lift};
-            chip = {0.f, 0.f};
-            chipAngle = chipSize = 0.f;
+        dx = 0.f;
+        dy = -16.f * lift;
+        tilt = 0.f;
+        eyeL = eyeR = blink;
+        left = {310.f - 8.f * breath, 854.f - 12.f * lift};
+        right = {864.f + 7.f * breath, 849.f - 13.f * lift};
+    }
+
+    // Legacy E03 / A01 constructor (100% compatible with render_plush).
+    Pose(const Pixel* src, float time, float blink, float snack, int chipCount) : t(snack) {
+        initBase(src, time, blink);
+        actionId = (t >= 0.f) ? ACT_E03 : ACT_A01;
+        applySnack(snack, chipCount);
+    }
+
+    // Full unified action constructor for render_plush_action.
+    Pose(const Pixel* src, float time, float blink, int act, float progress,
+         float yaw, float drive, float speed, int chipCount) : actionId(act), t(progress) {
+        initBase(src, time, blink);
+        float p = sat(progress);
+        switch (act) {
+        case ACT_A01:
+            break;
+        case ACT_E03:
+            applySnack(progress, chipCount);
+            break;
+        case ACT_E01:
+            applyE01(p);
+            break;
+        case ACT_E02:
+            applyE02(p);
+            break;
+        case ACT_I05:
+            applyI05(p);
+            break;
+        case ACT_I02:
+            applyI02(p);
+            break;
+        case ACT_I01:
+            applyI01(p);
+            break;
+        case ACT_I04:
+            applyI04(p);
+            break;
+        case ACT_A02:
+            applyA02(p);
+            break;
+        case ACT_A06:
+            applyA06(p);
+            break;
+        case ACT_A07:
+            applyA07(p);
+            break;
+        case ACT_A08:
+            applyA08(p);
+            break;
+        case ACT_A09:
+            applyA09(p);
+            break;
+        case ACT_A10:
+            applyA10(p);
+            break;
+        case ACT_A05:
+            applyA05(p);
+            break;
+        case ACT_A11:
+            applyA11(p);
+            break;
+        case ACT_A03A:
+            applyA03a(p);
+            break;
+        case ACT_A03B:
+            applyA03b(progress - floorf(progress));
+            break;
+        case ACT_A04:
+            applyA04(p, drive, yaw);
+            break;
+        case ACT_R01:
+            applyRun(false, progress - floorf(progress), yaw, drive, speed);
+            break;
+        case ACT_R02:
+            applyRun(true, progress - floorf(progress), yaw, drive, speed);
+            break;
+        default:
+            break;
+        }
+    }
+
+    void applySnack(float snack, int chipCount) {
+        int chips = chipCount > 0 ? chipCount : 4;
+        float bodyLen = chips * CHIP_DUR;
+        float total = INTRO + bodyLen + OUTRO;
+        if (snack < 0.f || snack >= total) {
             return;
         }
-
-        hold = S(.04f, .76f, t) * S(total - .06f, total - .82f, t);
-        bagAlpha = S(.06f, .48f, t) * S(total - .10f, total - .68f, t);
+        hold = S(.04f, .76f, snack) * S(total - .06f, total - .82f, snack);
+        bagAlpha = S(.06f, .48f, snack) * S(total - .10f, total - .68f, snack);
         bagScale = mix(.82f, 1.f, hold);
-        rightActive = (t > .10f && t < total - .10f) ? 1.f : 0.f;
-        leftActive = (t > INTRO - .14f && t < INTRO + bodyLen + .70f) ? 1.f : 0.f;
+        rightActive = (snack > .10f && snack < total - .10f) ? 1.f : 0.f;
+        leftActive = (snack > INTRO - .14f && snack < INTRO + bodyLen + .70f) ? 1.f : 0.f;
 
-        float ct = t - INTRO;
+        float ct = snack - INTRO;
         float look = 0.f, expect = 0.f, pull = 0.f;
         float varAng = 0.f, alt = 1.f, u = 0.f, chipScaleVar = 1.f;
         float shake = 0.f, deepDip = 0.f, bagTiltVar = 0.f;
         reach = bring = bite = grip = scoop = into = emerge = 0.f;
-        chew = puff = joy = open = 0.f;
+        chew = puff = open = 0.f;
+        float joy = 0.f;
 
         if (ct >= 0.f && ct < bodyLen) {
             chipIdx = min(chips - 1, int(ct / CHIP_DUR));
@@ -118,8 +253,6 @@ struct Pose {
             bool last = (chipIdx == chips - 1);
             alt = (chipIdx % 2 == 0) ? 1.f : -1.f;
             varAng = (chipIdx % 2 == 0 ? -.22f : .26f) + .08f * sinf(float(chipIdx) * 1.9f);
-
-            // Distinct personality per chip so it feels continuous & organic, never copy-pasted.
             if (chipIdx == 0) {
                 chipScaleVar = 1.04f;
                 bagTiltVar = -.03f;
@@ -127,18 +260,15 @@ struct Pose {
                 chipScaleVar = .96f;
                 bagTiltVar = -.06f;
             } else if (chipIdx == 2) {
-                // Mid-bag playful shake to rustle up a big crisp!
                 float shEnv = S(.00f, .22f, u) * S(.88f, .62f, u);
                 shake = shEnv * sinf(u * 13.5f);
                 chipScaleVar = 1.08f;
                 bagTiltVar = -.02f;
             } else {
-                // Final chip(s): reach a little deeper with a tilted bag.
                 deepDip = last ? 14.f : 6.f;
                 chipScaleVar = last ? 1.02f : .98f;
                 bagTiltVar = last ? -.10f : -.04f;
             }
-
             float reachStart = (chipIdx == 2) ? .24f : .00f;
             reach = S(reachStart, reachStart + .56f, u) * S(reachStart + 1.02f, reachStart + .66f, u);
             pull = S(.52f, .84f, u) * S(1.26f, .90f, u);
@@ -162,15 +292,14 @@ struct Pose {
             float joyBoost = (chipIdx == 2 || last) ? 1.0f : .88f;
             joy = joyBoost * S(1.58f, 1.82f, u) * S(last ? 3.22f : 2.94f, last ? 2.74f : 2.48f, u);
         }
-
-        float settleNod = S(INTRO + bodyLen, INTRO + bodyLen + .30f, t)
-                        * S(INTRO + bodyLen + .78f, INTRO + bodyLen + .38f, t);
-        eyes = max(blink, joy);
+        float settleNod = S(INTRO + bodyLen, INTRO + bodyLen + .30f, snack)
+                        * S(INTRO + bodyLen + .78f, INTRO + bodyLen + .38f, snack);
+        eyeL = eyeR = max(eyeL, joy);
+        joyL = joyR = joy;
         dx = (20.f + 5.f * alt) * look - 14.f * expect - 6.f * bite + 6.f * alt * puff;
         dy = -16.f * lift + 21.f * look - 8.f * expect + 12.f * bite - 12.f * chew + 10.f * settleNod;
         tilt = (.044f * alt) * look - .052f * expect - .022f * bite + .026f * alt * puff;
 
-        // Smooth bag rise from lower-right belly; shakes gently on chip 3 and tilts on last chip.
         Point bagOff = {838.f, 1228.f};
         Point bagHold = {696.f + 12.f * shake, 1018.f - 9.f * breath + 5.f * chew - 14.f * fabs(shake)};
         bag = blend(bagOff, bagHold, hold);
@@ -178,7 +307,6 @@ struct Pose {
         bag.y += 12.f * scoop;
         bagAngle = mix(.22f, -.14f + bagTiltVar, hold) + .05f * scoop - .04f * reach + .12f * shake;
 
-        // Right paw hugs the right side of the bag throughout the session.
         Point rightRest = {864.f + 7.f * breath, 849.f - 13.f * lift};
         Point rightHold = {828.f + 6.f * scoop + 12.f * shake, 998.f - 8.f * breath + 5.f * chew - 14.f * fabs(shake)};
         right = blend(rightRest, rightHold, hold);
@@ -190,22 +318,18 @@ struct Pose {
         Point dipInside = {lipCenter.x + 8.f, lipCenter.y + 42.f + deepDip};
         Point pullOut = {lipCenter.x - 16.f, lipCenter.y - 36.f};
 
-        // Keep left paw hovering warmly beside the bag between chips (varied height per chip).
         Point leftRest = {310.f - 8.f * breath, 854.f - 12.f * lift};
         Point readyPos = {398.f - 10.f * alt, 822.f - 14.f * float(chipIdx % 2) - 8.f * lift};
         Point present = {406.f - 12.f * alt, 748.f - 8.f * lift};
-
-        float sessionIn = S(INTRO - .14f, INTRO + .18f, t);
-        float sessionOut = S(INTRO + bodyLen + .04f, INTRO + bodyLen + .68f, t);
+        float sessionIn = S(INTRO - .14f, INTRO + .18f, snack);
+        float sessionOut = S(INTRO + bodyLen + .04f, INTRO + bodyLen + .68f, snack);
         Point baseLeft = blend(leftRest, readyPos, sessionIn);
         baseLeft = blend(baseLeft, leftRest, sessionOut);
-
         left = blend(baseLeft, dipInside, reach);
         left = blend(left, pullOut, pull);
         left = blend(left, present, bring);
         left = blend(left, {mouth.x - 102.f, mouth.y + 72.f}, into);
 
-        // Crisp starts hidden inside the bag opening, rises cleanly through lip, arcs to mouth.
         Point chipInBag = {lipCenter.x + 12.f, lipCenter.y + 52.f + deepDip};
         Point chipRise = {lipCenter.x - 4.f, lipCenter.y - 68.f};
         Point chipShow = {468.f - 8.f * alt, 668.f - 8.f * lift};
@@ -215,9 +339,515 @@ struct Pose {
         chip = blend(chip, chipShow, uCarry);
         chip.y -= 30.f * sinf(PI * uCarry);
         chip = blend(chip, mouth, into);
-
         chipAngle = mix(-.35f, .35f + varAng, uCarry) - .58f * into;
         chipSize = chipScaleVar * grip * (1.f - .46f * S(1.36f, 1.70f, u));
+    }
+
+    // E01: 偷吃大福 (6.50s) — sneak peek left/right, lift strawberry daifuku, sparkle, bite, happy chew, nod.
+    void applyE01(float p) {
+        float lookL = envSmooth(p, .02f, .10f, .17f, .24f);
+        float lookR = envSmooth(p, .19f, .26f, .32f, .39f);
+        float glance = lookR - lookL;
+        float raise = envSmooth(p, .28f, .41f, .76f, .90f);
+        float bringIn = envSmooth(p, .42f, .52f, .60f, .68f);
+        float munchEnv = envSmooth(p, .58f, .64f, .80f, .89f);
+        float chewWave = .5f + .5f * cosf((p - .62f) * 34.f);
+        float biteEnv = envSmooth(p, .49f, .54f, .58f, .62f);
+        float joy = envSmooth(p, .56f, .62f, .81f, .90f);
+        float settleNod = envSmooth(p, .86f, .91f, .94f, .99f);
+
+        dx = 22.f * glance - 10.f * bringIn + 5.f * munchEnv * sinf(p * 18.f);
+        dy += -12.f * raise + 10.f * biteEnv - 9.f * munchEnv * chewWave + 14.f * settleNod;
+        tilt = .050f * glance - .045f * raise + .028f * munchEnv * sinf(p * 18.f);
+        hairSway = -12.f * glance + 8.f * munchEnv * sinf(p * 18.f);
+
+        gazeX = 24.f * glance;
+        gazeY = -4.f * (lookL + lookR) + 6.f * bringIn;
+        eyeOpen = envSmooth(p, .34f, .40f, .48f, .56f);
+        sparkle = envSmooth(p, .34f, .40f, .50f, .57f);
+        eyeL = eyeR = max(eyeL, joy);
+        joyL = joyR = joy;
+
+        open = biteEnv * .85f;
+        chew = munchEnv * chewWave;
+        puff = munchEnv * (.65f + .35f * chewWave);
+        blushAmt = max(.35f * (lookL + lookR), .72f * joy);
+
+        leftActive = S(.26f, .33f, p) * S(.92f, .84f, p);
+        rightActive = S(.28f, .36f, p) * S(.90f, .82f, p);
+        Point lRest = left;
+        Point lHold = {442.f + dx * .6f, 756.f + dy * .4f - 18.f * raise};
+        Point lBite = {508.f + dx * .7f, 704.f + dy * .6f};
+        left = blend(lRest, lHold, raise);
+        left = blend(left, lBite, bringIn);
+        leftElbow = -32.f * raise;
+
+        Point rRest = right;
+        Point rShy = {822.f + dx * .3f, 804.f + dy * .2f + 16.f * munchEnv * chewWave};
+        right = blend(rRest, rShy, raise * .6f);
+
+        daifukuAlpha = S(.28f, .35f, p) * S(.88f, .76f, p);
+        daifuku = {left.x + 56.f, left.y - 46.f};
+        daifukuAngle = -.18f + .16f * bringIn;
+        daifukuScale = mix(.82f, 1.04f, raise) * (1.f - .42f * S(.57f, .72f, p));
+        daifukuBite = S(.53f, .59f, p);
+
+        crumbKind = 1;
+        crumbOriginX = 598.f + dx;
+        crumbOriginY = 662.f + dy;
+        crumbsT = (p - .54f) * 6.5f;
+    }
+
+    // E02: 大吃特吃 (7.25s) — both paws hold strawberry daifuku + tri-color dango, alternating bites & happy chews!
+    void applyE02(float p) {
+        float up = envSmooth(p, .02f, .14f, .86f, .98f);
+        float bite1 = envSmooth(p, .16f, .24f, .30f, .36f);
+        float chew1 = envSmooth(p, .30f, .35f, .44f, .50f);
+        float bite2 = envSmooth(p, .48f, .55f, .62f, .68f);
+        float chew2 = envSmooth(p, .62f, .67f, .79f, .86f);
+        float bounce = envSmooth(p, .78f, .84f, .89f, .96f) * fabsf(sinf((p - .78f) * 28.f));
+        float chewWave = .5f + .5f * cosf(p * 44.f);
+        float joy = max(envSmooth(p, .28f, .34f, .47f, .52f), envSmooth(p, .60f, .66f, .89f, .95f));
+        float munch = max(chew1, chew2);
+
+        dx = -16.f * bite1 + 18.f * bite2 + 7.f * munch * sinf(p * 26.f);
+        dy += -12.f * up + 12.f * (bite1 + bite2) - 11.f * munch * chewWave - 18.f * bounce;
+        tilt = -.045f * bite1 + .052f * bite2 + .035f * munch * sinf(p * 26.f);
+        hairSway = -12.f * bite1 + 12.f * bite2 + 10.f * munch * sinf(p * 26.f);
+
+        eyeOpen = envSmooth(p, .06f, .12f, .20f, .28f) + envSmooth(p, .44f, .49f, .53f, .58f);
+        eyeOpen = min(1.f, eyeOpen);
+        sparkle = eyeOpen;
+        gazeX = -18.f * bite1 + 18.f * bite2;
+        eyeL = eyeR = max(eyeL, joy);
+        joyL = joyR = joy;
+
+        open = max(bite1, bite2) * .92f;
+        chew = munch * chewWave;
+        puff = munch * (.72f + .28f * chewWave);
+        blushAmt = .68f * up;
+
+        leftActive = S(.02f, .10f, p) * S(.98f, .90f, p);
+        rightActive = S(.02f, .10f, p) * S(.98f, .90f, p);
+        Point lHold = {394.f + dx * .4f, 756.f + dy * .3f - 10.f * bounce};
+        Point lBite = {506.f + dx * .6f, 704.f + dy * .5f};
+        Point rHold = {792.f + dx * .4f, 758.f + dy * .3f - 10.f * bounce};
+        Point rBite = {686.f + dx * .6f, 706.f + dy * .5f};
+        left = blend(blend(left, lHold, up), lBite, bite1);
+        right = blend(blend(right, rHold, up), rBite, bite2);
+        leftElbow = -26.f * up;
+        rightElbow = 26.f * up;
+
+        daifukuAlpha = S(.04f, .12f, p) * S(.88f, .76f, p);
+        daifuku = {left.x + 56.f, left.y - 46.f};
+        daifukuAngle = -.22f + .25f * bite1;
+        daifukuScale = mix(.82f, 1.0f, up) * (1.f - .34f * S(.30f, .46f, p));
+        daifukuBite = S(.25f, .32f, p);
+
+        dangoAlpha = S(.04f, .12f, p) * S(.94f, .82f, p);
+        dango = {right.x - 42.f, right.y - 68.f};
+        dangoAngle = -.32f - .20f * bite2;
+        dangoScale = mix(.84f, 1.04f, up);
+        dangoBite = S(.56f, .64f, p);
+
+        if (p >= .24f && p < .48f) {
+            crumbKind = 1;
+            crumbsT = (p - .25f) * 7.25f;
+        } else if (p >= .55f && p < .82f) {
+            crumbKind = 2;
+            crumbsT = (p - .56f) * 7.25f;
+        }
+        crumbOriginX = 598.f + dx;
+        crumbOriginY = 660.f + dy;
+    }
+
+    // I05: 掩嘴偷笑 (3.50s) — cohesive chest/shoulder/head/left-paw giggle chain!
+    void applyI05(float p) {
+        float antic = envSmooth(p, .00f, .09f, .13f, .20f);
+        float raise = envSmooth(p, .07f, .26f, .76f, .96f);
+        float laughEnv = envSmooth(p, .22f, .32f, .70f, .82f);
+        float bob = sinf((p - .22f) * 24.f) * laughEnv;
+        float bobSlow = sinf((p - .22f) * 12.f) * laughEnv;
+
+        dx = -10.f * antic - 8.f * raise + 5.f * bobSlow;
+        dy += 12.f * antic - 10.f * raise + 10.f * bob;
+        tilt = -.048f * raise + .026f * bobSlow + .018f * bob;
+        hairSway = -10.f * raise + 8.f * bobSlow;
+
+        float joy = envSmooth(p, .16f, .28f, .74f, .88f);
+        eyeL = eyeR = max(eyeL, joy);
+        joyL = joyR = joy;
+        blushAmt = .85f * joy;
+        blushLines = .55f * laughEnv;
+
+        leftActive = S(.05f, .14f, p) * S(.96f, .86f, p);
+        rightActive = S(.08f, .20f, p) * S(.94f, .82f, p);
+        Point lCover = {582.f + dx * .95f, 686.f + dy * .90f + 7.f * bob};
+        left = blend(left, lCover, raise);
+        leftElbow = -52.f * raise;
+        leftPawScale = mix(1.f, .88f, raise);
+        leftFrontOfFace = (raise > .05f);
+
+        Point rTuck = {838.f + dx * .35f, 826.f + dy * .30f + 4.f * bob};
+        right = blend(right, rTuck, raise * .6f);
+        rightElbow = 16.f * raise;
+    }
+
+    // I02: 左右寻声 (4.50s) — look left, pause, look right, settle.
+    void applyI02(float p) {
+        float leftLook = envSmooth(p, .05f, .18f, .34f, .47f);
+        float rightLook = envSmooth(p, .45f, .59f, .78f, .93f);
+        float dir = rightLook - leftLook;
+        float active = max(leftLook, rightLook);
+
+        dx = 34.f * dir;
+        dy += -8.f * active + 6.f * fabsf(dir);
+        tilt = .062f * dir;
+        hairSway = -20.f * dir;
+        gazeX = 30.f * dir;
+        gazeY = -4.f * active;
+        sparkle = .38f * active;
+        leftActive = rightActive = S(.04f, .14f, p) * S(.96f, .86f, p);
+        left.x += 12.f * dir;
+        right.x += 12.f * dir;
+        left.y += 10.f * dir;
+        right.y -= 10.f * dir;
+    }
+
+    // I01: 好奇歪头 (3.00s) — cute tilted head + widened sparkling eyes + slight lean.
+    void applyI01(float p) {
+        float holdT = envSmooth(p, .06f, .28f, .70f, .94f);
+        float micro = sinf(p * 2.f * PI) * holdT;
+        dx = 22.f * holdT;
+        dy += -10.f * holdT + 4.f * micro;
+        tilt = .105f * holdT + .012f * micro;
+        hairSway = -16.f * holdT;
+        eyeOpen = .85f * holdT;
+        sparkle = .92f * holdT;
+        gazeX = 12.f * holdT;
+        gazeY = -4.f * holdT;
+        blushAmt = .28f * holdT;
+        leftActive = rightActive = S(.08f, .20f, p) * S(.92f, .80f, p);
+        left = blend(left, {336.f, 804.f - 10.f * lift}, holdT * .7f);
+        right = blend(right, {878.f, 868.f - 10.f * lift}, holdT * .5f);
+        leftElbow = -18.f * holdT;
+    }
+
+    // I04: 困到点头 (5.00s) — heavy drooping lids, two slow sleepy nods, tiny yawn, wake-up blink.
+    void applyI04(float p) {
+        float drowsy = envSmooth(p, .04f, .20f, .72f, .84f);
+        float nod1 = envSmooth(p, .20f, .34f, .38f, .46f);
+        float nod2 = envSmooth(p, .46f, .64f, .68f, .76f);
+        float yawn = envSmooth(p, .26f, .34f, .40f, .48f);
+        float startle = envSmooth(p, .74f, .78f, .84f, .92f);
+        float wakeBlink = envSmooth(p, .86f, .89f, .92f, .96f);
+
+        float nod = max(nod1, nod2 * 1.25f);
+        dx = -10.f * nod1 + 12.f * nod2;
+        dy += 28.f * nod - 20.f * startle;
+        tilt = -.042f * nod1 + .058f * nod2;
+        hairSway = 8.f * tilt * 10.f;
+
+        float lidAmt = max(.58f * drowsy, .95f * nod);
+        eyeL = eyeR = max(eyeL, max(lidAmt, wakeBlink));
+        eyeL = eyeR = max(0.f, eyeL - .65f * startle);
+        eyeOpen = .55f * startle;
+        mouthMode = 6;
+        mouthAmt = yawn * .75f;
+        leftActive = rightActive = S(.06f, .16f, p) * S(.92f, .82f, p);
+        left.y += 18.f * nod - 10.f * startle;
+        right.y += 18.f * nod - 10.f * startle;
+    }
+
+    // A02: 挥手 (2.00s) — cheerful raised right paw waving 3 beats + happy smile.
+    void applyA02(float p) {
+        float up = envSmooth(p, .04f, .20f, .78f, .95f);
+        float wave = sinf((p - .16f) * 20.f) * envSmooth(p, .14f, .24f, .74f, .84f);
+        dx = -8.f * up + 9.f * wave;
+        dy += -12.f * up + 7.f * fabsf(wave);
+        tilt = -.048f * up + .030f * wave;
+        hairSway = -12.f * wave;
+
+        float joy = .65f * up;
+        eyeOpen = .45f * up;
+        sparkle = .85f * up;
+        blushAmt = .65f * up;
+        mouthMode = 4;
+        mouthAmt = up * .88f;
+
+        leftActive = rightActive = S(.04f, .12f, p) * S(.96f, .88f, p);
+        Point rWave = {956.f + 56.f * wave, 620.f - 18.f * up + 22.f * fabsf(wave)};
+        right = blend(right, rWave, up);
+        rightElbow = 48.f * up;
+        rightFrontOfFace = false;
+        left = blend(left, {300.f, 822.f}, up * .55f);
+        (void)joy;
+    }
+
+    // A06: 俏皮眨眼歪头 (2.00s) — right eye happy wink, left eye open sparkle, playful tilt & paw salute.
+    void applyA06(float p) {
+        float holdT = envSmooth(p, .06f, .22f, .74f, .94f);
+        dx = 16.f * holdT;
+        dy += -10.f * holdT;
+        tilt = .088f * holdT;
+        hairSway = -14.f * holdT;
+
+        eyeR = max(eyeR, holdT);
+        joyR = holdT;
+        eyeOpen = .68f * holdT;
+        sparkle = holdT;
+        blushAmt = .72f * holdT;
+        mouthMode = 4;
+        mouthAmt = .72f * holdT;
+
+        leftActive = rightActive = S(.06f, .16f, p) * S(.94f, .84f, p);
+        Point lPose = {416.f, 742.f};
+        left = blend(left, lPose, holdT);
+        leftElbow = -38.f * holdT;
+        right = blend(right, {878.f, 838.f}, holdT * .5f);
+    }
+
+    // A07: 双手开心轻晃 (2.25s) — both paws raised swaying happily + ^ ^ squint + big smile.
+    void applyA07(float p) {
+        float up = envSmooth(p, .04f, .18f, .80f, .95f);
+        float sway = sinf((p - .12f) * 18.f) * envSmooth(p, .08f, .20f, .78f, .88f);
+        dx = 18.f * sway;
+        dy += -14.f * up + 10.f * fabsf(sway);
+        tilt = .062f * sway;
+        hairSway = -18.f * sway;
+
+        eyeL = eyeR = max(eyeL, up);
+        joyL = joyR = up;
+        blushAmt = .85f * up;
+        mouthMode = 4;
+        mouthAmt = .95f * up;
+
+        leftActive = rightActive = S(.04f, .12f, p) * S(.96f, .88f, p);
+        Point lUp = {232.f + 36.f * sway, 650.f - 28.f * sway};
+        Point rUp = {946.f + 36.f * sway, 650.f + 28.f * sway};
+        left = blend(left, lUp, up);
+        right = blend(right, rUp, up);
+        leftElbow = -34.f * up;
+        rightElbow = 34.f * up;
+    }
+
+    // A08: 小害羞低头脸红 (2.33s) — shy duck, deep pink blush + /// lines, averted eyes, tucked paws.
+    void applyA08(float p) {
+        float shy = envSmooth(p, .06f, .24f, .72f, .94f);
+        float wiggle = sinf(p * 11.f) * shy;
+        dx = 8.f * wiggle;
+        dy += 26.f * shy;
+        tilt = -.042f * shy + .018f * wiggle;
+        hairSway = -8.f * wiggle;
+
+        gazeX = -24.f * shy;
+        gazeY = 12.f * shy;
+        browAmt = shy;
+        browTilt = -.68f;
+        browDrop = 6.f * shy;
+        blushAmt = shy;
+        blushLines = shy;
+        mouthMode = 1;
+        mouthAmt = .48f * shy;
+
+        leftActive = rightActive = S(.06f, .16f, p) * S(.94f, .84f, p);
+        left = blend(left, {458.f + dx * .5f, 804.f + dy * .4f}, shy);
+        right = blend(right, {718.f + dx * .5f, 804.f + dy * .4f}, shy);
+        leftElbow = -26.f * shy;
+        rightElbow = 26.f * shy;
+    }
+
+    // A09: 惊喜小跳眨眼 (1.92s) — crouch anticipation, cute hop up, wide starry eyes, 'o' mouth, soft land.
+    void applyA09(float p) {
+        float crouch = envSmooth(p, .00f, .09f, .14f, .22f);
+        float air = envSmooth(p, .14f, .34f, .44f, .64f);
+        float settle = envSmooth(p, .58f, .68f, .74f, .88f);
+        float blinkEnd = envSmooth(p, .74f, .79f, .84f, .91f);
+        float spread = envSmooth(p, .12f, .24f, .66f, .82f);
+
+        jumpY = 28.f * sinf(PI * sat((p - .14f) / .48f)) * (p >= .14f && p <= .62f ? 1.f : 0.f);
+        float sq = -.058f * crouch + .018f * air - .046f * settle;
+        squashY = 1.f + sq;
+        squashX = 1.f - sq * .75f;
+        hairSway = 0.f;
+
+        eyeOpen = envSmooth(p, .08f, .18f, .64f, .74f);
+        sparkle = eyeOpen;
+        eyeL = eyeR = max(eyeL, blinkEnd);
+        blushAmt = .65f * spread;
+        mouthMode = (p < .62f) ? 2 : 4;
+        mouthAmt = (p < .62f) ? envSmooth(p, .10f, .20f, .52f, .62f) : envSmooth(p, .62f, .70f, .82f, .94f);
+
+        leftActive = rightActive = S(.06f, .14f, p) * S(.92f, .82f, p);
+        left = blend(left, {212.f, 704.f}, spread);
+        right = blend(right, {968.f, 704.f}, spread);
+        leftElbow = -22.f * spread;
+        rightElbow = 22.f * spread;
+    }
+
+    // A10: 摸头眯眼享受 (2.50s) — cozy smiling eyes, head tilts upward into hand, gentle left/right nuzzle.
+    void applyA10(float p) {
+        float cozy = envSmooth(p, .05f, .20f, .78f, .95f);
+        float nuzzle = sinf((p - .14f) * 14.f) * envSmooth(p, .12f, .24f, .76f, .88f);
+        dx = 16.f * nuzzle;
+        dy += -12.f * cozy + 8.f * fabsf(nuzzle);
+        tilt = .068f * nuzzle;
+        hairSway = -16.f * nuzzle;
+
+        eyeL = eyeR = max(eyeL, cozy);
+        joyL = joyR = cozy;
+        blushAmt = .88f * cozy;
+        mouthMode = 4;
+        mouthAmt = .55f * cozy;
+        squashY = 1.f - .025f * cozy;
+        squashX = 1.f + .020f * cozy;
+
+        leftActive = rightActive = S(.06f, .18f, p) * S(.94f, .82f, p);
+        left = blend(left, {352.f + dx * .3f, 822.f}, cozy * .7f);
+        right = blend(right, {824.f + dx * .3f, 822.f}, cozy * .7f);
+    }
+
+    // A05: 气鼓鼓抗议 (2.25s) — furrowed V-brows, puffed cheeks, pout mouth, indignant dual-paw shakes.
+    void applyA05(float p) {
+        float mad = envSmooth(p, .04f, .16f, .80f, .95f);
+        float shake = sinf((p - .10f) * 32.f) * envSmooth(p, .10f, .18f, .76f, .88f);
+        dx = 12.f * shake;
+        dy += 10.f * mad + 7.f * fabsf(shake);
+        tilt = .036f * shake;
+        hairSway = -10.f * shake;
+
+        browAmt = mad;
+        browTilt = .85f;
+        browDrop = 22.f * mad;
+        puff = .95f * mad;
+        blushAmt = .65f * mad;
+        mouthMode = 1;
+        mouthAmt = mad;
+
+        leftActive = rightActive = S(.04f, .12f, p) * S(.96f, .88f, p);
+        left = blend(left, {254.f + 16.f * shake, 774.f + 24.f * fabsf(shake)}, mad);
+        right = blend(right, {924.f + 16.f * shake, 774.f + 24.f * fabsf(shake)}, mad);
+        leftElbow = -24.f * mad;
+        rightElbow = 24.f * mad;
+    }
+
+    // A11: 超生气抗议 (2.33s) — steep V-brows, big chibi 'Д' shout, bright blush, anger vein '#', rapid tantrum!
+    void applyA11(float p) {
+        float mad = envSmooth(p, .03f, .13f, .82f, .95f);
+        float tantrum = sinf((p - .06f) * 44.f) * envSmooth(p, .06f, .14f, .78f, .90f);
+        dx = 16.f * tantrum;
+        dy += -8.f * mad + 12.f * fabsf(tantrum);
+        tilt = .048f * tantrum;
+        hairSway = -16.f * tantrum;
+
+        browAmt = mad;
+        browTilt = 1.25f;
+        browDrop = 28.f * mad;
+        puff = 1.0f * mad;
+        blushAmt = 1.0f * mad;
+        veinAmt = mad;
+        mouthMode = 3;
+        mouthAmt = mad;
+
+        leftActive = rightActive = S(.03f, .10f, p) * S(.96f, .88f, p);
+        left = blend(left, {226.f + 18.f * tantrum, 678.f + 36.f * max(0.f, tantrum)}, mad);
+        right = blend(right, {952.f + 18.f * tantrum, 678.f + 36.f * max(0.f, -tantrum)}, mad);
+        leftElbow = -32.f * mad;
+        rightElbow = 32.f * mad;
+    }
+
+    // A03a: 提起 (0.50s) — stretch softly upward, paws dangle/spread slightly.
+    void applyA03a(float p) {
+        float u = S(0.f, 1.f, p);
+        dy += -8.f * u;
+        jumpY = 18.f * u;
+        squashY = mix(1.f, 1.028f, u);
+        squashX = mix(1.f, .972f, u);
+        eyeOpen = .55f * u;
+        sparkle = .65f * u;
+        mouthMode = 2;
+        mouthAmt = .48f * u;
+        leftActive = rightActive = u;
+        left = blend(left, {246.f, 898.f}, u);
+        right = blend(right, {934.f, 898.f}, u);
+    }
+
+    // A03b: 悬空轻晃 (seamless 48f loop) — gentle pendulum swing hanging from top.
+    void applyA03b(float p) {
+        float w = 2.f * PI * p;
+        jumpY = 18.f + 5.f * cosf(w);
+        swing = .105f * sinf(w);
+        swingPivotY = 92.f;
+        hairSway = -24.f * cosf(w - .45f);
+        squashY = 1.028f;
+        squashX = .972f;
+        eyeOpen = .40f;
+        gazeX = 14.f * sinf(w);
+        blushAmt = .32f;
+        leftActive = rightActive = 1.f;
+        left = {246.f - 18.f * sinf(w - .3f), 898.f};
+        right = {934.f - 18.f * sinf(w - .3f), 898.f};
+    }
+
+    // A04: 轻轻落地 (1.00s) — recover from (liftAmt, swingAmt) down to exact y=739 with soft squash rebound.
+    void applyA04(float p, float liftAmt, float swingAmt) {
+        float down = 1.f - S(0.f, .38f, p);
+        float impact = envSmooth(p, .28f, .44f, .52f, .76f);
+        float rebound = envSmooth(p, .62f, .74f, .80f, .96f);
+        jumpY = (18.f * max(0.f, liftAmt)) * down;
+        swing = swingAmt * (1.f - S(0.f, .48f, p));
+        swingPivotY = 92.f;
+        squashY = 1.f + .028f * max(0.f, liftAmt) * down - .078f * impact + .028f * rebound;
+        squashX = 1.f - .024f * max(0.f, liftAmt) * down + .062f * impact - .020f * rebound;
+        hairSway = 18.f * impact;
+        leftActive = rightActive = S(1.f, .62f, p);
+        left = blend(left, {246.f, 898.f}, down);
+        right = blend(right, {934.f, 898.f}, down);
+    }
+
+    // R01 / R02: Horizontal drag-run (normal stubby-foot trot / whirlwind wheel).
+    void applyRun(bool whirlwind, float phase, float yaw, float drive, float speed) {
+        runMode = whirlwind ? 2 : 1;
+        runPhase = phase;
+        runYaw = clamp(yaw, -1.f, 1.f);
+        runDrive = sat(drive);
+        runSpeed = sat(speed);
+        float w = 2.f * PI * phase;
+        float facing = runYaw;
+        float mag = fabsf(runYaw);
+        float d = runDrive;
+
+        // Smoothly hide static feet as the animated feet / whirlwind wheel fade in.
+        footHide = S(.02f, .22f, max(d, mag * .65f));
+        float bounce = whirlwind ? 4.f * cosf(2.f * w) * d : 18.f * fabsf(sinf(w)) * d;
+        jumpY = (whirlwind ? 30.f : 6.f) * d + bounce;
+        dx = facing * (18.f + 22.f * d);
+        tilt = facing * (.055f + (whirlwind ? .115f : .082f) * d);
+        hairSway = -facing * (22.f + (whirlwind ? 56.f : 34.f) * d) + (whirlwind ? 6.f * sinf(4.f * w) : 4.f * sinf(2.f * w));
+
+        gazeX = facing * 34.f;
+        gazeY = -3.f * d;
+        eyeOpen = (whirlwind ? .72f : .42f) * d;
+        sparkle = (whirlwind ? .95f : .50f) * d;
+        blushAmt = .48f * d;
+        if (whirlwind) {
+            browAmt = .72f * d;
+            browTilt = .55f;
+            browDrop = 16.f * d;
+            mouthMode = 4;
+            mouthAmt = .72f * d;
+        } else {
+            mouthMode = 4;
+            mouthAmt = .42f * d;
+        }
+
+        // Pumping plush paws in opposition to the feet.
+        float armSwing = whirlwind ? sinf(2.f * w) * 44.f * d : sinf(w) * 72.f * d;
+        leftActive = rightActive = d;
+        left = {310.f - facing * 26.f * d + armSwing, 846.f - 28.f * d - fabsf(armSwing) * .28f};
+        right = {864.f - facing * 26.f * d - armSwing, 846.f - 28.f * d - fabsf(armSwing) * .28f};
+        leftElbow = -22.f * d;
+        rightElbow = 22.f * d;
     }
 };
 
@@ -226,52 +856,43 @@ inline V underArm(const Pixel* src, V c, float x, float y, float amount) {
     if (amount <= 0.f) return c;
     const bool left = x < 587.f;
     float cx = left ? 310.f : 864.f;
-    float cy = left ? 854.f : 849.f;
-    float r2 = sq((x - cx) / 106.f) + sq((y - cy) / 100.f);
-    if (r2 > 1.48f) return c;
-    // Stay strictly inside the torso belly contour; avoid smearing the wavy side hair horizontally.
-    float bellyLimit = left ? 226.f : 948.f;
+    float cy = left ? 842.f : 838.f;
+    float r2 = sq((x - cx) / 116.f) + sq((y - cy) / 118.f);
+    if (r2 > 1.52f) return c;
+    float bellyLimit = left ? 222.f : 952.f;
     float inside = left ? S(bellyLimit - 8.f, bellyLimit + 28.f, x)
                         : S(bellyLimit + 8.f, bellyLimit - 28.f, x);
-    float alpha = S(1.45f, .78f, r2) * S(752.f, 788.f, y) * inside * amount;
-    // Sample smooth plush belly texture vertically matched to left/right torso lighting.
-    float sampleY = min(1090.f, y + 128.f);
+    float alpha = S(1.48f, .78f, r2) * S(736.f, 774.f, y) * inside * amount;
+    float sampleY = min(1090.f, y + 148.f);
     float sampleX = mix(x, 588.f, .28f);
     V cloth = at(src, sampleX, sampleY);
-    cloth = light(cloth, -6.f * S(855.f, 772.f, y) - 10.f * (1.f - inside));
+    cloth = light(cloth, -6.f * S(855.f, 760.f, y) - 10.f * (1.f - inside));
     return mix(c, cloth, alpha);
 }
 
-// Eyelid travels over the two-color iris while keeping the grey-cyan bangs strictly in front.
-// Matches local left/right plush face lighting, covers the entire open eye + thick top lash
-// (y=496..649, keeping the delicate crease at y=478..481), and uses color-difference gating so
-// untouched cheek skin and blush never show any rectangular seam.
-inline V lid(const Pixel* src, V c, float x, float y, float closed, float joy, V skinLeft, V skinRight) {
-    if (y < 494.f || y > 650.f) return c;
+// Eyelid, happy squint, wink, gaze shift, wide eyes, and glossy star sparkle.
+// Bangs (hairMaskOf) always stay strictly in front of every eye effect.
+inline V renderEye(const Pixel* src, V c, float x, float y, const Pose& p) {
+    if (y < 490.f || y > 654.f) return c;
     bool left = x < 588.f;
     float cx = left ? 401.f : 791.f;
     float u = (x - cx) / 76.f;
-    if (abs(u) > 1.48f) return c;
-    (void)skinLeft; (void)skinRight;
+    if (abs(u) > 1.52f) return c;
 
-    // Color-key the neutral cool grey-cyan bangs so bangs always stay in front of eyelids & lashes.
     V orig = unpremul(c);
-    float hairMask = S(136.f, 168.f, orig.y)
-                   * S(11.f, 5.f, orig.x - orig.z)
-                   * S(11.f, 4.f, orig.z - orig.x)
-                   * S(13.f, 6.f, abs(orig.x - orig.y));
-    float visible = 1.f - hairMask;
+    float visible = 1.f - hairMaskOf(orig);
     if (visible <= .01f) return c;
 
-    // Eye mask covering the entire thick upper lash (y=496..534, x=295..505 / 685..898)
-    // and the rounded lower eye outline (y=646).
-    float topFade = S(494.f, 498.f, y);
-    float botFade = S(650.f, 643.f, y);
-    float sideFade = S(1.46f, 1.32f, abs(u));
+    float closed = left ? p.eyeL : p.eyeR;
+    float joy = left ? p.joyL : p.joyR;
+    bool redrawIris = (fabsf(p.gazeX) > .5f || fabsf(p.gazeY) > .5f || p.eyeOpen > .02f || p.sparkle > .02f);
+
+    float topFade = S(490.f, 496.f, y);
+    float botFade = S(652.f, 643.f, y);
+    float sideFade = S(1.48f, 1.32f, abs(u));
     float socket = topFade * botFade * sideFade;
     if (socket <= .005f) return c;
 
-    // Match local plush face skin smoothly using surrounding cheek samples + delicate plush noise.
     float gx = sat((x - (left ? 308.f : 686.f)) / (left ? 190.f : 196.f));
     V baseSide = left ? mix(unpremul(at(src, 308.f, 595.f)), unpremul(at(src, 500.f, 595.f)), gx)
                       : mix(unpremul(at(src, 686.f, 595.f)), unpremul(at(src, 882.f, 595.f)), gx);
@@ -281,40 +902,186 @@ inline V lid(const Pixel* src, V c, float x, float y, float closed, float joy, V
     V skin = light(baseSide, shade);
     skin.w = 255.f;
 
-    // Only replace actual eye pixels (dark lash, pink iris, blue iris, dark lower outline) and
-    // their immediate anti-aliased edge — leave genuine surrounding cheek skin untouched!
     float luma = (orig.x + orig.y + orig.z) / 3.f;
     float colorDiff = abs(orig.x - baseSide.x) + abs(orig.y - baseSide.y) + abs(orig.z - baseSide.z);
     float isEye = max(S(172.f, 115.f, luma), S(10.f, 28.f, colorDiff));
-    float a = S(0.f, .24f, closed);
 
-    // Regular blink: upper lid descends from y=498 while lower lid rises gently to meet it tightly.
-    float meetY = 602.f + 10.f - 12.f * sq(u);
+    // Step 1: If we need shifted gaze / wide open / sparkle (and not purely squinted), cleanly redraw plush iris.
+    if (redrawIris && joy < .98f) {
+        // Erase original eye cleanly.
+        c = mix(c, skin, socket * isEye * visible * (1.f - joy));
+        float cy = 574.f + p.gazeY * .5f - 8.f * p.eyeOpen;
+        float rx = 82.f + 5.f * p.eyeOpen;
+        float ry = 66.f + 12.f * p.eyeOpen;
+        float ox = (x - (cx + p.gazeX)) / rx;
+        float oy = (y - cy) / ry;
+        float d = ox * ox + oy * oy;
+        float flatTop = 510.f - 14.f * p.eyeOpen;
+        float lidCut = flatTop - y;
+        float border = max(d - 1.f, lidCut / 24.f);
+        if (border < .14f) {
+            float splitY = cy + 6.f - 2.f * p.eyeOpen;
+            V col = mix(rgb(233, 151, 146), rgb(174, 188, 204), S(splitY - 3.f, splitY + 3.f, y));
+            col = light(col, -12.f * S(flatTop + 26.f, flatTop + 2.f, y));
+            if (p.sparkle > .02f) {
+                float h1 = sq((x - (cx + p.gazeX - 24.f)) / 14.f) + sq((y - (cy - 10.f - 6.f * p.eyeOpen)) / 14.f);
+                float h2 = sq((x - (cx + p.gazeX + 26.f)) / 8.f) + sq((y - (cy + 20.f)) / 8.f);
+                float star = max(S(1.1f, .4f, h1), S(1.0f, .4f, h2) * .75f) * p.sparkle;
+                col = mix(col, rgb(255, 250, 246), star * .95f);
+            }
+            col = mix(col, ink, S(-.14f, -.03f, d - 1.f));
+            float cov = S(.06f, -.04f, border) * (1.f - S(.30f, .70f, joy)) * visible;
+            c = mix(c, col, cov);
+            float lashY = flatTop + 5.f * sq(ox) - 2.f;
+            float lashW = (11.5f - 1.5f * p.eyeOpen) * S(1.18f, .92f, abs(ox));
+            float lash = S(lashW + 2.f, lashW - 1.5f, abs(y - lashY)) * S(1.16f, 1.00f, abs(ox));
+            c = mix(c, ink, lash * (1.f - S(.25f, .60f, joy)) * visible);
+        }
+    }
+
+    if (closed <= .005f && joy <= .005f) return c;
+
+    float a = S(0.f, .24f, max(closed, joy));
+    float meetY = 612.f - 12.f * sq(u);
     float blinkEdge = mix(498.f, meetY, closed);
     float lowEdge = mix(652.f, meetY + 2.f, S(.42f, 1.f, closed));
     float upperCover = S(blinkEdge + 8.f, blinkEdge - 3.f, y);
     float lowerCover = S(lowEdge - 10.f, lowEdge + 2.f, y) * S(.42f, .96f, closed);
     float fullyClosed = S(.84f, 1.f, closed);
-    float blinkCover = max(max(upperCover, lowerCover), fullyClosed) * socket * isEye;
-
-    // Happy squint: completely erase open eye + thick top lash + blue lower iris, zero cheek patch.
-    float joyFill = S(0.f, .34f, joy) * socket * isEye;
+    float blinkCover = max(max(upperCover, lowerCover), fullyClosed) * socket * (redrawIris ? 1.f : isEye);
+    float joyFill = S(0.f, .34f, joy) * socket * (redrawIris ? 1.f : isEye);
     float cover = max(blinkCover, joyFill) * a * visible;
     c = mix(c, skin, cover);
 
-    // Draw lash curve (gentle downward rest curve for blink, cheerful upward arch for joy).
-    float joyArch = 582.f - 22.f + 32.f * sq(u);
+    float joyArch = 560.f + 32.f * sq(u);
     float edge = mix(blinkEdge, joyArch, S(0.f, .45f, joy));
     float rim = (1.08f - .08f * closed) - abs(u);
-    float width = mix(10.5f - 2.0f * closed, 8.2f, joy) * S(-.04f, .24f, rim);
+    float width = mix(10.5f - 2.0f * closed, 8.6f, joy) * S(-.04f, .24f, rim);
     float lash = S(width + 2.0f, width - 1.2f, abs(y - edge)) * S(-.01f, .05f, rim);
     return mix(c, ink, lash * a * visible);
 }
 
+// Expressive tilted eyebrows (angry V-brows / shy worried brows), respecting bangs!
+inline V renderBrows(const Pixel* src, V c, float x, float y, const Pose& p) {
+    if (p.browAmt <= .01f || y < 385.f || y > 494.f) return c;
+    bool left = x < 588.f;
+    float cx = left ? 388.f : 792.f;
+    float side = left ? 1.f : -1.f;
+    float dx = x - cx;
+    if (fabsf(dx) > 108.f) return c;
+
+    V orig = unpremul(c);
+    float visible = 1.f - hairMaskOf(orig);
+    if (visible <= .01f) return c;
+
+    // Softly erase the original thin horizontal brow & upper crease line (dark pixels only).
+    float luma = (orig.x + orig.y + orig.z) / 3.f;
+    float eraseZone = S(396.f, 408.f, y) * S(492.f, 484.f, y) * S(106.f, 84.f, fabsf(dx));
+    float isBrow = S(182.f, 105.f, luma);
+    V skin = unpremul(at(src, cx, 466.f));
+    skin.w = 255.f;
+    c = mix(c, skin, eraseZone * isBrow * p.browAmt * visible);
+
+    // Draw bold angled brow line: browTilt > 0 slopes inward downward (angry V), < 0 slopes outward (shy).
+    float u = dx / 84.f;
+    float slope = side * p.browTilt * 28.f;
+    float by = 438.f + p.browDrop + slope * u;
+    float w = 7.2f * S(1.08f, .78f, fabsf(u));
+    float line = S(w + 2.f, w - 1.f, fabsf(y - by)) * S(1.06f, .92f, fabsf(u));
+    return mix(c, ink, line * p.browAmt * visible);
+}
+
+// Extra rosy blush & cute diagonal shy hash marks (///), respecting bangs!
+inline V renderBlush(V c, float x, float y, const Pose& p) {
+    if (p.blushAmt <= .01f || y < 605.f || y > 736.f) return c;
+    bool left = x < 588.f;
+    float cx = left ? 326.f : 860.f;
+    float u = (x - cx) / 76.f;
+    float v = (y - 668.f) / 42.f;
+    float r2 = u * u + v * v;
+    if (r2 > 1.4f) return c;
+    V orig = unpremul(c);
+    float visible = 1.f - hairMaskOf(orig);
+    if (visible <= .01f) return c;
+    float glow = S(1.3f, 0.f, r2) * p.blushAmt * visible;
+    c = mix(c, rgb(246, 146, 142), glow * .46f);
+    if (p.blushLines > .02f && r2 < .72f) {
+        float stripe = 0.f;
+        for (int k = -1; k <= 1; ++k) {
+            float sx = x - (cx + k * 24.f) + (y - 668.f) * .45f;
+            stripe = max(stripe, S(4.2f, 1.5f, fabsf(sx)) * S(18.f, 10.f, fabsf(y - 668.f)));
+        }
+        c = mix(c, rgb(228, 102, 106), stripe * p.blushLines * visible * .78f);
+    }
+    return c;
+}
+
+// Cute chibi red anger vein '#' on upper-right bangs area for A11.
+inline V renderVein(V c, float x, float y, const Pose& p) {
+    if (p.veinAmt <= .01f) return c;
+    float ux = x - 860.f, uy = y - 310.f;
+    if (fabsf(ux) > 78.f || fabsf(uy) > 78.f) return c;
+    float cs = cosf(.22f), sn = sinf(.22f);
+    float rx = ux * cs - uy * sn, ry = ux * sn + uy * cs;
+    auto arc = [&](float cx, float cy) {
+        float d = sqrtf(sq(rx - cx) + sq(ry - cy));
+        return S(8.5f, 4.f, fabsf(d - 30.f)) * S(34.f, 24.f, fabsf(rx)) * S(34.f, 24.f, fabsf(ry));
+    };
+    float mark = max(max(arc(-40.f, -40.f), arc(40.f, -40.f)), max(arc(-40.f, 40.f), arc(40.f, 40.f)));
+    float outline = S(.05f, .35f, mark);
+    c = mix(c, rgb(255, 248, 245), outline * p.veinAmt * .92f);
+    return mix(c, rgb(232, 48, 58), mark * p.veinAmt);
+}
+
+// Unified mouth renderer supporting original smile, chip munch, pout, 'o', 'Д', 'D', yawn.
 inline V lips(V c, float x, float y, const Pose& p) {
-    float u = (x - 598.f) / 40.f;
-    if (abs(u) > 1.4f || y < 610.f || y > 706.f) return c;
+    float u = (x - 598.f) / 44.f;
+    if (abs(u) > 1.65f || y < 608.f || y > 722.f) return c;
+
+    if (p.mouthMode > 0 && p.mouthAmt > .01f) {
+        float a = p.mouthAmt;
+        V blushSkin = mix(mix(p.skinLeft, p.skinRight, .5f), rgb(248, 224, 210), .5f);
+        blushSkin.w = 255.f;
+        // Erase original smile line cleanly before drawing new mouth.
+        c = mix(c, blushSkin, S(0.f, .35f, a) * S(36.f, 18.f, abs(y - 658.f)) * S(1.45f, 1.0f, abs(u)));
+        if (p.mouthMode == 1) {
+            // Pout / frown arch (A05, A08).
+            float pout = 656.f + 16.f * u * u;
+            float line = S(5.f, 1.4f, abs(y - pout)) * S(.92f, .72f, abs(u));
+            return mix(c, ink, line * a);
+        } else if (p.mouthMode == 2) {
+            // Cute surprised 'o' mouth (A09, A03a).
+            float v = (y - 660.f) / (18.f + 8.f * a);
+            float d = sq(u * 1.45f) + sq(v);
+            V inside = mix(rgb(112, 42, 44), rgb(232, 114, 110), S(.1f, .7f, v));
+            return mix(c, mix(ink, inside, S(.90f, .52f, d)), S(1.08f, .86f, d) * a);
+        } else if (p.mouthMode == 3) {
+            // Chibi furious shout 'Д' (A11).
+            float v = (y - 666.f) / (28.f + 10.f * a);
+            float arch = sq(u * 1.05f) + sq(v + .25f) - 1.f;
+            float cut = (650.f + 10.f * u * u) - y;
+            float d = max(arch, cut / 16.f);
+            V inside = mix(rgb(108, 36, 38), rgb(236, 102, 100), S(-.1f, .65f, v));
+            return mix(c, mix(ink, inside, S(-.06f, -.26f, d)), S(.08f, -.06f, d) * a);
+        } else if (p.mouthMode == 4) {
+            // Happy open 'D' grin (A02, A06, A07, A10, R01, R02).
+            float v = (y - 654.f) / (18.f + 8.f * a);
+            float oval = sq(u * 1.14f) + sq(v - .08f) - 1.f;
+            float top = (650.f + 3.f * u * u) - y;
+            float d = max(oval, top / 10.f);
+            V inside = mix(rgb(122, 46, 48), rgb(242, 126, 118), S(.0f, .75f, v));
+            return mix(c, mix(ink, inside, S(-.08f, -.28f, d)), S(.08f, -.06f, d) * a);
+        } else if (p.mouthMode == 6) {
+            // Small sleepy yawn (I04).
+            float v = (y - 664.f) / (12.f + 22.f * a);
+            float d = sq(u * 1.35f) + sq(v);
+            V inside = mix(rgb(112, 42, 44), rgb(228, 126, 120), S(-.1f, .6f, v));
+            return mix(c, mix(ink, inside, S(.86f, .54f, d)), S(1.06f, .86f, d) * a);
+        }
+    }
+
     float a = max(p.open, p.puff);
+    if (a <= .005f) return c;
     V blushSkin = mix(mix(p.skinLeft, p.skinRight, .5f), rgb(248, 224, 210), .5f);
     blushSkin.w = 255.f;
     c = mix(c, blushSkin, S(0.f, .42f, a) * S(30.f, 14.f, abs(y - 656.f)) * S(1.34f, .95f, abs(u)));
@@ -350,44 +1117,95 @@ struct Canvas {
     }
 
     void body(const Pixel* src, const Pose& p) {
-        for (int j = 0; j < h; ++j) {
-            const float y = oy + j * step;
-            Pixel* row = dst + j * w;
-            float belly = S(754.f, 980.f, y) * S(1265.f, 1070.f, y);
-            float follow = S(1085.f, 720.f, y);
-            float hair = S(624.f, 1060.f, y) * S(1225.f, 1130.f, y);
-            float expansion = (.076f * p.breath + .021f * p.chew) * belly;
-            float face = S(790.f, 690.f, y) * S(550.f, 657.f, y);
-            float bodyshift = follow * p.dx;
-            float chin = S(1250.f, 790.f, y);
-            float fall = chin * p.dy;
-            float drop = (p.breath * 10.f + p.chew * 6.f) * S(1005.f, 1195.f, y) * S(1270.f, 1230.f, y);
+        const float swingCs = cosf(-p.swing), swingSn = sinf(-p.swing);
+        const bool hasSwing = fabsf(p.swing) > .0005f;
+        const bool hasSquash = fabsf(p.squashX - 1.f) > .0005f || fabsf(p.squashY - 1.f) > .0005f;
+        const bool hasEyes = (p.eyeL + p.eyeR + p.joyL + p.joyR + p.eyeOpen + p.sparkle + fabsf(p.gazeX) + fabsf(p.gazeY)) > .001f;
+        const bool hasMouth = (p.open + p.puff + p.mouthAmt) > .005f;
+        const bool hasArms = (p.leftActive + p.rightActive) > .001f;
+        const bool hasBrows = p.browAmt > .01f;
+        const bool hasBlush = p.blushAmt > .01f;
+        const bool hasVein = p.veinAmt > .01f;
 
+        for (int j = 0; j < h; ++j) {
+            const float wy = oy + j * step;
+            Pixel* row = dst + j * w;
             for (int i = 0; i < w; ++i) {
-                float x = ox + i * step, d = x - 588.f, r = abs(d);
+                float x = ox + i * step;
+                float y = wy + p.jumpY;
+
+                // Pendulum swing around top of head for A03b/A04.
+                if (hasSwing) {
+                    float px = x - 588.f, py = y - p.swingPivotY;
+                    x = 588.f + px * swingCs - py * swingSn;
+                    y = p.swingPivotY + px * swingSn + py * swingCs;
+                }
+                // Soft plush squash & stretch anchored at feet y=1322.
+                if (hasSquash) {
+                    x = 588.f + (x - 588.f) / p.squashX;
+                    y = 1322.f + (y - 1322.f) / p.squashY;
+                }
+
+                float belly = S(754.f, 980.f, y) * S(1265.f, 1070.f, y);
+                float follow = S(1085.f, 720.f, y);
+                float hair = S(624.f, 1060.f, y) * S(1225.f, 1130.f, y);
+                float expansion = (.076f * p.breath + .021f * p.chew) * belly;
+                float face = S(790.f, 690.f, y) * S(550.f, 657.f, y);
+                float bodyshift = follow * p.dx;
+                float chin = S(1250.f, 790.f, y);
+                float fall = chin * p.dy;
+                float drop = (p.breath * 10.f + p.chew * 6.f) * S(1005.f, 1195.f, y) * S(1270.f, 1230.f, y);
+
+                float d = x - 588.f, r = abs(d);
                 float curl = S(340.f, 480.f, r) * hair;
                 float side = d > 0.f ? 1.f : -1.f;
                 float bulge = expansion * (1.f - .93f * S(393.f, 550.f, r));
                 float cheek = face * p.puff * S(54.f, 275.f, r) * S(448.f, 312.f, r);
                 float angle = follow * p.tilt;
-                float sx = x - bodyshift + angle * (y - 766.f) - bulge * d - side * (12.f * p.hair * curl + 15.f * cheek);
+                float sx = x - bodyshift + angle * (y - p.bodyPivotY) - bulge * d
+                         - side * (12.f * p.hair * curl + 15.f * cheek)
+                         - p.hairSway * curl;
                 float sy = y - fall - angle * d - drop - 11.f * cheek + curl * (7.f * p.hair + .55f * fall);
+
                 V c = at(src, sx, sy);
-                if (p.eyes > 0.f && sy > 494.f && sy < 650.f) c = lid(src, c, sx, sy, p.eyes, p.joy, p.skinLeft, p.skinRight);
-                if ((p.open + p.puff) > 0.f) c = lips(c, sx, sy, p);
-                if ((p.leftActive > 0.f || p.rightActive > 0.f) && sy > 748.f && sy < 995.f) {
+
+                // Smoothly fade out static feet during running (R01/R02) while preserving the round belly contour!
+                if (p.footHide > .005f && sy > 1175.f) {
+                    float bellyRim = 1244.f - 48.f * sq(clamp((sx - 588.f) / 310.f, -1.3f, 1.3f));
+                    float mask = 1.f - p.footHide * S(bellyRim - 14.f, bellyRim + 14.f, sy) * S(360.f, 300.f, fabsf(sx - 588.f));
+                    // Also add gentle taupe belly-bottom outline as the feet disappear.
+                    if (sy > bellyRim - 12.f && sy < bellyRim + 12.f && fabsf(sx - 588.f) < 310.f) {
+                        float rim = S(10.f, 2.f, fabsf(sy - bellyRim)) * p.footHide;
+                        c = mix(c, light(rgb(184, 152, 140), -18.f), rim * .45f);
+                    }
+                    c *= mask;
+                }
+
+                if (hasBrows && sy > 385.f && sy < 494.f) c = renderBrows(src, c, sx, sy, p);
+                if (hasEyes && sy > 490.f && sy < 654.f) c = renderEye(src, c, sx, sy, p);
+                if (hasBlush && sy > 605.f && sy < 736.f) c = renderBlush(c, sx, sy, p);
+                if (hasMouth && sy > 608.f && sy < 722.f) c = lips(c, sx, sy, p);
+                if (hasVein && sy > 225.f && sy < 395.f) c = renderVein(c, sx, sy, p);
+                if (hasArms && sy > 734.f && sy < 995.f) {
                     c = underArm(src, c, sx, sy, sx < 588.f ? p.leftActive : p.rightActive);
                 }
                 if (y > 765.f && y < 1265.f) {
                     float luminous = S(403.f, 104.f, r) * belly;
                     c = light(c, (7.f * luminous - 3.f * belly) * p.breath * c.w / 255.f);
                 }
-                row[i] = pack(c);
+                // Composite over existing background (so animated run feet / whirlwind wheel show underneath!).
+                if (p.runMode > 0) {
+                    V dstBg = read(row[i]);
+                    float a = c.w / 255.f;
+                    row[i] = pack(c + dstBg * (1.f - a));
+                } else {
+                    row[i] = pack(c);
+                }
             }
         }
     }
 
-    // Back layer of the foil packet: dark inner mouth cavity and rear gold rim.
+    // Back layer of the foil packet (E03).
     void packetBack(const Pose& p) {
         if (p.bagAlpha <= .005f || p.bagScale <= .05f) return;
         float a = p.bagAngle, cs = cosf(a), sn = sinf(a), size = p.bagScale;
@@ -408,7 +1226,7 @@ struct Canvas {
         });
     }
 
-    // Front layer of the foil packet: hides the lower chip & paw dipping inside the mouth.
+    // Front layer of the foil packet (E03).
     void packetFront(const Pose& p) {
         if (p.bagAlpha <= .005f || p.bagScale <= .05f) return;
         float a = p.bagAngle, cs = cosf(a), sn = sinf(a), size = p.bagScale;
@@ -422,12 +1240,9 @@ struct Canvas {
             float bottom = v - (155.f - crimp);
             float border = max(side - edge, max(lip - v, bottom));
             float aa = step / size;
-
-            // Soft contact shadow on the plush belly.
             float shadow = S(30.f, 0.f, border) * S(-145.f, 40.f, v) * p.bagAlpha;
             base = light(base, -26.f * shadow * base.w / 255.f);
             if (border > aa) return base;
-
             float reflect = 18.f * cosf((u + 26.f) * .017f)
                           + 12.f * sinf(u * .065f) * S(54.f, 145.f, side)
                           + 14.f * sinf((u + .12f * v) * .12f) * S(42.f, 155.f, end);
@@ -438,13 +1253,8 @@ struct Canvas {
                 foil = mix(rgb(255, 192, 56), rgb(248, 168, 42), S(128.f, 154.f, v));
                 reflect += 12.f * cosf(u * .24f);
             }
-            if (abs(v - lip - 24.f) < 3.f || abs(v - 127.f) < 3.f) {
-                foil = rgb(255, 240, 158);
-            }
-            // Bright front rim highlight at the opened lip.
+            if (abs(v - lip - 24.f) < 3.f || abs(v - 127.f) < 3.f) foil = rgb(255, 240, 158);
             if (v < lip + 7.f) foil = mix(rgb(255, 232, 136), foil, S(lip + 1.f, lip + 7.f, v));
-
-            // Potato emblem.
             float medal = sq((u + 2.f) / 102.f) + sq((v + 4.f) / 80.f);
             foil = mix(foil, rgb(255, 214, 96), S(1.08f, .96f, medal));
             if (medal < .88f) foil = rgb(255, 247, 204);
@@ -459,7 +1269,6 @@ struct Canvas {
                 }
             }
             foil = light(foil, reflect - 20.f * S(122.f, 156.f, side));
-            // Subtle warm border outline so the bag pops cleanly against cream fur.
             float rimShade = S(-2.5f * aa, 0.f, border);
             foil = mix(foil, light(foil, -46.f), rimShade * .55f);
             float cov = p.bagAlpha * S(aa, -aa, border);
@@ -467,7 +1276,7 @@ struct Canvas {
         });
     }
 
-    // Curved ridged potato crisp; front edge breaks away at the bite.
+    // Curved ridged potato crisp (E03).
     void crisp(Point center, float angle, float size, float bitten) {
         if (size < .03f) return;
         float sn = sinf(angle), cs = cosf(angle);
@@ -494,71 +1303,264 @@ struct Canvas {
         });
     }
 
-    // Unified single-piece short plush arm SDF (smooth teardrop capsule, zero detached ball or dark ring).
-    void plushArm(const Pixel* src, const Pose& p, bool left) {
-        float active = left ? p.leftActive : p.rightActive;
-        if (active <= 0.f) return;
-        Point shoulder = {left ? (298.f + p.dx * .55f) : (878.f + p.dx * .35f),
-                          846.f - 12.f * p.lift + (left ? p.dy * .20f : 0.f)};
-        Point tip = left ? p.left : p.right;
-        float vx = tip.x - shoulder.x, vy = tip.y - shoulder.y;
-        float len2 = vx * vx + vy * vy;
-        float invLen2 = len2 > 1.f ? 1.f / len2 : 0.f;
-
-        float midX = .5f * (shoulder.x + tip.x);
-        float midY = .5f * (shoulder.y + tip.y);
-        float rx = .5f * abs(vx) + 126.f;
-        float ry = .5f * abs(vy) + 126.f;
-
-        box(midX, midY, rx, ry, [&](V base, float mx, float my) {
-            float px = mx + midX, py = my + midY;
-            float rx0 = px - shoulder.x, ry0 = py - shoulder.y;
-            float u = sat((rx0 * vx + ry0 * vy) * invLen2);
-            float cx = shoulder.x + vx * u;
-            float cy = shoulder.y + vy * u;
-            float dx = px - cx, dy = py - cy;
-
-            // Smooth plump taper: slightly narrower at shoulder seam, cute round paw at tip.
-            float r = mix(72.f, 92.f + 4.f * p.bite * (left ? 1.f : 0.f), S(0.f, 1.f, u));
-            float qx = dx / r, qy = dy / (r * .93f);
-            float d2 = qx * qx + qy * qy;
-            if (d2 > 1.68f) return base;
-
-            // Soft contact shadow on the body/bag below the paw only (never a ring on the arm itself).
-            float shadow = S(1.62f, .96f, d2) * S(-.15f, .85f, qy) * active;
-            base = light(base, -18.f * shadow * base.w / 255.f);
-
-            float aa = step / r;
-            float dist = sqrtf(d2);
-            if (dist > 1.f + aa) return base;
-
-            // Rounded plush pillow lighting matching the original left/right illumination.
-            float z = sqrtf(max(0.f, 1.f - min(1.f, d2)));
-            float shade = 12.f * z - 14.f * qy - 6.f * qx - 18.f * sq(1.f - z) - 6.f * (1.f - u);
-
-            V nap = at(src, 588.f + dx * .75f, 1030.f + dy * .75f);
-            V pawBase = left ? p.pawLeft : p.pawRight;
-            pawBase = pawBase + V{1, 1, 1, 0} * (nap.x - 230.f) * .85f;
-            V col = light(pawBase, shade);
-
-            // Soft warm-taupe plush edge crease matching original doll paws.
-            float rim = S(.82f, 1.f, dist);
-            col = mix(col, light(pawBase, -36.f), rim * .55f);
-
-            float cov = active * S(1.f + aa, 1.f - aa, dist);
-            return mix(base, col, cov);
+    // Soft plush strawberry daifuku (E01 / E02).
+    void daifuku(Point center, float angle, float size, float alpha, float bitten) {
+        if (alpha <= .01f || size < .05f) return;
+        float cs = cosf(angle), sn = sinf(angle);
+        box(center.x, center.y, 130.f * size, 120.f * size, [&](V base, float dx, float dy) {
+            float x = (dx * cs + dy * sn) / (94.f * size);
+            float y = (dy * cs - dx * sn) / (76.f * size);
+            // Plump mochi dome (slightly flatter bottom).
+            float dome = sq(x) + sq(y * (y > 0.f ? 1.15f : .92f)) - 1.f;
+            float d = dome;
+            if (bitten > .01f) {
+                float bx = x - .66f, by = y + .42f;
+                d = max(d, .52f * bitten - (sq(bx * 1.1f) + sq(by * 1.1f)) + .04f * cosf(atan2f(by, bx) * 6.f));
+            }
+            float aa = step / (68.f * size);
+            base = light(base, -20.f * S(.35f, 0.f, d) * S(-.2f, .8f, y) * alpha * base.w / 255.f);
+            if (d > aa) return base;
+            // Cream-pink mochi skin with inner strawberry peek where bitten!
+            V col = mix(rgb(255, 246, 240), rgb(246, 212, 218), S(-.5f, .9f, y));
+            float berry = sq(x) + sq(y + .08f);
+            col = mix(col, rgb(248, 178, 186), S(.55f, .10f, berry) * .35f);
+            if (bitten > .1f && x > .22f && y < .08f) {
+                float inside = S(.20f, .42f, x) * S(.14f, -.10f, y);
+                col = mix(col, rgb(232, 76, 86), inside * .92f);
+            }
+            // Cute tiny green leaf crown at top-left.
+            float leaf = sq((x + .12f) / .28f) + sq((y + .96f) / .22f);
+            if (leaf < 1.f && bitten < .5f) {
+                col = mix(col, rgb(126, 178, 86), S(1.f, .6f, leaf));
+            }
+            // Soft warm outline
+            float rim = S(-.16f, -.02f, d);
+            col = mix(col, rgb(186, 134, 132), rim * .75f);
+            return mix(base, col, alpha * S(aa, -aa, d));
         });
     }
 
-    // Soft small rounded golden potato-chip crumbs fluttering down after each bite.
+    // Tri-color hanami dango skewer (E02).
+    void dango(Point center, float angle, float size, float alpha, float bitten) {
+        if (alpha <= .01f || size < .05f) return;
+        float cs = cosf(angle), sn = sinf(angle);
+        box(center.x, center.y, 130.f * size, 175.f * size, [&](V base, float dx, float dy) {
+            float x = (dx * cs + dy * sn) / size;
+            float y = (dy * cs - dx * sn) / size;
+            float aa = step / size;
+            // Bamboo stick
+            float stickD = max(fabsf(x) - 6.5f, max(-126.f - y, y - 148.f));
+            if (stickD <= aa) {
+                V stick = mix(rgb(228, 194, 136), rgb(174, 132, 78), S(-6.f, 6.f, x));
+                base = mix(base, stick, alpha * S(aa, -aa, stickD));
+            }
+            // Three glossy plump balls: pink (top), cream (mid), matcha green (bottom).
+            const float ys[3] = {-92.f, -22.f, 48.f};
+            const V cols[3] = {rgb(248, 166, 182), rgb(252, 246, 232), rgb(164, 206, 132)};
+            const V rims[3] = {rgb(188, 108, 122), rgb(192, 174, 152), rgb(96, 134, 72)};
+            for (int k = 2; k >= 0; --k) {
+                float u = x / 42.f, v = (y - ys[k]) / 38.f;
+                float d = sq(u) + sq(v) - 1.f;
+                if (k == 0 && bitten > .01f) {
+                    d = max(d, .62f * bitten - (sq(u + .45f) + sq(v + .38f)));
+                }
+                if (d > aa / 40.f) continue;
+                float z = sqrtf(max(0.f, 1.f - min(1.f, d + 1.f)));
+                V c = light(cols[k], 18.f * z - 12.f * v - 8.f * u);
+                // Glossy highlight dot
+                float hi = sq(u + .32f) + sq(v + .34f);
+                c = mix(c, rgb(255, 255, 252), S(.18f, .02f, hi) * .72f);
+                c = mix(c, rims[k], S(-.18f, -.03f, d));
+                base = mix(base, c, alpha * S(aa / 36.f, -aa / 36.f, d));
+            }
+            return base;
+        });
+    }
+
+    // Unified single-piece short plush arm SDF with subtle quadratic elbow curve (zero seams!).
+    void plushArm(const Pixel* src, const Pose& p, bool left) {
+        float active = left ? p.leftActive : p.rightActive;
+        if (active <= .005f) return;
+        float swayY = -p.jumpY;
+        Point shoulder = {left ? (298.f + p.dx * .55f) : (878.f + p.dx * .35f),
+                          846.f - 12.f * p.lift + (left ? p.dy * .20f : 0.f) + swayY};
+        Point tip = {left ? p.left.x : p.right.x, (left ? p.left.y : p.right.y) + swayY};
+        float elbow = left ? p.leftElbow : p.rightElbow;
+        Point mid = blend(shoulder, tip, .5f);
+        float vx0 = tip.x - shoulder.x, vy0 = tip.y - shoulder.y;
+        float len0 = sqrtf(max(1.f, vx0 * vx0 + vy0 * vy0));
+        // Gentle outward perpendicular control offset so raised arms curve naturally like plush limbs.
+        Point ctrl = {mid.x + (-vy0 / len0) * elbow, mid.y + (vx0 / len0) * elbow};
+        float sc = left ? p.leftPawScale : p.rightPawScale;
+
+        float minX = min({shoulder.x, ctrl.x, tip.x}) - 130.f;
+        float maxX = max({shoulder.x, ctrl.x, tip.x}) + 130.f;
+        float minY = min({shoulder.y, ctrl.y, tip.y}) - 130.f;
+        float maxY = max({shoulder.y, ctrl.y, tip.y}) + 130.f;
+
+        box(.5f * (minX + maxX), .5f * (minY + maxY), .5f * (maxX - minX), .5f * (maxY - minY),
+            [&](V base, float mx, float my) {
+                float px = mx + .5f * (minX + maxX), py = my + .5f * (minY + maxY);
+                // Find closest point along curved quadratic spine (fast 8-sample search + 1 refine).
+                float bestU = 0.f, bestD2 = 1e20f, bestCx = shoulder.x, bestCy = shoulder.y;
+                if (fabsf(elbow) < 1.f) {
+                    float len2 = vx0 * vx0 + vy0 * vy0;
+                    bestU = sat(((px - shoulder.x) * vx0 + (py - shoulder.y) * vy0) / max(1.f, len2));
+                    bestCx = shoulder.x + vx0 * bestU;
+                    bestCy = shoulder.y + vy0 * bestU;
+                } else {
+                    for (int k = 0; k <= 8; ++k) {
+                        float u = k * .125f, iu = 1.f - u;
+                        float cx = iu * iu * shoulder.x + 2.f * iu * u * ctrl.x + u * u * tip.x;
+                        float cy = iu * iu * shoulder.y + 2.f * iu * u * ctrl.y + u * u * tip.y;
+                        float d2 = sq(px - cx) + sq(py - cy);
+                        if (d2 < bestD2) { bestD2 = d2; bestU = u; bestCx = cx; bestCy = cy; }
+                    }
+                    for (int s = -1; s <= 1; s += 2) {
+                        float u = sat(bestU + s * .05f), iu = 1.f - u;
+                        float cx = iu * iu * shoulder.x + 2.f * iu * u * ctrl.x + u * u * tip.x;
+                        float cy = iu * iu * shoulder.y + 2.f * iu * u * ctrl.y + u * u * tip.y;
+                        float d2 = sq(px - cx) + sq(py - cy);
+                        if (d2 < bestD2) { bestD2 = d2; bestU = u; bestCx = cx; bestCy = cy; }
+                    }
+                }
+                float dx = px - bestCx, dy = py - bestCy;
+                float r = mix(70.f, (90.f + 4.f * p.bite * (left ? 1.f : 0.f)) * sc, S(0.f, 1.f, bestU));
+                float qx = dx / r, qy = dy / (r * .93f);
+                float d2 = qx * qx + qy * qy;
+                if (d2 > 1.68f) return base;
+
+                float shadow = S(1.62f, .96f, d2) * S(-.15f, .85f, qy) * active;
+                base = light(base, -18.f * shadow * base.w / 255.f);
+                float aa = step / r;
+                float dist = sqrtf(d2);
+                if (dist > 1.f + aa) return base;
+
+                float z = sqrtf(max(0.f, 1.f - min(1.f, d2)));
+                float shade = 12.f * z - 14.f * qy - 6.f * qx - 18.f * sq(1.f - z) - 6.f * (1.f - bestU);
+                V nap = at(src, 588.f + dx * .75f, 1030.f + dy * .75f);
+                V pawBase = left ? p.pawLeft : p.pawRight;
+                pawBase = pawBase + V{1, 1, 1, 0} * (nap.x - 230.f) * .85f;
+                V col = light(pawBase, shade);
+                float rim = S(.82f, 1.f, dist);
+                col = mix(col, light(pawBase, -36.f), rim * .55f);
+                float cov = active * S(1.f + aa, 1.f - aa, dist);
+                return mix(base, col, cov);
+            });
+    }
+
+    // Animated stubby plush feet for normal trot (R01).
+    void runFeet(const Pose& p) {
+        if (p.runMode != 1) return;
+        float facing = p.runYaw;
+        float w = 2.f * PI * p.runPhase;
+        float d = p.runDrive;
+        for (int pass = 0; pass < 2; ++pass) {
+            bool far = (pass == 0);
+            float ph = w + (far ? PI : 0.f);
+            float strideX = 128.f * sinf(ph) * d;
+            float liftY = max(0.f, cosf(ph)) * 56.f * d;
+            float fx = 588.f + (far ? -facing * 42.f : facing * 42.f) + strideX + facing * 18.f * d;
+            float fy = 1280.f - p.jumpY - liftY;
+            float angle = -cosf(ph) * .35f * d * (facing >= 0.f ? 1.f : -1.f);
+            float cs = cosf(angle), sn = sinf(angle);
+            box(fx, fy, 122.f, 94.f, [&](V base, float dx, float dy) {
+                float u = (dx * cs + dy * sn) / 100.f;
+                float v = (dy * cs - dx * sn) / 64.f;
+                float dist = sqrtf(sq(u) + sq(v));
+                float aa = step / 62.f;
+                if (dist > 1.f + aa) return base;
+                V col = light(p.footCol, (far ? -26.f : 6.f) + 12.f * (1.f - dist) - 10.f * v);
+                col = mix(col, light(p.footCol, -64.f), S(.80f, 1.f, dist) * .78f);
+                float cov = S(1.f + aa, 1.f - aa, dist);
+                return mix(base, col, cov);
+            });
+        }
+    }
+
+    // Smooth circular cartoon whirlwind wheel behind & around the bottom of 胖糯糯 (R02).
+    void whirlwindWheel(const Pose& p, bool frontLayer) {
+        if (p.runMode != 2 || p.runDrive <= .02f) return;
+        float facing = p.runYaw;
+        float dirSign = (facing >= 0.f) ? 1.f : -1.f;
+        float a0 = 6.f * PI * p.runPhase * dirSign;
+        float a1 = 4.f * PI * p.runPhase * dirSign;
+        float a2 = 8.f * PI * p.runPhase * dirSign;
+        float cx = 588.f + facing * 28.f + 10.f * sinf(a1);
+        float cy = 1206.f - p.jumpY * .30f + 5.f * cosf(a1);
+        float sc = .72f + .28f * S(0.f, .55f, p.runDrive);
+        float wobble = .038f * sinf(a1 + .6f);
+        float rx = 290.f * sc * (1.f + wobble);
+        float ry = 186.f * sc * (1.f - wobble);
+        float opacity = S(.02f, .42f, p.runDrive);
+        float tilt = -facing * .14f;
+        float cs = cosf(tilt), sn = sinf(tilt);
+
+        auto ribbon = [&](float ang, float thick, float start, float sweep) {
+            float dtheta = ang - start;
+            while (dtheta < 0.f) dtheta += 2.f * PI;
+            while (dtheta > 2.f * PI) dtheta -= 2.f * PI;
+            if (dtheta > sweep) return 0.f;
+            float s = dtheta / sweep;
+            float width = thick * sinf(PI * s) * (.32f + .68f * s);
+            return width;
+        };
+
+        box(cx, cy, rx * 1.28f, ry * 1.28f, [&](V base, float mx, float my) {
+            float lx = (mx * cs + my * sn) / rx;
+            float ly = (my * cs - mx * sn) / ry;
+            float r = sqrtf(lx * lx + ly * ly);
+            if (r > 1.24f) return base;
+            float theta = atan2f(ly, lx);
+
+            if (!frontLayer) {
+                V wash = mix(rgb(248, 226, 214), rgb(216, 184, 168), S(.32f, .80f, r));
+                wash = mix(wash, rgb(92, 62, 54), S(.76f, .94f, r) * .58f);
+                float washA = S(1.04f, .82f, r) * (.34f + .44f * S(.20f, .78f, r));
+                base = mix(base, wash, washA * opacity);
+
+                float aa = .018f;
+                float t0 = theta + a0;
+                auto drawArc = [&](float f, float w, float start, float sweep, V col, float ca) {
+                    float band = ribbon(t0, w, start, sweep);
+                    if (band > 0.f) {
+                        float cov = S(band + aa, band - aa, fabsf(r - f)) * ca * opacity;
+                        base = mix(base, col, cov);
+                    }
+                };
+                drawArc(.48f, .16f, 0.1f, 2.3f, rgb(248, 224, 212), .76f);
+                drawArc(.55f, .14f, 3.3f, 2.1f, rgb(228, 198, 182), .78f);
+                drawArc(.72f, .15f, 0.0f, 2.4f, rgb(255, 248, 242), .90f);
+                drawArc(.76f, .12f, 3.2f, 2.1f, rgb(255, 242, 234), .88f);
+                drawArc(.88f, .12f, 0.2f, 2.1f, rgb(120, 86, 74), .86f);
+                drawArc(.90f, .11f, 3.4f, 1.9f, rgb(96, 66, 58), .82f);
+                drawArc(.98f, .048f, 0.4f, 1.9f, ink, .88f);
+                drawArc(.99f, .042f, 3.6f, 1.65f, ink, .84f);
+                return base;
+            } else {
+                if (ly < -.18f) return base;
+                float aa = .018f;
+                float t2 = theta + a2;
+                float b1 = ribbon(t2, .042f, 0.4f, 1.35f);
+                float b2 = ribbon(t2, .032f, 3.5f, 1.15f);
+                float b3 = ribbon(t2, .028f, 2.2f, 1.10f);
+                if (b1 > 0.f) base = mix(base, rgb(255, 252, 248), S(b1 + aa, b1 - aa, fabsf(r - 1.07f)) * .86f * opacity);
+                if (b2 > 0.f) base = mix(base, rgb(255, 252, 248), S(b2 + aa, b2 - aa, fabsf(r - 1.13f)) * .78f * opacity);
+                if (b3 > 0.f) base = mix(base, ink, S(b3 + aa, b3 - aa, fabsf(r - 1.02f)) * .52f * opacity);
+                return base;
+            }
+        });
+    }
+
+    // Soft small rounded crumbs fluttering down after each bite (potato chip / daifuku / dango).
     void crumbs(const Pose& p) {
         if (p.crumbsT < -.02f || p.crumbsT > 1.04f) return;
         for (int i = 0; i < 5; ++i) {
             float t = (p.crumbsT - .052f * i) / .78f;
             if (t <= 0.f || t >= 1.f) continue;
             float side = ((i + p.chipIdx) % 2 ? 1.f : -1.f);
-            float x = 597.f + p.dx + side * (28.f + (64.f + 15.f * i) * t);
-            float y = 662.f + p.dy - (96.f + 18.f * i) * t + 320.f * t * t;
+            float x = p.crumbOriginX + p.dx * (p.crumbKind == 0 ? 1.f : 0.f) + side * (28.f + (64.f + 15.f * i) * t);
+            float y = p.crumbOriginY + p.dy * (p.crumbKind == 0 ? 1.f : 0.f) - (96.f + 18.f * i) * t + 320.f * t * t;
             float r = (6.f + 1.4f * (i % 3)) * (1.f - S(.48f, 1.f, t));
             float alpha = S(0.f, .12f, t) * S(1.f, .52f, t);
             box(x, y, 16.f, 16.f, [&](V d, float u, float v) {
@@ -566,9 +1568,62 @@ struct Canvas {
                 float dist = sqrtf(sq(u * .95f) + sq(v * 1.15f)) / max(.5f, r * wobble);
                 float aa = step / max(1.f, r);
                 if (dist > 1.f + aa) return d;
-                V fleck = mix(rgb(252, 206, 86), rgb(206, 128, 36), S(-.3f, .7f, v / max(1.f, r)));
+                V fleck;
+                if (p.crumbKind == 1) {
+                    fleck = (i % 2) ? rgb(252, 232, 236) : rgb(246, 152, 162);
+                } else if (p.crumbKind == 2) {
+                    fleck = (i % 3 == 0) ? rgb(248, 166, 182) : (i % 3 == 1 ? rgb(252, 246, 232) : rgb(164, 206, 132));
+                } else {
+                    fleck = mix(rgb(252, 206, 86), rgb(206, 128, 36), S(-.3f, .7f, v / max(1.f, r)));
+                }
                 return mix(d, fleck, alpha * S(1.f + aa, 1.f - aa, dist));
             });
+        }
+    }
+
+    void paintPose(const Pixel* src, const Pose& p) {
+        if (p.runMode > 0) {
+            memset(dst, 0, size_t(w) * size_t(h) * sizeof(Pixel));
+            if (p.runMode == 1) runFeet(p);
+            else whirlwindWheel(p, false);
+        }
+        body(src, p);
+        if (p.runMode == 2) {
+            whirlwindWheel(p, true);
+        }
+
+        if (p.actionId == ACT_E03) {
+            if (p.bagAlpha > .005f || p.leftActive > 0.f || p.rightActive > 0.f) {
+                packetBack(p);
+                if (p.emerge < .92f) {
+                    crisp(p.chip, p.chipAngle, p.chipSize, p.bitten);
+                    plushArm(src, p, true);
+                }
+                packetFront(p);
+                if (p.emerge >= .92f) {
+                    crisp(p.chip, p.chipAngle, p.chipSize, p.bitten);
+                    plushArm(src, p, true);
+                }
+                plushArm(src, p, false);
+                crumbs(p);
+            }
+            return;
+        }
+
+        if (p.leftActive > .005f) {
+            plushArm(src, p, true);
+        }
+        if (p.rightActive > .005f) {
+            plushArm(src, p, false);
+        }
+        if (p.daifukuAlpha > .01f) {
+            daifuku(p.daifuku, p.daifukuAngle, p.daifukuScale, p.daifukuAlpha, p.daifukuBite);
+        }
+        if (p.dangoAlpha > .01f) {
+            dango(p.dango, p.dangoAngle, p.dangoScale, p.dangoAlpha, p.dangoBite);
+        }
+        if (p.crumbsT >= -.02f && p.crumbsT <= 1.04f) {
+            crumbs(p);
         }
     }
 };
@@ -579,21 +1634,15 @@ extern "C" void render_plush(const Pixel* source, Pixel* output, int scale,
                              double seconds, double blink, double snack, int chips) {
     Pose p(source, float(seconds), float(blink), float(snack), chips);
     Canvas frame(output, scale);
-    frame.body(source, p);
-    if (p.bagAlpha > .005f || p.leftActive > 0.f || p.rightActive > 0.f) {
-        frame.packetBack(p);
-        // Layer 1 (inside bag): draw chip and left paw behind packetFront until they clear the lip.
-        if (p.emerge < .92f) {
-            frame.crisp(p.chip, p.chipAngle, p.chipSize, p.bitten);
-            frame.plushArm(source, p, true);
-        }
-        frame.packetFront(p);
-        // Layer 2 (above bag): chip and left paw clear the opening and move smoothly to the mouth.
-        if (p.emerge >= .92f) {
-            frame.crisp(p.chip, p.chipAngle, p.chipSize, p.bitten);
-            frame.plushArm(source, p, true);
-        }
-        frame.plushArm(source, p, false);
-        frame.crumbs(p);
-    }
+    frame.paintPose(source, p);
+}
+
+extern "C" void render_plush_action(const Pixel* source, Pixel* output, int scale,
+                                    double seconds, double blink,
+                                    int actionId, double progress,
+                                    double yaw, double drive, double speed, int chips) {
+    Pose p(source, float(seconds), float(blink), actionId, float(progress),
+           float(yaw), float(drive), float(speed), chips);
+    Canvas frame(output, scale);
+    frame.paintPose(source, p);
 }

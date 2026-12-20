@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QWidget, QToolButton, QPushButton, QButtonGroup,
 from actions import (CATALOG, CATEGORIES, CLICK_FURIOUS, CLICK_NORMAL,
                      CLICK_PROTEST, COUNTS, HEAD_PET, IDLE_MODES, LABELS,
                      matches_category)
+from characters import ORIGINAL, PANG
 
 
 class ActionLibrary(QWidget):
@@ -15,7 +16,7 @@ class ActionLibrary(QWidget):
         from settings_panel import label
         self.idle = idle
         self.clips = {}
-        self.loaded = False
+        self.loaded_look = None
         self.filters = QButtonGroup(self)
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
@@ -89,6 +90,10 @@ class ActionLibrary(QWidget):
         self.filter(0)
         self.refresh()
 
+    @property
+    def loaded(self):
+        return self.loaded_look is not None
+
     def _on_idle_mode_changed(self, index):
         mode = self.idle_picker.itemData(index)
         if mode and mode != self.idle.actions.idle_mode:
@@ -126,30 +131,47 @@ class ActionLibrary(QWidget):
         # On a cold switch from Phoebe, the worker is still reading A01.
         # Delay the first PNG/WebP thumbnail pass until Idle.finish signals
         # completion. Concurrent plugin discovery can deadlock on the GIL.
-        if self.isVisible() and a.uses_outfit and not a.job and not self.loaded:
-            clips = self.idle.actions
-            for key, card in self.clips.items():
-                pix = self.idle.original
-                i = CATALOG[key][2]
-                try:
-                    pix = clips.frame_pixmap(key, i)
-                except (OSError, ValueError, TypeError, KeyError, IndexError):
-                    pass
-                thumb = pix.scaled(176, 188, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-                thumb.setDevicePixelRatio(2)
-                card.setIcon(QIcon(thumb))
-            self.loaded = True
+        target_look = PANG if a.is_pang else (ORIGINAL if a.uses_outfit else None)
+        if self.isVisible() and target_look is not None and not a.job and self.loaded_look != target_look:
+            if target_look == PANG:
+                plush = a.plush or a.ensure_plush()
+                if plush is not None:
+                    for key, card in self.clips.items():
+                        pix = a.still
+                        try:
+                            pix = plush.thumbnail(key)
+                        except (OSError, ValueError, TypeError, KeyError, IndexError):
+                            pass
+                        thumb = pix.scaled(176, 188, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                        thumb.setDevicePixelRatio(2)
+                        card.setIcon(QIcon(thumb))
+                    self.loaded_look = PANG
+            else:
+                clips = self.idle.actions
+                for key, card in self.clips.items():
+                    pix = self.idle.original
+                    i = CATALOG[key][2]
+                    try:
+                        pix = clips.frame_pixmap(key, i)
+                    except (OSError, ValueError, TypeError, KeyError, IndexError):
+                        pass
+                    thumb = pix.scaled(176, 188, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                    thumb.setDevicePixelRatio(2)
+                    card.setIcon(QIcon(thumb))
+                self.loaded_look = ORIGINAL
         ready = a.actions.playable()
-        self.idle_picker.setEnabled(a.uses_outfit and not a.job)
+        self.idle_picker.setEnabled(a.is_nuonuo and not a.job and (a.uses_outfit or not a.plush_failed))
         current = a.actions.active
         for key, card in self.clips.items():
             card.setEnabled(ready)
             card.setChecked(ready and key == current)
         if a.job:
             text = '正在读取资源…'
-        elif not a.uses_outfit:
-            text = '切回弗糯糯原版后即可使用动作库。'
-        elif a.key != 'red' or not a.enabled or a.failed:
+        elif not a.is_nuonuo:
+            text = '切回弗糯糯后即可使用动作库。'
+        elif a.is_pang and a.plush_failed:
+            text = '胖糯糯动态不可用，当前仅展示静态图。'
+        elif a.uses_outfit and (a.key != 'red' or not a.enabled or a.failed):
             text = '在「装扮管理」中选择初始红衣并开启待机动画，即可播放。'
         elif not a.pet.isVisible():
             text = '请先显示桌宠。'

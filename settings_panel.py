@@ -328,6 +328,11 @@ class Panel(QWidget):
         else:
             box.addWidget(label('未配置动作资源。', 'muted'))
 
+    def _pang_status_label(self):
+        from actions import LABELS
+        active = self.pet.idle.actions.active
+        return LABELS.get(active, active) if active else '自然待机'
+
     def switch_section(self):
         self.outfit_section = 1-self.outfit_section
         self.sync_character()
@@ -357,20 +362,20 @@ class Panel(QWidget):
         self.look_row.setVisible(idle.is_nuonuo)
         for key, choice in {**self.character_buttons, **self.look_buttons}.items():
             choice.setEnabled(not busy and (key in (NUONUO, ORIGINAL) or key in self.portraits))
-        self.run_row.setVisible(idle.uses_outfit)
+        self.run_row.setVisible(idle.is_nuonuo)
         self.section_button.setVisible(idle.uses_outfit)
-        if idle.uses_outfit:
-            n = self.outfit_section
+        if idle.is_nuonuo:
+            n = self.outfit_section if idle.uses_outfit else 0
             self.section_title.setText(('动作库','装扮管理')[n])
             self.section_button.setText(('装扮管理','返回动作库')[n])
             self.sections.setCurrentIndex(n)
+            self.character_note.setText(idle.message)
+            self.character_note.setVisible(bool(idle.message))
         else:
             self.section_title.setText('装扮与动作')
-            key = PANG if idle.is_nuonuo else PHOEBE
-            self.static_portrait.setPixmap(self.portraits[key])
-            self.static_title.setText(APPEARANCES[PANG] if idle.is_nuonuo else NAMES[PHOEBE])
-            self.static_hint.setText('自然呼吸与眨眼 · 待机每隔 5 秒开吃 4–5 片薯片 · 点击有语音，按住可拖动' if idle.is_nuonuo else
-                                     '静态形象 · 暂无动作和语音')
+            self.static_portrait.setPixmap(self.portraits[PHOEBE])
+            self.static_title.setText(NAMES[PHOEBE])
+            self.static_hint.setText('静态形象 · 暂无动作和语音')
             self.sections.setCurrentWidget(self.static_page)
             self.character_note.setText(idle.message)
             self.character_note.setVisible(bool(idle.message))
@@ -490,8 +495,8 @@ class Panel(QWidget):
             self.hint.setText(hint if perf.saved else '保存失败，当前模式仅本次有效。')
         self.status.setText('已暂停' if not p.isVisible() else
                             '贴边嵌入' if p.dock.docked else
-                            f"胖糯糯 · {'吃薯片' if p.idle.plush.timeline.eating else '自然待机'} · {perf.idle_rate(p.idle.active_fps())} fps" if p.idle and p.idle.plush_running() else
                             '拖动 · 侧身跟跑' if p.idle and p.idle.actions.run.gait else
+                            f"胖糯糯 · {self._pang_status_label()} · {perf.idle_rate(p.idle.active_fps())} fps" if p.idle and p.idle.plush_running() else
                             f"{p.idle.actions.active or p.idle.meta['action']} · 待机 {perf.idle_rate(p.idle.meta['fps'])} fps" if p.idle and p.idle.frames and p.idle.enabled else '静态显示')
         self.scale.sync(p.settings.scale)
         self.opacity.sync(p.settings.opacity)

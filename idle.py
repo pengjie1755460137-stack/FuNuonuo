@@ -129,13 +129,17 @@ class Idle(QObject):
     def note_interaction(self):
         if self.is_pang and self.plush and not self.plush_failed:
             self.plush.timeline.defer(self.clock.nsecsElapsed() / 1_000_000_000)
+            if not self.actions.active:
+                self.actions.defer(max(0, self.slot) - self.actions.origin)
 
     def cancel_plush_snack(self):
         if self.is_pang and self.plush and not self.plush_failed:
             was_eating = self.plush_eating
             self.plush.timeline.cancel_snack(self.clock.nsecsElapsed() / 1_000_000_000)
             self.plush_eating = False
-            if was_eating:
+            if self.actions.active == 'E03':
+                self.actions.cancel()
+            elif was_eating:
                 self.changed.emit()
 
     @cached_property
@@ -352,6 +356,7 @@ class Idle(QObject):
                 self.pet.update()
                 return
             plush.reset()
+            self.actions.reset()
             self.plush_eating = False
             self.slot = -1
             self.pet.last_painted = None
@@ -444,25 +449,21 @@ class Idle(QObject):
         if self.is_pang:
             if not self.plush or self.plush_failed:
                 return
+            if self.actions.run.gait:
+                self.actions.run.tick()
+                return
             import pang_motion
             elapsed = self.clock.nsecsElapsed()
-            now = elapsed / 1_000_000_000
             fps = pang_motion.FPS
             slot = elapsed * fps // 1_000_000_000
             if slot != self.slot:
                 self.slot = slot
                 p = self.pet
                 docked = bool(getattr(p, 'dock', None) and p.dock.active)
-                if docked and self.plush_eating:
-                    self.plush.timeline.cancel_snack(now)
-                busy = (p.offset is not None or p.feedback.state != 'idle'
-                        or p.menu.isVisible() or docked)
-                pix, eating = self.plush.step(now, busy=busy, large=p.width() > 220)
-                p.picture = pix
+                if docked and (self.plush_eating or self.actions.active == 'E03'):
+                    self.cancel_plush_snack()
+                p.picture = self.actions.picture(slot)
                 p.update()
-                if eating != self.plush_eating:
-                    self.plush_eating = eating
-                    self.changed.emit()
             target = self.pet.performance.target(fps)
             period = elapsed * target // 1_000_000_000
             delay = (period + 1) * 1_000_000_000 // target - self.clock.nsecsElapsed()

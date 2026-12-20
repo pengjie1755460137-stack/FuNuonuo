@@ -144,11 +144,36 @@ class PangRenderTests(unittest.TestCase):
         im3 = self.plush.frame(6.5, 0.0, pang_motion.INTRO + 2 * pang_motion.CHIP_DUR + 1.50, large=False, chips=4).toImage()
         self.assertNotEqual(im1.bits().tobytes(), im3.bits().tobytes())
 
-
-    def test_four_chips_are_genuinely_varied(self):
-        im1 = self.plush.frame(6.5, 0.0, pang_motion.INTRO + 1.50, large=False, chips=4).toImage()
-        im3 = self.plush.frame(6.5, 0.0, pang_motion.INTRO + 2 * pang_motion.CHIP_DUR + 1.50, large=False, chips=4).toImage()
-        self.assertNotEqual(im1.bits().tobytes(), im3.bits().tobytes())
+    def test_all_21_actions_render_distinct_with_planted_feet_and_headroom(self):
+        rest_bytes = self.plush.render_action(0.4, 0.0, 'A01', large=False).toImage().bits().tobytes()
+        grounded = ('E01', 'E02', 'I05', 'I02', 'I01', 'I04',
+                    'A02', 'A06', 'A07', 'A08', 'A10', 'A05', 'A11')
+        seen = {}
+        for key in grounded:
+            peak = pang_motion.THUMB_POSE[key]
+            im_large = self.plush.render_action(0.4, 0.0, key, progress=peak, large=True).toImage()
+            for x in (265, 472):
+                foot = max(y for y in range(im_large.height()) if im_large.pixelColor(x, y).alpha() > 127)
+                self.assertEqual(foot, 739, (key, x, foot))
+            raw = self.plush.render_action(0.4, 0.0, key, progress=peak, large=False).toImage().bits().tobytes()
+            self.assertNotEqual(raw, rest_bytes, key)
+            self.assertNotIn(raw, seen.values(), key)
+            seen[key] = raw
+        # A03b seamless pendulum loop + A09/A03a headroom
+        a0 = self.plush.render_action(0.4, 0.0, 'A03b', progress=0.0, large=True).toImage().bits().tobytes()
+        a1 = self.plush.render_action(0.4, 0.0, 'A03b', progress=1.0, large=True).toImage().bits().tobytes()
+        self.assertEqual(a0, a1)
+        for key, prog in (('A09', 0.38), ('A03a', 1.0), ('A03b', 0.0)):
+            im = self.plush.render_action(0.4, 0.0, key, progress=prog, large=True).toImage()
+            top = min(y for y in range(im.height()) if any(im.pixelColor(x, y).alpha() > 16 for x in range(100, 640)))
+            self.assertGreaterEqual(top, 10, (key, prog, top))
+        # R01 / R02 both directions render distinctly from rest and each other
+        r01_l = self.plush.render_action(0.4, 0.0, 'R01', 0.25, -1.0, 1.0, 0.8, large=False).toImage().bits().tobytes()
+        r01_r = self.plush.render_action(0.4, 0.0, 'R01', 0.25, 1.0, 1.0, 0.8, large=False).toImage().bits().tobytes()
+        r02_r = self.plush.render_action(0.4, 0.0, 'R02', 0.25, 1.0, 1.0, 1.0, large=False).toImage().bits().tobytes()
+        self.assertNotEqual(r01_l, r01_r)
+        self.assertNotEqual(r01_r, r02_r)
+        self.assertNotEqual(r02_r, rest_bytes)
 
 
 @unittest.skipUnless(characters.PANG_ART.exists() and pang_motion.LIBRARY.exists()
@@ -171,20 +196,42 @@ class PangIntegrationTests(unittest.TestCase):
         p, a = self.pet, self.idle
         p.show()
         self.assertTrue(a.is_pang and a.plush_running())
+        self.assertTrue(p.motion_menu.menuAction().isVisible())
+        self.assertTrue(a.actions.playable())
         self.assertEqual(a.active_fps(), 24)
         self.assertEqual(metrics(p, mark(p))['action'], 'PANG_IDLE')
-        a.plush.timeline.pose(5.0)
-        self.assertEqual(metrics(p, mark(p))['action'], 'PANG_SNACK')
-        before = a.plush.timeline.next_action
-        pt = p.rect().center()
-        self.app.sendEvent(p, QMouseEvent(QEvent.MouseButtonPress, pt, p.mapToGlobal(pt),
-                                          Qt.LeftButton, Qt.LeftButton, Qt.NoModifier))
-        self.app.sendEvent(p, QMouseEvent(QEvent.MouseButtonRelease, pt, p.mapToGlobal(pt),
-                                          Qt.LeftButton, Qt.NoButton, Qt.NoModifier))
-        self.assertLessEqual(before, a.plush.timeline.next_action)
-        # Cancel active snack on dock.
+        self.assertTrue(a.actions.manual_play('E03'))
+        self.assertEqual(metrics(p, mark(p))['action'], 'E03')
+        self.assertTrue(a.plush_eating)
+        # Click response routing (normal / protest / furious) & head-pet A10.
+        a.actions.cancel()
+        self.assertFalse(a.plush_eating)
+        self.assertTrue(a.actions.click_response(0))
+        self.assertIn(a.actions.active, ('A02', 'A06', 'A07', 'A08', 'A09'))
+        self.assertTrue(a.actions.click_response(1))
+        self.assertEqual(a.actions.active, 'A05')
+        self.assertTrue(a.actions.click_response(3))
+        self.assertEqual(a.actions.active, 'A11')
+        self.assertTrue(a.actions.pet_head())
+        self.assertEqual(a.actions.active, 'A10')
+        # Custom idle interval & mode apply to Pang too.
+        self.assertEqual(a.actions.set_idle_interval(12), 12)
+        self.assertTrue(a.actions.set_idle_mode('I05'))
+        self.assertEqual(a.actions.active, 'I05')
+        # Lift / land and R01 / R02 drag-run work natively on Pang.
+        a.actions.lift()
+        self.assertEqual(a.actions.active, 'A03a')
+        a.actions.land()
+        self.assertEqual(a.actions.active, 'A04')
+        self.assertTrue(a.actions.manual_play('R01'))
+        self.assertIsNotNone(a.actions.run.gait)
+        self.assertFalse(a.actions.run.gait.whirlwind)
+        self.assertTrue(a.actions.manual_play('R02'))
+        self.assertTrue(a.actions.run.gait.whirlwind)
+        # Cancel active snack & run on dock.
         p.dock_to('right', animate=False)
-        self.assertFalse(a.plush.timeline.eating)
+        self.assertFalse(a.plush_eating)
+        self.assertIsNone(a.actions.run.gait)
         p.hide()
         self.assertFalse(a.timer.isActive())
         a.trim()

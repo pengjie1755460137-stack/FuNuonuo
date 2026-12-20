@@ -25,7 +25,7 @@ from idle import CACHE, Idle
 from performance import Performance
 from interaction import Feedback, PointerFilter
 
-VERSION = "0.0.41"
+VERSION = "0.0.42"
 PORTRAIT = Path(__file__).resolve().parent / "work/red/正面.png"
 
 
@@ -117,7 +117,7 @@ class Pet(QWidget):
             self.idle.actions.set_idle_interval(seconds)
 
     def sync_motion_menu(self):
-        self.motion_menu.menuAction().setVisible(not self.idle or self.idle.uses_outfit)
+        self.motion_menu.menuAction().setVisible(not self.idle or self.idle.is_nuonuo)
         enabled = bool(self.idle and self.idle.actions.playable())
         self.motion_menu.setEnabled(enabled)
         if self.idle and hasattr(self, 'idle_mode_items'):

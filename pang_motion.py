@@ -4,6 +4,7 @@ from functools import cache
 from pathlib import Path
 import random
 import sys
+import time
 
 from PySide6.QtGui import QImage, QPixmap
 
@@ -15,6 +16,52 @@ OUTRO = 1.00
 CHIP_CHOICES = (4, 5)
 ROOT = Path(__file__).resolve().parent
 LIBRARY = (ROOT if getattr(sys, 'frozen', False) else ROOT/'work')/'pang.dylib'
+
+ACTION_IDS = {
+    'A01': 0,
+    'E03': 1,
+    'E01': 2,
+    'E02': 3,
+    'I05': 4,
+    'I02': 5,
+    'I01': 6,
+    'I04': 7,
+    'A02': 8,
+    'A06': 9,
+    'A07': 10,
+    'A08': 11,
+    'A09': 12,
+    'A10': 13,
+    'A05': 14,
+    'A11': 15,
+    'A03a': 16,
+    'A03b': 17,
+    'A04': 18,
+    'R01': 19,
+    'R02': 20,
+}
+
+# Representative progress (or snack seconds for E03) for action-library thumbnails.
+THUMB_POSE = {
+    'E03': INTRO + 1.50,
+    'E01': 0.45,
+    'I05': 0.42,
+    'I02': 0.25,
+    'I01': 0.50,
+    'I04': 0.58,
+    'A02': 0.42,
+    'A06': 0.45,
+    'A07': 0.42,
+    'A08': 0.48,
+    'A09': 0.34,
+    'A05': 0.42,
+    'A11': 0.42,
+    'A10': 0.42,
+    'E02': 0.22,
+}
+
+# Actions that close or squint the eyes naturally — suppress idle blinks during them.
+BLINK_SUPPRESSED = frozenset({'E03', 'E01', 'E02', 'I05', 'I04', 'A06', 'A07', 'A09', 'A10', 'A03a', 'A03b'})
 
 
 def session_length(chips):
@@ -28,6 +75,15 @@ SNACK_LENGTH = session_length(4)
 def renderer():
     fn = c.CDLL(str(LIBRARY)).render_plush
     fn.argtypes = (c.c_void_p, c.c_void_p, c.c_int, c.c_double, c.c_double, c.c_double, c.c_int)
+    fn.restype = None
+    return fn
+
+
+@cache
+def action_renderer():
+    fn = c.CDLL(str(LIBRARY)).render_plush_action
+    fn.argtypes = (c.c_void_p, c.c_void_p, c.c_int, c.c_double, c.c_double,
+                   c.c_int, c.c_double, c.c_double, c.c_double, c.c_double, c.c_int)
     fn.restype = None
     return fn
 
@@ -99,7 +155,11 @@ class Timeline:
 class Plush:
     def __init__(self, portrait):
         self.draw = renderer()
+        self.draw_action = action_renderer()
         self.timeline = Timeline()
+        self._epoch = time.monotonic()
+        self._blink_at = self.timeline.blink_at
+        self._thumbs = {}
         self.source = portrait.toImage().convertToFormat(QImage.Format_RGBA8888_Premultiplied)
         if (self.source.width(), self.source.height(), self.source.bytesPerLine()) != (736, 800, 2944):
             raise ValueError('unexpected plush portrait dimensions')
@@ -111,6 +171,21 @@ class Plush:
 
     def reset(self):
         self.timeline.reset()
+        self._epoch = time.monotonic()
+        self._blink_at = random.uniform(2.2, 4.1)
+
+    def continuous_time(self):
+        return max(0.0, time.monotonic() - self._epoch)
+
+    def next_blink(self, now, suppress=False):
+        if suppress:
+            if self._blink_at <= now + 0.5:
+                self._blink_at = now + random.uniform(1.8, 3.6)
+            return 0.0
+        if now - self._blink_at > .30:
+            self._blink_at = now + random.uniform(3.1, 6.2)
+        dt = now - self._blink_at
+        return smooth(dt / .105) * smooth((.30 - dt) / .15)
 
     def frame(self, time, blink, snack, large=False, chips=4):
         scale = 1 if large else 2
@@ -118,6 +193,33 @@ class Plush:
         ptr = self._large_ptr if large else self._small_ptr
         self.draw(self.pixels, ptr, scale, time, blink, snack, int(chips))
         return QPixmap.fromImage(image)
+
+    def render_action(self, seconds, blink, key, progress=0.0, yaw=0.0, drive=0.0,
+                      speed=0.0, large=False, chips=4):
+        scale = 1 if large else 2
+        image = self._large if large else self._small
+        ptr = self._large_ptr if large else self._small_ptr
+        act_id = ACTION_IDS.get(key, 0)
+        self.draw_action(self.pixels, ptr, scale, float(seconds), float(blink),
+                         int(act_id), float(progress), float(yaw), float(drive),
+                         float(speed), int(chips))
+        return QPixmap.fromImage(image)
+
+    def render_run(self, gait, large=False):
+        key = 'R02' if gait.whirlwind else 'R01'
+        now = self.continuous_time()
+        drive = smooth(gait.drive)
+        return self.render_action(now, 0.0, key, progress=gait.phase,
+                                  yaw=gait.yaw, drive=drive, speed=gait.speed,
+                                  large=large)
+
+    def thumbnail(self, key):
+        pix = self._thumbs.get(key)
+        if pix is None:
+            progress = THUMB_POSE.get(key, 0.45)
+            pix = self.render_action(0.4, 0.0, key, progress=progress, large=False, chips=4)
+            self._thumbs[key] = pix
+        return pix
 
     def step(self, now, busy=False, large=False):
         blink, snack = self.timeline.pose(now, busy=busy)

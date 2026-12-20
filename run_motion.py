@@ -203,6 +203,8 @@ class DragRun:
         return self.idle.pet.performance.target(60 if sprint else 48)
 
     def prepare(self, actions):
+        if getattr(self.idle, 'is_pang', False):
+            return bool(self.idle.plush and not self.idle.plush_failed)
         if self.failed or self.rigs:
             return bool(self.rigs)
         try:
@@ -233,7 +235,7 @@ class DragRun:
         style = RUN_MODES.get(manual_key, a.pet.settings.whirlwind)
         self.gait = Gait(1 if dx > 0 else -1, now, style)
         a.pet.feedback.enter('idle')
-        a.pet.picture = self.frame(a.frames[0], a.pet.height())
+        a.pet.picture = self.frame(actions._rest_picture(), a.pet.height())
         a.pet.update()
         a.timer.start(round(1000/a.pet.performance.target(48)))
         a.changed.emit()
@@ -270,6 +272,11 @@ class DragRun:
 
     def frame(self, front, height):
         g = self.gait
+        if getattr(self.idle, 'is_pang', False):
+            plush = getattr(self.idle, 'plush', None)
+            if plush and not getattr(self.idle, 'plush_failed', False):
+                return plush.render_run(g, large=height > 220)
+            return front
         if g.turn_to and g.state in ('turn', 'settle'):
             pose = self.turning_frame(g)
             if pose is not None:
@@ -330,7 +337,7 @@ class DragRun:
             idle.begin()
             return
         if g.state != 'hold' or previous != 'hold':
-            idle.pet.picture = self.frame(idle.frames[0], idle.pet.height())
+            idle.pet.picture = self.frame(idle.actions._rest_picture(), idle.pet.height())
             idle.slot += 1
             idle.pet.update()
         fps = self.rate()

@@ -113,8 +113,9 @@ def start(pet, folder):
         yield 160
         report['pang'] = (a.is_nuonuo and a.is_pang and a.appearance == appearance(a.library.root) == PANG
                           and pet.pos() == before and a.still is a.pang and a.plush_running()
-                          and pet.panel.static_page.isVisible()
-                          and set(people) == {NUONUO, PHOEBE} and not pet.motion_menu.menuAction().isVisible())
+                          and pet.panel.library.isVisible() and pet.panel.library.loaded_look == PANG
+                          and not pet.panel.run_row.isHidden() and not pet.panel.section_button.isVisible()
+                          and set(people) == {NUONUO, PHOEBE} and pet.motion_menu.menuAction().isVisible())
         report['pang_alpha'] = pet.pointer.hit(point) and not pet.pointer.hit(QPoint(2, 2))
         pet.panel.grab().save(str(folder/'pang-settings.png'))
         pet.grab().save(str(folder/'pang-desktop.png'))
@@ -127,25 +128,31 @@ def start(pet, folder):
         send(QEvent.MouseButtonPress)
         send(QEvent.MouseButtonRelease)
         yield 85
-        report['pang_tap'] = pet.voice.count == 1 and pet.feedback.state == 'tap' and a.plush_running()
+        report['pang_tap'] = (pet.voice.count == 1 and pet.feedback.state == 'tap'
+                              and a.plush_running() and a.actions.active in ('A02', 'A06', 'A07', 'A08', 'A09'))
         pet.grab().save(str(folder/'pang-tap.png'))
         yield 850
+        a.actions.cancel()
         send(QEvent.MouseButtonPress)
         send(QEvent.MouseMove, QPoint(-28, -8))
         yield 120
         report['pang_move'] = (pet.pos() == before-QPoint(28,8) and a.still is a.pang
-                               and a.plush_running() and not a.actions.run.gait)
+                               and a.plush_running() and a.actions.run.gait is not None)
         send(QEvent.MouseButtonRelease)
         yield 400
-        report['pang_no_clips'] = not (a.actions.active or a.frames
-                                       or a.ready.isActive() or a.job or a.actions.manual_play('R02'))
+        a.actions.cancel()
+        report['pang_actions'] = (a.actions.manual_play('A02') and a.actions.active == 'A02'
+                                  and a.actions.manual_play('E03') and a.actions.active == 'E03' and a.plush_eating
+                                  and a.actions.manual_play('R02') and a.actions.run.gait is not None
+                                  and a.actions.run.gait.whirlwind)
+        a.actions.cancel()
         fresh = type(pet)(idle_folder=a.library.builtin, resource_root=a.library.root)
         fresh.show()
         fresh.open_panel(2)
         yield 150
         report['pang_reopen'] = (fresh.idle.still is fresh.idle.pang and fresh.idle.plush_running()
                                  and fresh.panel.look_buttons[PANG].isChecked()
-                                 and not fresh.panel.library.loaded and not fresh.idle.job)
+                                 and fresh.panel.library.loaded_look == PANG and not fresh.idle.job)
         fresh.panel.close()
         fresh.hide()
         fresh.deleteLater()

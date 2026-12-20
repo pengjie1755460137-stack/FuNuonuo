@@ -129,8 +129,13 @@ def metrics(pet, previous):
     dt = max(now - previous[0], 0.001)
     idle = pet.idle
     if idle.is_pang and idle.plush and not idle.plush_failed:
-        action = 'PANG_SNACK' if idle.plush.timeline.eating else 'PANG_IDLE'
-        fps = idle.active_fps()
+        gait = idle.actions.run.gait
+        if gait:
+            action = gait.state
+            fps = 0 if gait.state == 'hold' else idle.actions.run.rate()
+        else:
+            action = idle.actions.active or ('PANG_SNACK' if idle.plush.timeline.eating else 'PANG_IDLE')
+            fps = idle.active_fps()
     else:
         gait = idle.actions.run.gait
         action = gait.state if gait else idle.actions.active or pet.feedback.state
