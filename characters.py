@@ -39,10 +39,10 @@ def remember_appearance(root, value):
 def pang_portrait():
     """Place the transparent plush on the red portrait's canvas and contact line."""
     front = QImageReader(str(PANG_ART)).read()
-    if front.size() != QSize(1179, 1334) or not front.hasAlphaChannel():
+    if front.width() not in (1179, 1280) or front.height() != 1334 or not front.hasAlphaChannel():
         return QPixmap()
     # The solid silhouette spans y=24..1323. At 705 pixels the head and
-    # feet align with y=54 and y=741, leaving room for tap feedback.
+    # feet align with y=53 and y=739, leaving room for tap feedback.
     sprite = front.scaledToHeight(705, Qt.SmoothTransformation)
     canvas = QPixmap(736, 800)
     canvas.fill(Qt.transparent)

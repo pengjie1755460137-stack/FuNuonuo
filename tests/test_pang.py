@@ -138,6 +138,11 @@ class PangRenderTests(unittest.TestCase):
                 ix, iy = to_xy(sx, 616)
                 ic = im.pixelColor(ix, iy)
                 self.assertLess(ic.blue() - ic.red(), 10, (sec, sx, ic.getRgb()))
+            # Guard lower blue iris range of the 3D plush portrait (y=642).
+            for sx in (340, 380, 420, 745, 785, 825):
+                ix, iy = to_xy(sx, 642)
+                ic = im.pixelColor(ix, iy)
+                self.assertLess(ic.blue() - ic.red(), 10, (sec, sx, 642, ic.getRgb()))
 
     def test_four_chips_are_genuinely_varied(self):
         im1 = self.plush.frame(6.5, 0.0, pang_motion.INTRO + 1.50, large=False, chips=4).toImage()

@@ -27,7 +27,7 @@ from idle import CACHE, Idle
 from performance import Performance
 from interaction import Feedback, PointerFilter
 
-VERSION = "0.0.43"
+VERSION = "0.0.44"
 PORTRAIT = Path(__file__).resolve().parent / "work/red/正面.png"
 
 
