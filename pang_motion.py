@@ -88,6 +88,15 @@ def action_renderer():
     return fn
 
 
+@cache
+def action_renderer_v2():
+    fn = c.CDLL(str(LIBRARY)).render_plush_action_v2
+    fn.argtypes = (c.c_void_p, c.c_void_p, c.c_void_p, c.c_int, c.c_double, c.c_double,
+                   c.c_int, c.c_double, c.c_double, c.c_double, c.c_double, c.c_int)
+    fn.restype = None
+    return fn
+
+
 def smooth(x):
     u = max(0., min(x, 1.))
     return u*u*(3-2*u)
@@ -153,9 +162,10 @@ class Timeline:
 
 
 class Plush:
-    def __init__(self, portrait):
+    def __init__(self, portrait, side_portrait=None):
         self.draw = renderer()
         self.draw_action = action_renderer()
+        self.draw_action_v2 = action_renderer_v2()
         self.timeline = Timeline()
         self._epoch = time.monotonic()
         self._blink_at = self.timeline.blink_at
@@ -164,6 +174,19 @@ class Plush:
         if (self.source.width(), self.source.height(), self.source.bytesPerLine()) != (736, 800, 2944):
             raise ValueError('unexpected plush portrait dimensions')
         self.pixels = c.addressof(c.c_char.from_buffer(self.source.bits()))
+        self.side_source = None
+        self.side_pixels = 0
+        if side_portrait is None:
+            try:
+                import characters
+                side_portrait = characters.pang_side_portrait()
+            except Exception:
+                side_portrait = None
+        if side_portrait is not None and not side_portrait.isNull():
+            sim = side_portrait.toImage().convertToFormat(QImage.Format_RGBA8888_Premultiplied)
+            if (sim.width(), sim.height(), sim.bytesPerLine()) == (736, 800, 2944):
+                self.side_source = sim
+                self.side_pixels = c.addressof(c.c_char.from_buffer(self.side_source.bits()))
         self._small = QImage(368, 400, self.source.format())
         self._large = QImage(736, 800, self.source.format())
         self._small_ptr = c.addressof(c.c_char.from_buffer(self._small.bits()))
@@ -200,9 +223,9 @@ class Plush:
         image = self._large if large else self._small
         ptr = self._large_ptr if large else self._small_ptr
         act_id = ACTION_IDS.get(key, 0)
-        self.draw_action(self.pixels, ptr, scale, float(seconds), float(blink),
-                         int(act_id), float(progress), float(yaw), float(drive),
-                         float(speed), int(chips))
+        self.draw_action_v2(self.pixels, self.side_pixels, ptr, scale, float(seconds), float(blink),
+                            int(act_id), float(progress), float(yaw), float(drive),
+                            float(speed), int(chips))
         return QPixmap.fromImage(image)
 
     def render_run(self, gait, large=False):

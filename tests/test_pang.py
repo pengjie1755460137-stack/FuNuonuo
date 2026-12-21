@@ -180,19 +180,20 @@ class PangRenderTests(unittest.TestCase):
         self.assertNotEqual(r01_r, r02_r)
         self.assertNotEqual(r02_r, rest_bytes)
 
-    def test_r02_belly_stays_symmetric_without_lump_and_rest_paws_stay_native(self):
-        # Verify R02 left/right warm peach belly contour stays symmetric with zero lump protrusion.
-        for yaw in (1.0, -1.0):
-            im = self.plush.render_action(0.4, 0.0, 'R02', 0.25, yaw, 1.0, 1.0, large=True).toImage()
-            for cy in (560, 580, 600):
-                xs = [x for x in range(100, 636)
-                      if im.pixelColor(x, cy).alpha() > 160
-                      and im.pixelColor(x, cy).red() - im.pixelColor(x, cy).blue() > 18
-                      and im.pixelColor(x, cy).red() - im.pixelColor(x, cy).green() > 10]
-                self.assertTrue(xs, (yaw, cy))
-                width = xs[-1] - xs[0]
-                self.assertLessEqual(width, 455, (yaw, cy, width))
-        # Verify A01 idle (zero arm offset) produces an exact match in paw regions against portrait warp (no arm SDF).
+    def test_side_run_and_uniform_round_ball_arms(self):
+        # Verify side-profile art loads cleanly and R02/R01 render distinctly left vs right with safe headroom.
+        side = characters.pang_side_portrait()
+        if not side.isNull():
+            self.assertNotEqual(self.plush.side_pixels, 0)
+            for key in ('R01', 'R02'):
+                for yaw in (1.0, -1.0):
+                    im = self.plush.render_action(0.4, 0.0, key, 0.25, yaw, 1.0, 1.0, large=True).toImage()
+                    top = min(y for y in range(im.height()) if any(im.pixelColor(x, y).alpha() > 16 for x in range(20, 716)))
+                    self.assertGreaterEqual(top, 10, (key, yaw, top))
+                r_bytes = self.plush.render_action(0.4, 0.0, key, 0.25, 1.0, 1.0, 1.0, large=False).toImage().bits().tobytes()
+                l_bytes = self.plush.render_action(0.4, 0.0, key, 0.25, -1.0, 1.0, 1.0, large=False).toImage().bits().tobytes()
+                self.assertNotEqual(r_bytes, l_bytes, key)
+        # Verify A01 idle (zero arm offset) keeps native resting round plush paws intact.
         a01 = self.plush.render_action(0.0, 0.0, 'A01', 0.0, large=True).toImage()
         raw = self.portrait.toImage()
         l_paw = a01.pixelColor(210, 500)

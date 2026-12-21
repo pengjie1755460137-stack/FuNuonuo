@@ -344,7 +344,7 @@ struct Pose {
         left = blend(left, {494.f + dx * .35f, 732.f + dy * .35f}, into);
         leftShoulder = restL;
         leftElbow = -18.f * reach - 24.f * max(bring, into);
-        leftPawScale = mix(1.f, .94f, max(reach, max(bring, into)));
+        leftPawScale = 1.f;
 
         Point chipInBag = {lipCenter.x + 8.f, lipCenter.y + 44.f + deepDip * .6f};
         Point chipRise = {lipCenter.x - 8.f, lipCenter.y - 56.f};
@@ -493,10 +493,10 @@ struct Pose {
 
         leftActive = S(.05f, .14f, p) * S(.96f, .86f, p);
         rightActive = 0.f; // Right paw stays native round plush lump.
-        Point lCover = {562.f + dx * .45f, 682.f + dy * .45f + 6.f * bob};
+        Point lCover = {548.f + dx * .45f, 696.f + dy * .45f + 6.f * bob};
         left = blend(restL, lCover, raise);
         leftElbow = -22.f * raise;
-        leftPawScale = mix(1.f, .96f, raise);
+        leftPawScale = 1.f;
         leftFrontOfFace = (raise > .05f);
     }
 
@@ -603,7 +603,7 @@ struct Pose {
 
         leftActive = S(.06f, .16f, p) * S(.94f, .84f, p);
         rightActive = 0.f;
-        Point lPose = {378.f, 735.f};
+        Point lPose = {346.f, 758.f};
         left = blend(restL, lPose, holdT);
         leftElbow = -18.f * holdT;
     }
@@ -624,8 +624,8 @@ struct Pose {
         mouthAmt = .95f * up;
 
         leftActive = rightActive = S(.04f, .12f, p) * S(.96f, .88f, p);
-        Point lUp = {225.f + 32.f * sway, 682.f - 22.f * sway};
-        Point rUp = {945.f + 32.f * sway, 682.f + 22.f * sway};
+        Point lUp = {218.f + 30.f * sway, 686.f - 22.f * sway};
+        Point rUp = {952.f + 30.f * sway, 686.f + 22.f * sway};
         left = blend(restL, lUp, up);
         right = blend(restR, rUp, up);
         leftElbow = -14.f * up;
@@ -1402,9 +1402,9 @@ struct Canvas {
         });
     }
 
-    // Seamless one-piece stretchy plush arm SDF:
+    // Seamless one-piece uniform round-ball width plush arm SDF:
     // At rest (len0 <= 5), renders nothing so the original round plush lump remains untouched.
-    // When moving, smoothly stretches directly out of the resting paw mound with zero double-bump or cut seam.
+    // When moving, extends at the EXACT same plump round-ball width from root to tip (zero pinch, zero stripes).
     void plushArm(const Pixel* src, const Pose& p, bool left) {
         float active = left ? p.leftActive : p.rightActive;
         if (active <= .005f) return;
@@ -1420,13 +1420,10 @@ struct Canvas {
         float elbow = (left ? p.leftElbow : p.rightElbow) * stretch;
         Point mid = blend(root, tip, .5f);
         Point ctrl = {mid.x + (-dirY) * elbow, mid.y + dirX * elbow};
-        float sc = left ? p.leftPawScale : p.rightPawScale;
 
-        float rRoot = left ? 94.f : 90.f;
-        float longAmt = S(28.f, 155.f, len0);
-        float rShaft = mix(rRoot, 64.f, stretch * longAmt);
-        float rTip = mix(rRoot, 68.f + 3.f * p.bite * (left ? 1.f : 0.f), stretch * longAmt) * sc;
-        float pad = max(rRoot, rTip) + 38.f;
+        // Constant plump width identical to the resting round plush ball.
+        const float r = left ? 91.f : 87.f;
+        const float pad = r + 38.f;
 
         float minX = min({root.x, ctrl.x, tip.x}) - pad;
         float maxX = max({root.x, ctrl.x, tip.x}) + pad;
@@ -1461,14 +1458,11 @@ struct Canvas {
                     }
                 }
                 float dx = px - bestCx, dy = py - bestCy;
-                // Organic stretch profile: resting mound radius -> slimmer mid-shaft -> cute plump paw pad.
-                float pinch = sinf(PI * bestU);
-                float r = mix(rRoot, rTip, S(0.f, 1.f, bestU)) - (rRoot - rShaft) * .54f * pinch * longAmt;
-                float qx = dx / r, qy = dy / (r * .95f);
+                float qx = dx / r, qy = dy / r;
                 float d2 = qx * qx + qy * qy;
                 if (d2 > 1.66f) return base;
 
-                float backProj = ((px - root.x) * dirX + (py - root.y) * dirY) / max(1.f, rRoot);
+                float backProj = ((px - root.x) * dirX + (py - root.y) * dirY) / r;
                 // Cast soft shadow onto torso/face strictly under the extended forearm & tip.
                 float shadowGate = S(.26f, .70f, bestU);
                 float shadow = S(1.56f, .96f, d2) * S(-.12f, .88f, qy) * stretch * shadowGate;
@@ -1477,19 +1471,20 @@ struct Canvas {
                 float dist = sqrtf(d2);
                 if (dist > 1.f + aa) return base;
 
-                // Soft matte velvet plush lighting matched 1:1 to C's top-right studio key light.
+                // True 2D plush fur nap sampled in canvas coordinates (eliminates parallel stripes).
                 float z = sqrtf(max(0.f, 1.f - min(1.f, d2)));
                 float rootSoft = S(.12f, .52f, bestU);
                 float shade = (8.f * z - 14.f * qy + 6.f * qx - 16.f * sq(1.f - z)) * mix(.52f, 1.f, rootSoft);
-                V nap = at(src, 588.f + dx * .75f, 1040.f + dy * .75f);
+                V nap = at(src, 588.f + clamp((px - root.x) * .55f, -180.f, 180.f),
+                           1040.f + clamp((py - root.y) * .55f, -150.f, 150.f));
                 V pawBase = pawBase0 + V{1, 1, 1, 0} * (nap.x - 226.f) * .58f;
                 V col = light(pawBase, shade);
-                float rimMask = S(.22f, .60f, bestU) * S(.0f, .44f, backProj);
+                float rimMask = S(.20f, .58f, bestU) * S(-.02f, .40f, backProj);
                 float rim = S(.82f, 1.f, dist) * rimMask;
                 col = mix(col, light(pawBase, -30.f), rim * .44f);
 
-                // Seamless back-hemisphere blend directly over the native round resting paw mound.
-                float rootMelt = mix(1.f, S(-.28f, .34f, backProj), S(.42f, .04f, bestU));
+                // Seamless blend directly over the native round resting paw mound.
+                float rootMelt = mix(1.f, S(-.45f, .25f, backProj), S(.35f, .02f, bestU));
                 float cov = stretch * S(1.f + aa, 1.f - aa, dist) * rootMelt;
                 return mix(base, col, cov);
             });
@@ -1626,7 +1621,183 @@ struct Canvas {
         }
     }
 
-    void paintPose(const Pixel* src, const Pose& p) {
+    // Side-profile 3/4 plush sprite renderer for R01 / R02 (flips cleanly for left-facing runs).
+    void bodySide(const Pixel* sideSrc, const Pose& p) {
+        const bool flipX = (p.runYaw < 0.f);
+        const bool whirlwind = (p.runMode == 2);
+        const float d = p.runDrive;
+        const float omega = 2.f * PI * p.runPhase;
+        const float bounce = whirlwind ? 6.f * cosf(2.f * omega) * d : 22.f * fabsf(sinf(omega)) * d;
+        const float jumpY = (whirlwind ? 22.f : 6.f) * d + bounce;
+        const float pitch = (whirlwind ? 0.055f : 0.032f) * d * (flipX ? -1.f : 1.f);
+        const float cs = cosf(-pitch), sn = sinf(-pitch);
+        const float pivotX = flipX ? (1176.f - 660.f) : 660.f;
+        const float pivotY = 1090.f;
+        const float hideAmt = whirlwind ? S(.02f, .20f, max(d, fabsf(p.runYaw) * .7f)) : S(.08f, .30f, d);
+        const float flutterAmp = (whirlwind ? 18.f : 10.f) * d;
+
+        for (int j = 0; j < h; ++j) {
+            const float wy = oy + j * step;
+            Pixel* row = dst + j * w;
+            for (int i = 0; i < w; ++i) {
+                float x = ox + i * step;
+                float y = wy + jumpY;
+
+                // Subtle whole-body agile sprint pitch around mid-belly.
+                float px = x - pivotX, py = y - pivotY;
+                float rx = pivotX + px * cs - py * sn;
+                float ry = pivotY + px * sn + py * cs;
+
+                // Map to right-facing side sprite space.
+                float sx = flipX ? (1176.f - rx) : rx;
+                float sy = ry;
+
+                // Dynamic wind flutter strictly on trailing back hair (x < 420, y = 460..1040).
+                if (flutterAmp > .1f && sx < 430.f && sy > 450.f && sy < 1060.f) {
+                    float hm = S(425.f, 220.f, sx) * S(460.f, 610.f, sy) * S(1060.f, 940.f, sy);
+                    sy += sinf(omega * (whirlwind ? 2.f : 1.f) + sx * .014f) * flutterAmp * hm;
+                    sx += cosf(omega * (whirlwind ? 2.f : 1.f) + sy * .012f) * (flutterAmp * .45f) * hm;
+                }
+
+                V c = at(sideSrc, sx, sy);
+
+                // Cleanly hide static feet below the rounded side-profile belly arc during R02 (and R01 trot).
+                if (hideAmt > .005f && sy > 1060.f) {
+                    float u = clamp((sx - 665.f) / 295.f, -1.35f, 1.35f);
+                    float bellyRim = (whirlwind ? 1172.f : 1192.f) - 46.f * u * u;
+                    // Back foot sits slightly further left (x=360..480, y=1090..1221) — mask cleanly behind belly arc.
+                    float backFoot = S(470.f, 410.f, sx) * S(1070.f, 1110.f, sy);
+                    float frontCut = S(bellyRim - 14.f, bellyRim + 14.f, sy);
+                    float hide = max(frontCut, backFoot * 0.96f) * hideAmt;
+                    if (sy > bellyRim - 12.f && sy < bellyRim + 12.f && sx > 440.f && sx < 940.f && whirlwind) {
+                        float rim = S(10.f, 2.f, fabsf(sy - bellyRim)) * hideAmt;
+                        c = mix(c, light(rgb(154, 124, 112), -18.f), rim * .28f);
+                    }
+                    c *= (1.f - hide);
+                }
+
+                V dstBg = read(row[i]);
+                float a = c.w / 255.f;
+                row[i] = pack(c + dstBg * (1.f - a));
+            }
+        }
+    }
+
+    // Animated stubby plush feet for side-profile trot (R01).
+    void runFeetSide(const Pose& p) {
+        if (p.runMode != 1) return;
+        const bool flipX = (p.runYaw < 0.f);
+        const float dir = flipX ? -1.f : 1.f;
+        const float w = 2.f * PI * p.runPhase;
+        const float d = p.runDrive;
+        const float cxBase = flipX ? (1176.f - 665.f) : 665.f;
+        const float jumpY = 6.f * d + 22.f * fabsf(sinf(w)) * d;
+        for (int pass = 0; pass < 2; ++pass) {
+            bool far = (pass == 0);
+            float ph = w + (far ? PI : 0.f);
+            float strideX = 128.f * sinf(ph) * d * dir;
+            float liftY = max(0.f, cosf(ph)) * 38.f * d;
+            float fx = cxBase + (far ? -26.f * dir : 26.f * dir) + strideX;
+            float fy = 1184.f - jumpY - liftY;
+            float angle = -cosf(ph) * .36f * d * dir;
+            float cs = cosf(angle), sn = sinf(angle);
+            box(fx, fy, 128.f, 96.f, [&](V base, float dx, float dy) {
+                float u = (dx * cs + dy * sn) / 106.f;
+                float v = (dy * cs - dx * sn) / 68.f;
+                float dist = sqrtf(sq(u) + sq(v));
+                float aa = step / 66.f;
+                if (dist > 1.f + aa) return base;
+                V col = light(p.footCol, (far ? -24.f : 8.f) + 12.f * (1.f - dist) - 10.f * v);
+                col = mix(col, light(p.footCol, -48.f), S(.84f, 1.f, dist) * .56f);
+                return mix(base, col, S(1.f + aa, 1.f - aa, dist));
+            });
+        }
+    }
+
+    // Crisp circular spinning whirlwind blur disc styled after original FuNuonuo under the side-profile belly.
+    void whirlwindWheelSide(const Pose& p, bool frontLayer) {
+        if (p.runMode != 2 || p.runDrive <= .02f) return;
+        const bool flipX = (p.runYaw < 0.f);
+        const float dirSign = flipX ? -1.f : 1.f;
+        const float w = 2.f * PI * p.runPhase;
+        const float a0 = 6.f * PI * p.runPhase * dirSign;
+        const float a1 = 4.f * PI * p.runPhase * dirSign;
+        const float a2 = 8.f * PI * p.runPhase * dirSign;
+        const float jumpY = 22.f * p.runDrive + 6.f * cosf(2.f * w) * p.runDrive;
+        const float cx = (flipX ? (1176.f - 658.f) : 658.f) + 6.f * sinf(a1);
+        const float cy = 1142.f - jumpY * .55f + 4.f * cosf(a1);
+        const float sc = .76f + .24f * S(0.f, .50f, p.runDrive);
+        const float wobble = .028f * sinf(a1 + .5f);
+        const float rx = 286.f * sc * (1.f + wobble);
+        const float ry = 196.f * sc * (1.f - wobble);
+        const float opacity = S(.02f, .38f, p.runDrive);
+        const float tilt = -dirSign * .08f;
+        const float cs = cosf(tilt), sn = sinf(tilt);
+
+        auto ribbon = [&](float ang, float thick, float start, float sweep) {
+            float dtheta = ang - start;
+            while (dtheta < 0.f) dtheta += 2.f * PI;
+            while (dtheta > 2.f * PI) dtheta -= 2.f * PI;
+            if (dtheta > sweep) return 0.f;
+            float s = dtheta / sweep;
+            return thick * sinf(PI * s) * (.32f + .68f * s);
+        };
+
+        box(cx, cy, rx * 1.32f, ry * 1.32f, [&](V base, float mx, float my) {
+            float lx = (mx * cs + my * sn) / rx;
+            float ly = (my * cs - mx * sn) / ry;
+            float r = sqrtf(lx * lx + ly * ly);
+            if (r > 1.28f) return base;
+            float theta = atan2f(ly, lx);
+
+            if (!frontLayer) {
+                // Bright creamy center fading through warm beige into rich velvety cocoa outer rim.
+                V wash = mix(rgb(254, 248, 242), rgb(228, 198, 182), S(.32f, .76f, r));
+                wash = mix(wash, rgb(124, 90, 78), S(.76f, .96f, r) * .72f);
+                float washA = S(1.03f, .86f, r) * (.58f + .36f * S(.18f, .76f, r));
+                base = mix(base, wash, washA * opacity);
+
+                float aa = .024f;
+                float t0 = theta + a0;
+                auto drawArc = [&](float f, float width, float start, float sweep, V col, float ca) {
+                    float band = ribbon(t0, width, start, sweep);
+                    if (band > 0.f) {
+                        base = mix(base, col, S(band + aa, band - aa, fabsf(r - f)) * ca * opacity);
+                    }
+                };
+                drawArc(.44f, .16f, 0.2f, 2.3f, rgb(252, 232, 220), .82f);
+                drawArc(.58f, .15f, 3.2f, 2.2f, rgb(232, 200, 182), .82f);
+                drawArc(.72f, .14f, 0.0f, 2.5f, rgb(255, 252, 248), .95f);
+                drawArc(.76f, .12f, 3.3f, 2.2f, rgb(255, 246, 240), .90f);
+                drawArc(.89f, .11f, 0.3f, 2.2f, rgb(118, 84, 72), .85f);
+                drawArc(.92f, .09f, 3.5f, 1.9f, rgb(92, 64, 56), .78f);
+                drawArc(.97f, .042f, 0.4f, 2.1f, rgb(255, 252, 248), .80f);
+                return base;
+            } else {
+                // Crisp subtle outer wind speed-arcs orbiting around the bottom/sides (matching original FuNuonuo).
+                if (ly < -.32f) return base;
+                float aa = .022f;
+                float t2 = theta + a2;
+                float b1 = ribbon(t2, .036f, 0.3f, 1.50f);
+                float b2 = ribbon(t2, .028f, 3.4f, 1.30f);
+                float b3 = ribbon(t2, .022f, 2.1f, 1.25f);
+                if (b1 > 0.f) base = mix(base, rgb(104, 74, 64), S(b1 + aa, b1 - aa, fabsf(r - 1.07f)) * .58f * opacity);
+                if (b2 > 0.f) base = mix(base, rgb(255, 252, 248), S(b2 + aa, b2 - aa, fabsf(r - 1.13f)) * .80f * opacity);
+                if (b3 > 0.f) base = mix(base, rgb(96, 68, 58), S(b3 + aa, b3 - aa, fabsf(r - 1.18f)) * .45f * opacity);
+                return base;
+            }
+        });
+    }
+
+    void paintPose(const Pixel* src, const Pixel* sideSrc, const Pose& p) {
+        if (p.runMode > 0 && sideSrc != nullptr && fabsf(p.runYaw) >= .25f) {
+            memset(dst, 0, size_t(w) * size_t(h) * sizeof(Pixel));
+            if (p.runMode == 1) runFeetSide(p);
+            else whirlwindWheelSide(p, false);
+            bodySide(sideSrc, p);
+            if (p.runMode == 2) whirlwindWheelSide(p, true);
+            return;
+        }
         if (p.runMode > 0) {
             memset(dst, 0, size_t(w) * size_t(h) * sizeof(Pixel));
             if (p.runMode == 1) runFeet(p);
@@ -1683,15 +1854,24 @@ extern "C" void render_plush(const Pixel* source, Pixel* output, int scale,
                              double seconds, double blink, double snack, int chips) {
     Pose p(source, float(seconds), float(blink), float(snack), chips);
     Canvas frame(output, scale);
-    frame.paintPose(source, p);
+    frame.paintPose(source, nullptr, p);
+}
+
+extern "C" void render_plush_action_v2(const Pixel* source, const Pixel* sideSource,
+                                       Pixel* output, int scale,
+                                       double seconds, double blink,
+                                       int actionId, double progress,
+                                       double yaw, double drive, double speed, int chips) {
+    Pose p(source, float(seconds), float(blink), actionId, float(progress),
+           float(yaw), float(drive), float(speed), chips);
+    Canvas frame(output, scale);
+    frame.paintPose(source, sideSource, p);
 }
 
 extern "C" void render_plush_action(const Pixel* source, Pixel* output, int scale,
                                     double seconds, double blink,
                                     int actionId, double progress,
                                     double yaw, double drive, double speed, int chips) {
-    Pose p(source, float(seconds), float(blink), actionId, float(progress),
-           float(yaw), float(drive), float(speed), chips);
-    Canvas frame(output, scale);
-    frame.paintPose(source, p);
+    render_plush_action_v2(source, nullptr, output, scale, seconds, blink,
+                           actionId, progress, yaw, drive, speed, chips);
 }

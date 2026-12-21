@@ -14,6 +14,7 @@ PANG = 'pang'
 APPEARANCES = {ORIGINAL: '原版', PANG: '胖糯糯'}
 SHEET = Path(__file__).resolve().parent / 'work/characters/phoebe.jpg'
 PANG_ART = SHEET.with_name('pang.png')
+PANG_SIDE_ART = SHEET.with_name('pang_side.png')
 
 
 def current(root):
@@ -36,9 +37,8 @@ def remember_appearance(root, value):
         atomic_json(root/'appearance.json', {NUONUO: value})
 
 
-def pang_portrait():
-    """Place the transparent plush on the red portrait's canvas and contact line."""
-    front = QImageReader(str(PANG_ART)).read()
+def _load_pang_canvas(path):
+    front = QImageReader(str(path)).read()
     if front.width() not in (1179, 1280) or front.height() != 1334 or not front.hasAlphaChannel():
         return QPixmap()
     # The solid silhouette spans y=24..1323. At 705 pixels the head and
@@ -49,6 +49,18 @@ def pang_portrait():
     with QPainter(canvas) as painter:
         painter.drawImage((canvas.width()-sprite.width())//2, 41, sprite)
     return canvas
+
+
+def pang_portrait():
+    """Place the transparent plush on the red portrait's canvas and contact line."""
+    return _load_pang_canvas(PANG_ART)
+
+
+def pang_side_portrait():
+    """Place the 3/4 right-facing side-run plush sprite on the same 736×800 canvas."""
+    if not PANG_SIDE_ART.exists():
+        return QPixmap()
+    return _load_pang_canvas(PANG_SIDE_ART)
 
 
 def phoebe_portrait():
