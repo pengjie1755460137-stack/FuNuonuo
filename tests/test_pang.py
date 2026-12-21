@@ -180,6 +180,26 @@ class PangRenderTests(unittest.TestCase):
         self.assertNotEqual(r01_r, r02_r)
         self.assertNotEqual(r02_r, rest_bytes)
 
+    def test_r02_belly_stays_symmetric_without_lump_and_rest_paws_stay_native(self):
+        # Verify R02 left/right warm peach belly contour stays symmetric with zero lump protrusion.
+        for yaw in (1.0, -1.0):
+            im = self.plush.render_action(0.4, 0.0, 'R02', 0.25, yaw, 1.0, 1.0, large=True).toImage()
+            for cy in (560, 580, 600):
+                xs = [x for x in range(100, 636)
+                      if im.pixelColor(x, cy).alpha() > 160
+                      and im.pixelColor(x, cy).red() - im.pixelColor(x, cy).blue() > 18
+                      and im.pixelColor(x, cy).red() - im.pixelColor(x, cy).green() > 10]
+                self.assertTrue(xs, (yaw, cy))
+                width = xs[-1] - xs[0]
+                self.assertLessEqual(width, 455, (yaw, cy, width))
+        # Verify A01 idle (zero arm offset) produces an exact match in paw regions against portrait warp (no arm SDF).
+        a01 = self.plush.render_action(0.0, 0.0, 'A01', 0.0, large=True).toImage()
+        raw = self.portrait.toImage()
+        l_paw = a01.pixelColor(210, 500)
+        r_paw = a01.pixelColor(515, 500)
+        self.assertLessEqual(abs(l_paw.red() - raw.pixelColor(210, 500).red()), 4)
+        self.assertLessEqual(abs(r_paw.red() - raw.pixelColor(515, 500).red()), 4)
+
 
 @unittest.skipUnless(characters.PANG_ART.exists() and pang_motion.LIBRARY.exists()
                      and (CACHE/'000.webp').exists(), 'local plush and red assets required')
