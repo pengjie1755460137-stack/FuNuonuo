@@ -176,6 +176,24 @@ class Management(unittest.TestCase):
             self.assertFalse(p.settings.through)
             self.assertFalse(self.ui.through.isChecked())
 
+    def test_unlock_only_on_visible_pixels_after_stationary_cursor(self):
+        p = self.pet
+        from PySide6.QtGui import QPainter
+        from PySide6.QtCore import Qt
+        p.picture.fill(Qt.transparent)
+        with QPainter(p.picture) as painter:
+            painter.fillRect(20,20,60,80,Qt.white)
+        center = p.rect().center()
+        with patch.object(p,'can_hide',return_value=True), patch('interaction.QCursor.pos' ,return_value=p.mapToGlobal(center)):
+            p.pointer.refresh()
+            p.settings.set_through(True)
+            self.assertFalse(p.pointer.unlock_at(QPoint(0,0)))
+            self.assertTrue(p.pointer.passthrough)
+            self.assertTrue(p.pointer.unlock_at(center))
+            self.assertFalse(p.pointer.passthrough or p.settings.through)
+            self.assertFalse(self.ui.through.isChecked() or p.settings.pass_action.isChecked())
+            self.assertTrue(p.pointer.timer.isActive())
+
     def test_locked_drag(self):
         from PySide6.QtCore import Qt
         p = self.pet

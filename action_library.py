@@ -4,9 +4,9 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (QWidget, QToolButton, QPushButton, QButtonGroup,
                                QComboBox, QScrollArea, QVBoxLayout, QHBoxLayout,
                                QGridLayout, QFrame, QSizePolicy)
-from actions import (CATALOG, CATEGORIES, CLICK_FURIOUS, CLICK_NORMAL,
+from actions import (ACTION_FPS, CATALOG, CATEGORIES, CLICK_FURIOUS, CLICK_NORMAL,
                      CLICK_PROTEST, COUNTS, HEAD_PET, IDLE_MODES, LABELS,
-                     matches_category)
+                     PANG_THUMB_FRAMES, matches_category)
 from characters import ORIGINAL, PANG
 
 
@@ -17,6 +17,7 @@ class ActionLibrary(QWidget):
         self.idle = idle
         self.clips = {}
         self.loaded_look = None
+        self.loaded_acc = None
         self.filters = QButtonGroup(self)
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
@@ -58,7 +59,7 @@ class ActionLibrary(QWidget):
             card.setText(title)
             card.setCheckable(True)
             card.setAccessibleName('播放' + title)
-            length = COUNTS[key] / 24
+            length = COUNTS[key] / ACTION_FPS.get(key, 24)
             if key in CLICK_NORMAL:
                 hint = '日常点击随机触发'
             elif key == CLICK_PROTEST:
@@ -68,11 +69,15 @@ class ActionLibrary(QWidget):
             elif key == HEAD_PET:
                 hint = '互动动作 · 在头顶轻搓抚摸触发'
             elif key == 'E03':
-                hint = '待机 / 互动动作 · 连续悠闲吃 4 片薯片'
+                hint = '待机 / 互动动作 · 悠闲吃薯片'
             elif key == 'E01':
                 hint = '待机 / 互动动作 · 待机时也会悄悄触发'
             elif key == 'E02':
                 hint = '互动动作 · 双手炫大福与团子'
+            elif key == 'E04':
+                hint = '互动动作 · 弯腰捧雪搓雪球调皮扔向屏幕，附带击屏特效'
+            elif key == 'E05':
+                hint = '互动动作 · 挥舞彼岸花法杖轻盈指挥，花瓣与音符旋舞'
             else:
                 hint = category
             card.setToolTip(f'{hint} · {length:.2f} 秒')
@@ -128,24 +133,35 @@ class ActionLibrary(QWidget):
             self.idle_picker.blockSignals(True)
             self.idle_picker.setCurrentIndex(idx)
             self.idle_picker.blockSignals(False)
-        # On a cold switch from Phoebe, the worker is still reading A01.
         # Delay the first PNG/WebP thumbnail pass until Idle.finish signals
         # completion. Concurrent plugin discovery can deadlock on the GIL.
-        target_look = PANG if a.is_pang else (ORIGINAL if a.uses_outfit else None)
-        if self.isVisible() and target_look is not None and not a.job and self.loaded_look != target_look:
+        target_look = ORIGINAL if a.uses_outfit else PANG
+        acc = getattr(a, 'accessories', None)
+        equipped_sig = acc.equipped(target_look) if acc is not None else ()
+        if (self.isVisible() and target_look is not None and not a.job
+                and (self.loaded_look != target_look or self.loaded_acc != equipped_sig)):
             if target_look == PANG:
                 plush = a.plush or a.ensure_plush()
                 if plush is not None:
                     for key, card in self.clips.items():
                         pix = a.still
+                        fi = PANG_THUMB_FRAMES.get(key, CATALOG[key][2])
                         try:
-                            pix = plush.thumbnail(key)
+                            pix = self.idle.actions.frame_pixmap(f'P_{key}', fi)
+                            if acc is not None and equipped_sig:
+                                pix = acc.apply_tracked(pix, PANG, f'P_{key}', fi, static=True)
                         except (OSError, ValueError, TypeError, KeyError, IndexError):
-                            pass
+                            try:
+                                pix = plush.thumbnail(key)
+                                if acc is not None and equipped_sig:
+                                    pix = acc.apply_rest(pix, PANG, static=True)
+                            except (OSError, ValueError, TypeError, KeyError, IndexError):
+                                pass
                         thumb = pix.scaled(176, 188, Qt.KeepAspectRatio, Qt.SmoothTransformation)
                         thumb.setDevicePixelRatio(2)
                         card.setIcon(QIcon(thumb))
-                    self.loaded_look = PANG
+                    self.loaded_look = target_look
+                    self.loaded_acc = equipped_sig
             else:
                 clips = self.idle.actions
                 for key, card in self.clips.items():
@@ -153,26 +169,28 @@ class ActionLibrary(QWidget):
                     i = CATALOG[key][2]
                     try:
                         pix = clips.frame_pixmap(key, i)
+                        if acc is not None and equipped_sig:
+                            pix = acc.apply_tracked(pix, ORIGINAL, key, i, static=True)
                     except (OSError, ValueError, TypeError, KeyError, IndexError):
                         pass
                     thumb = pix.scaled(176, 188, Qt.KeepAspectRatio, Qt.SmoothTransformation)
                     thumb.setDevicePixelRatio(2)
                     card.setIcon(QIcon(thumb))
                 self.loaded_look = ORIGINAL
+                self.loaded_acc = equipped_sig
         ready = a.actions.playable()
-        self.idle_picker.setEnabled(a.is_nuonuo and not a.job and (a.uses_outfit or not a.plush_failed))
+        self.idle_picker.setEnabled(not a.job and (a.uses_outfit or not a.plush_failed))
+        self.clips['E03'].setToolTip('待机 / 互动动作 · 悠闲吃薯片 · 5.00 秒')
         current = a.actions.active
         for key, card in self.clips.items():
             card.setEnabled(ready)
             card.setChecked(ready and key == current)
         if a.job:
             text = '正在读取资源…'
-        elif not a.is_nuonuo:
-            text = '切回弗糯糯后即可使用动作库。'
-        elif a.is_pang and a.plush_failed:
-            text = '胖糯糯动态不可用，当前仅展示静态图。'
+        elif a.uses_rig and a.plush_failed:
+            text = a.message
         elif a.uses_outfit and (a.key != 'red' or not a.enabled or a.failed):
-            text = '在「装扮管理」中选择初始红衣并开启待机动画，即可播放。'
+            text = '在「皮肤管理」中选择初始红衣并开启待机动画，即可播放。'
         elif not a.pet.isVisible():
             text = '请先显示桌宠。'
         elif a.message and '资源异常' in a.message:

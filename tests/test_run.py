@@ -276,6 +276,41 @@ class WindowRunTests(unittest.TestCase):
         self.assertIsNone(self.runner._scratch)
         self.assertIsNone(self.runner.turn_hashes)
 
+    def test_slow_walk_posture_upright_and_rigid_head_neck_coupling(self):
+        from run_rig import _body_kinematics
+        # Hold and slow strolling stay upright (positive pitch, no forward hunch).
+        hold = _body_kinematics(0.5, 0.0, 0.0, 0.0, 0.0, 1.0, False)
+        self.assertGreater(hold['pitch'], 2.5)
+        self.assertAlmostEqual(hold['walk_w'], 1.0, places=6)
+        for u in (0.04, 0.10, 0.22):
+            dx_vals, dy_vals = [], []
+            for k in range(24):
+                kin = _body_kinematics(k / 24.0, u, 1.0, 0.0, 0.0, 1.0, False)
+                self.assertGreater(kin['pitch'], 0.0, (u, k, kin['pitch']))
+                self.assertLess(abs(kin['head_angle'] - kin['torso_ang']), 1.0)
+                dx_vals.append(kin['head_pivot'].x() - kin['neck_world'].x())
+                dy_vals.append(kin['head_pivot'].y() - kin['neck_world'].y())
+            # Zero phase drift between head pivot and rotated torso neck across the entire cycle.
+            self.assertLess(max(dx_vals) - min(dx_vals), 1e-6, (u, dx_vals))
+            self.assertLess(max(dy_vals) - min(dy_vals), 1e-6, (u, dy_vals))
+        # Dip during start/brake must move head and torso rigidly together.
+        k0 = _body_kinematics(0.5, 0.10, 0.5, 0.0, 0.0, 1.0, False)
+        k1 = _body_kinematics(0.5, 0.10, 0.5, 1.0, 0.0, 1.0, False)
+        self.assertAlmostEqual(k0['head_pivot'].y() - k0['neck_world'].y(),
+                               k1['head_pivot'].y() - k1['neck_world'].y(), places=6)
+        # Sprint and whirlwind smoothly blend out upright offset and close seamlessly on both sides.
+        sprint = _body_kinematics(0.25, 0.85, 1.0, 0.0, 0.0, 1.0, False)
+        whirl = _body_kinematics(0.25, 0.85, 1.0, 0.0, 0.0, 1.0, True)
+        self.assertAlmostEqual(sprint['walk_w'], 0.0, places=6)
+        self.assertAlmostEqual(whirl['walk_w'], 0.0, places=6)
+        for right in (True, False):
+            rig = Rig(CACHE.parent/'run', right)
+            f0 = rig.frame(0.0, 0.10, 400, 1.0, 0.0, 0.0, True, 1.0, False)
+            f1 = rig.frame(1.0, 0.10, 400, 1.0, 0.0, 0.0, True, 1.0, False)
+            self.assertEqual(f0, f1)
+            self.assertEqual(f0.pixelColor(0, 0).alpha(), 0)
+            self.assertEqual(max(f0.pixelColor(x, 0).alpha() for x in range(f0.width())), 0)
+
     def test_whirlwind_keeps_spinning_when_held_still_and_turns_immediately_on_release(self):
         g = Gait(1, 0., True)
         for n in range(1, 20):

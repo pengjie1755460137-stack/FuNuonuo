@@ -9,7 +9,8 @@ from urllib.error import HTTPError, URLError
 
 from PySide6.QtCore import QObject, QTimer, Signal
 from snapshots import Backups, read_json, atomic_json
-from updates import Release, bundled, discover, ordered, number, transfer, UpdateError, Paused
+from updates import (Release, asset_filename, bundled, current_variant,
+                     discover, ordered, number, transfer, UpdateError, Paused)
 
 WORKER = ThreadPoolExecutor(max_workers=1, thread_name_prefix='updates')
 DEFAULTS = dict(startup=False, interval=0, auto=False, notify=True, preview=False,
@@ -34,13 +35,22 @@ class Center(QObject):
         saved = read_json(self.home/'options.json')
         if isinstance(saved,dict):
             self.options.update({k:v for k,v in saved.items() if k in DEFAULTS and type(v) is type(DEFAULTS[k])})
-        self.rows, self.source, self.checked = bundled(), '内置公开记录', 0
+        variant = current_variant()
+        base = bundled(variant)
+        self.rows = base
+        self.source = ('内置公开记录' if base else
+                       ('兼容通道（macOS 12–15）' if variant == 'compat' else '内置公开记录'))
+        self.checked = 0
         try:
             cache = read_json(self.home/'cache.json',{})
-            rows = ordered([Release(**r) for r in cache['items']])
-            if rows and type(cache.get('checked')) is int and 0<cache['checked']<=time.time()+3600:
-                self.checked = cache['checked']
-                self.rows, self.source = ordered(bundled()+rows), '上次检查与内置记录'
+            if cache.get('variant', 'main') == variant:
+                raw_rows = [Release(**r) for r in cache['items']]
+                rows = ordered([r for r in raw_rows
+                                if r.filename == asset_filename(r.tag, variant)])
+                if rows and type(cache.get('checked')) is int and 0<cache['checked']<=time.time()+3600:
+                    self.checked = cache['checked']
+                    self.rows = ordered(base + rows)
+                    self.source = '上次检查与内置记录' if base else '上次检查记录'
         except (ValueError, KeyError, TypeError, UpdateError):
             pass
         self.job = self.transfer_item = self.ready = None
@@ -66,7 +76,7 @@ class Center(QObject):
     def due(self):
         if self.options['later'] and time.time() >= self.options['later'] and not self.job:
             item = self.candidate()
-            if item and self.options['skip'] != item.tag:
+            if self.options['notify'] and item and self.options['skip'] != item.tag:
                 self.notice.emit('已到提醒时间，可查看 '+item.tag+' 的更新。')
             self.set_options(later=0)
         days = self.options['interval']
@@ -115,7 +125,7 @@ class Center(QObject):
     def check(self, auto=False):
         if not self.job:
             self.last_attempt = time.time()
-            self.submit('定时检查' if auto else '检查更新', discover)
+            self.submit('定时检查' if auto else '检查更新', discover, current_variant())
 
     def download(self, release):
         if self.job:
@@ -173,7 +183,9 @@ class Center(QObject):
             if kind in ('检查更新','定时检查'):
                 self.rows, self.source = value
                 self.checked = int(time.time())
-                atomic_json(self.home/'cache.json', dict(checked=self.checked, items=[asdict(r) for r in self.rows]))
+                atomic_json(self.home/'cache.json', dict(
+                    variant=current_variant(), checked=self.checked,
+                    items=[asdict(r) for r in self.rows]))
                 self.message = '检查完成 · '+self.source
                 candidate = self.candidate()
                 if candidate and candidate.tag != self.options['skip'] and time.time() >= self.options['later']:

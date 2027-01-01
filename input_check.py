@@ -1,14 +1,13 @@
 """Opt-in Cocoa hit-test and gesture regression through the real Pet window."""
 import json
 import traceback
-from PySide6.QtCore import QTimer, QEvent, Qt, QPoint, QStandardPaths
+from PySide6.QtCore import QTimer, QEvent, Qt, QPoint
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication, QWidget
-from pathlib import Path
 
 
-def start(pet):
-    out = Path(QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation))/'input-check'
+def start(pet, folder):
+    out = folder/'input-check'
     out.mkdir(parents=True, exist_ok=True)
     results = {'version': QApplication.applicationVersion(), 'backend': QApplication.platformName()}
     under = QWidget(None, Qt.FramelessWindowHint | Qt.Tool)
@@ -22,6 +21,9 @@ def start(pet):
                               Qt.NoButton if kind == QEvent.MouseMove else button, held, Qt.NoModifier))
 
     def sequence():
+        # Keep the hit-test fixture away from a user's running pet at the default corner.
+        launch = pet.pos()
+        pet.move(QApplication.primaryScreen().availableGeometry().center()-pet.rect().center())
         under.move(pet.pos()-QPoint(16,16))
         under.show()
         pet.raise_()
@@ -48,7 +50,41 @@ def start(pet):
                 yield 130
                 results[key+'_flag'] = pet.pointer.mac.is_ignored(pet) == (expected is under)
                 results[key+'_target'] = target(pos) == number(window(int(expected.winId())))
+            # Deliver native right presses only to our own test window.
+            event_cls = lib.objc_getClass(b'NSEvent')
+            app = message('sharedApplication', ptr)(lib.objc_getClass(b'NSApplication'))
+            create = message('mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:',
+                             ptr, c.c_ulong, Point, c.c_ulong, c.c_double, c.c_long, ptr,
+                             c.c_long, c.c_long, c.c_float)
+            dispatch = message('sendEvent:',None,ptr)
+            def right(pos):
+                local = under.mapFromGlobal(pet.mapToGlobal(pos))
+                loc = Point(local.x(), under.height()-local.y())
+                for kind in (3,4):
+                    ev = create(event_cls, kind, loc, 0, 0., number(window(int(under.winId()))),
+                                None, 1, 1, 1.)
+                    dispatch(app,ev)
+            pet.can_hide = lambda: True
+            try:
+                pet.settings.set_through(True)
+                yield 100
+                results['right_monitors'] = pet.pointer.right_watch.registered
+                results['through_target'] = target(center) == number(window(int(under.winId())))
+                right(corner)
+                yield 100
+                results['through_corner'] = pet.settings.through
+                right(center)
+                yield 150
+                results['through_right_unlock'] = (not pet.settings.through and
+                    not pet.settings.pass_action.isChecked() and not pet.pointer.right_watch
+                    and pet.pointer.timer.isActive())
+                pet.pointer.update_point(center)
+                results['through_recovered'] = not pet.pointer.mac.is_ignored(pet)
+            finally:
+                del pet.can_hide
+                pet.settings.set_through(False)
         under.hide()
+        pet.move(launch)
         home = pet.pos()
         # Warm up Qt's image writer before sampling a sub-second spring.
         pet.grab().save(str(out/'front.png'))

@@ -6,7 +6,7 @@ from PySide6.QtCore import QEvent, QPoint, QTimer, Qt
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
-from actions import CLICK_NORMAL, COUNTS, IDLE_INTERVAL_DEFAULT
+from actions import ACTION_FPS, CLICK_NORMAL, COUNTS, IDLE_INTERVAL_DEFAULT
 from snapshots import atomic_json
 
 
@@ -83,7 +83,7 @@ def start(pet, folder):
             from mac_mouse import message, window
             report['title_hidden'] = message('titleVisibility', ctypes.c_long)(window(int(pet.panel.winId()))) == 1
             assert report['title_hidden']
-        for i, count in enumerate((15, 6, 7, 4)):
+        for i, count in enumerate((17, 6, 7, 6)):
             ui.filters.button(i).click()
             yield 45
             assert sum(card.isVisible() for card in ui.clips.values()) == count
@@ -98,14 +98,16 @@ def start(pet, folder):
         yield 200
         assert pet.motion_menu.isEnabled()
         assert '边缘贴靠' not in [a.text() for a in pet.menu.actions()]
-        assert '装扮' in [a.text() for a in pet.menu.actions()]
-        assert '装扮与动作…' not in [a.text() for a in pet.menu.actions()]
+        assert '皮肤' in [a.text() for a in pet.menu.actions()]
+        assert '配饰' in [a.text() for a in pet.menu.actions()]
+        assert '皮肤与动作…' not in [a.text() for a in pet.menu.actions()]
+        assert '装扮' not in [a.text() for a in pet.menu.actions()]
         pet.menu.grab().save(str(folder/'menu.png'))
         report['menu_material'] = pet.menu.glass
         pet.menu.setActiveAction(pet.outfit_menu.menuAction())
         yield from until(pet.outfit_menu.isVisible, 2)
         report['outfit_menu'] = [a.text() for a in pet.outfit_menu.actions() if a.text()]
-        assert report['outfit_menu'][:2] == ['原版', '胖糯糯'] and report['outfit_menu'][-1] == '打开装扮与动作…'
+        assert report['outfit_menu'][:2] == ['原版', '胖糯糯'] and report['outfit_menu'][-1] == '打开皮肤与动作…'
         pet.outfit_menu.grab().save(str(folder/'outfit-menu.png'))
         pet.outfit_menu.hide()
         pet.menu.setActiveAction(pet.motion_menu.menuAction())
@@ -145,7 +147,7 @@ def start(pet, folder):
         pet.motion_menu.setActiveAction(group.menuAction())
         yield from until(group.isVisible, 2)
         report['interactive_menu'] = [a.text() for a in group.actions()]
-        assert report['interactive_menu'] == ['摸头眯眼享受', '吃薯片', '偷吃大福', '大吃特吃']
+        assert report['interactive_menu'] == ['摸头眯眼享受', '扔雪球', '挥舞彼岸花法杖', '吃薯片', '偷吃大福', '大吃特吃']
         group.grab().save(str(folder/'interactive-menu.png'))
         for menu in (group,pet.motion_menu,pet.menu):
             menu.hide()
@@ -186,9 +188,9 @@ def start(pet, folder):
         report['manual_run_drag_interrupt'] = True
         pet.open_panel(2)
         report['menu_entries']=len(pet.motion_items)
-        for key, target in [('E03',76),('I05',30),('I02',29),('I01',38),('I04',58),
-                            ('A02',24),('A06',22),('A07',22),('A08',26),('A09',11),('A05',21),('A11',20),('A10',22),
-                            ('E01',62),('E02',41)]:
+        for key, target in [('E03',78),('I05',41),('I02',63),('I01',45),('I04',51),
+                            ('A02',46),('A06',31),('A07',74),('A08',54),('A09',75),('A05',130),('A11',130),('A10',39),
+                            ('E04',98),('E05',108),('E01',64),('E02',58)]:
             ui.clips[key].click()
             assert clips.active==key
             if key=='I02':
@@ -199,10 +201,14 @@ def start(pet, folder):
             if key=='I02':
                 yield from until(lambda: clips.index>=68)
                 capture('I02-right')
-            yield from until(lambda: not clips.active, max(7, COUNTS[key] / 24 + 6))
+            yield from until(lambda: not clips.active, max(7, COUNTS[key] / ACTION_FPS.get(key, 24) + 6))
+            if key=='E04':
+                assert pet.snow.launch_count >= 1
+                report['snow_overlay'] = True
+                pet.snow.stop()
             if key=='I02':
                 report['listen_duration'] = round(time.monotonic()-start_at, 3)
-                assert 4.35 < report['listen_duration'] < 4.8
+                assert 3.85 < report['listen_duration'] < 4.35
                 assert not ui.clips[key].isChecked()
             assert not idle.message and idle.timer.isActive()
             report[key] = True
@@ -267,7 +273,7 @@ def start(pet, folder):
                 yield from until(lambda: clips.active is not None)
                 report['rotation'].append(clips.active)
                 assert clips.active == key
-                yield from until(lambda: not clips.active, max(7, COUNTS[key] / 24 + 6))
+                yield from until(lambda: not clips.active, max(7, COUNTS[key] / ACTION_FPS.get(key, 24) + 6))
         if report['backend'] == 'cocoa':
             from click_voice import NORMAL, PROTEST
             voice = pet.voice

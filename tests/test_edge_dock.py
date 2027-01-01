@@ -88,9 +88,12 @@ class EdgeDockWindowTests(unittest.TestCase):
         self.send(QEvent.MouseButtonRelease, c)
         self.assertEqual(p.dock.side, 'left')
         self.assertEqual(p.x(), edge_x('left', p.size(), area))
-        # Turning off edge_dock prevents auto-docking on release
-        p.undock_from_edge(animate=False)
+        # Turning off edge_dock while docked automatically undocks cleanly.
+        p.dock.dock('right', animate=False, peek=1.0)
+        self.assertEqual(p.dock.side, 'right')
         p.settings.set_edge_dock(False)
+        self.assertIsNone(p.dock.side)
+        # Turning off edge_dock prevents auto-docking on release
         p.move(area.left() + 20, 260)
         self.send(QEvent.MouseButtonPress, c)
         self.send(QEvent.MouseMove, c + QPoint(-35, 0))

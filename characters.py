@@ -1,30 +1,33 @@
-"""Built-in people, independent of the user's FuNuonuo outfit selection."""
+"""Built-in FuNuonuo appearances, independent of custom outfit pack selection."""
 from pathlib import Path
 
-from PySide6.QtCore import QRect, QSize, Qt
-from PySide6.QtGui import QBitmap, QImage, QImageReader, QPainter, QPixmap, QRegion
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QImage, QImageReader, QPainter, QPixmap
 
 from snapshots import atomic_json, read_json
 
 NUONUO = 'funuonuo'
-PHOEBE = 'phoebe'
-NAMES = {NUONUO: '弗糯糯', PHOEBE: '菲比啾比'}
+NAMES = {NUONUO: '弗糯糯'}
 ORIGINAL = 'original'
 PANG = 'pang'
 APPEARANCES = {ORIGINAL: '原版', PANG: '胖糯糯'}
-SHEET = Path(__file__).resolve().parent / 'work/characters/phoebe.jpg'
-PANG_ART = SHEET.with_name('pang.png')
-PANG_SIDE_ART = SHEET.with_name('pang_side.png')
+CHAR_DIR = Path(__file__).resolve().parent / 'work/characters'
+PANG_ART = CHAR_DIR / 'pang.png'
+PANG_SIDE_ART = CHAR_DIR / 'pang_side.png'
+PANG_ARMLESS_ART = CHAR_DIR / 'pang_armless.png'
+PANG_ARM_ART = CHAR_DIR / 'pang_arm.png'
 
 
 def current(root):
-    prefs = read_json(root/'character.json') if root else None
-    return PHOEBE if isinstance(prefs, dict) and prefs.get('id') == PHOEBE else NUONUO
-
-
-def remember(root, character):
+    # Legacy profiles that saved a removed character fall back cleanly to FuNuonuo.
     if root:
-        atomic_json(root/'character.json', {'id': character})
+        read_json(root/'character.json')
+    return NUONUO
+
+
+def remember(root, character=NUONUO):
+    if root:
+        atomic_json(root/'character.json', {'id': NUONUO})
 
 
 def appearance(root):
@@ -63,25 +66,18 @@ def pang_side_portrait():
     return _load_pang_canvas(PANG_SIDE_ART)
 
 
-def phoebe_portrait():
-    """Render just the front sprite on the same 184×200 logical canvas as A01."""
-    reader = QImageReader(str(SHEET))
-    if reader.size() != QSize(2048, 1152):
+def pang_armless_portrait():
+    """Place the aligned armless plush chest patch on the same 736×800 canvas."""
+    if not PANG_ARMLESS_ART.exists():
         return QPixmap()
-    reader.setClipRect(QRect(46, 200, 558, 716))
-    front = reader.read()
-    if front.isNull():
-        return QPixmap()
-    # Use the closed ink contour for clipping. Only outside-connected
-    # pixels are transparent, so the white coat, hat and socks stay solid.
-    ink = front.convertToFormat(QImage.Format_Mono, Qt.ThresholdDither)
-    mask = QRegion(QBitmap.fromImage(ink.createHeuristicMask()))
-    if not mask.contains(front.rect().center()):
-        return QPixmap()
-    canvas = QPixmap(736, 800)
-    canvas.fill(Qt.transparent)
-    with QPainter(canvas) as painter:
-        painter.translate(89, 38)
-        painter.setClipRegion(mask)
-        painter.drawImage(0, 0, front)
-    return canvas
+    return _load_pang_canvas(PANG_ARMLESS_ART)
+
+
+def pang_arm_texture():
+    """Load the normalized 3D plush capsule arm texture as premultiplied RGBA8888."""
+    if not PANG_ARM_ART.exists():
+        return QImage()
+    img = QImageReader(str(PANG_ARM_ART)).read()
+    if img.isNull() or img.width() < 64 or img.height() < 32 or not img.hasAlphaChannel():
+        return QImage()
+    return img.convertToFormat(QImage.Format_RGBA8888_Premultiplied)

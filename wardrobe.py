@@ -42,7 +42,7 @@ def parse(raw, version):
     check(len(raw) <= 32768, '清单过大')
     m = json.loads(raw)
     check(isinstance(m, dict) and m.get('schema') == 1 and m.get('character') == 'funuonuo'
-          and m.get('kind') in ('outfit', 'idle'), '仅支持弗糯糯装扮或待机包')
+          and m.get('kind') in ('outfit', 'idle'), '仅支持弗糯糯皮肤或待机包')
     for key in ('name', 'author', 'title'):
         val = m.get(key)
         check(isinstance(val, str) and val.isprintable() and val.strip() and len(val) <= 24
@@ -90,6 +90,7 @@ def file_bytes(path, limit=MAX_FILE):
 class Library:
     def __init__(self, builtin, root, version):
         self.builtin, self.root, self.version = builtin, root, version
+        self._inner_size = None
 
     def folder(self, key):
         if key == BUILTIN:
@@ -173,9 +174,10 @@ class Library:
                            if not p.is_symlink() and p.is_file())
             except OSError:
                 return 0
-        inner = size(self.builtin) + size(self.builtin.parent/"actions")
+        if self._inner_size is None:
+            self._inner_size = size(self.builtin) + size(self.builtin.parent/"actions")
         extra = sum(size(self.folder(k)) for k in self.choices() if k != BUILTIN)
-        return inner, extra, sum(size(p) for p in self.stages())
+        return self._inner_size, extra, sum(size(p) for p in self.stages())
 
     def stages(self):
         if self.root and self.root.is_dir():

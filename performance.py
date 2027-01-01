@@ -128,18 +128,18 @@ def metrics(pet, previous):
     now, cpu, frames = mark(pet)
     dt = max(now - previous[0], 0.001)
     idle = pet.idle
-    if idle.is_pang and idle.plush and not idle.plush_failed:
+    if idle.uses_rig and idle.plush and not idle.plush_failed:
         gait = idle.actions.run.gait
         if gait:
             action = gait.state
             fps = 0 if gait.state == 'hold' else idle.actions.run.rate()
         else:
             action = idle.actions.active or ('PANG_SNACK' if idle.plush.timeline.eating else 'PANG_IDLE')
-            fps = idle.active_fps()
+            fps = idle.playback_fps()
     else:
         gait = idle.actions.run.gait
         action = gait.state if gait else idle.actions.active or pet.feedback.state
-        fps = (0 if gait.state == 'hold' else idle.actions.run.rate()) if gait else idle.meta['fps']
+        fps = (0 if gait.state == 'hold' else idle.actions.run.rate()) if gait else idle.playback_fps()
     return dict(mode=pet.performance.mode, uptime_s=int(now-pet.performance.started),
                 cpu_pct=round(100*(cpu-previous[1])/dt, 2), rss_mib=resident(),
                 painted_fps=round((frames-previous[2])/dt, 1),

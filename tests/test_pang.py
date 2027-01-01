@@ -193,6 +193,21 @@ class PangRenderTests(unittest.TestCase):
                 r_bytes = self.plush.render_action(0.4, 0.0, key, 0.25, 1.0, 1.0, 1.0, large=False).toImage().bits().tobytes()
                 l_bytes = self.plush.render_action(0.4, 0.0, key, 0.25, -1.0, 1.0, 1.0, large=False).toImage().bits().tobytes()
                 self.assertNotEqual(r_bytes, l_bytes, key)
+            # Slow upright walk (speed=0.10) and side hold (drive=0.0) stay distinct from fast sprint with safe headroom.
+            for yaw in (1.0, -1.0):
+                im_walk = self.plush.render_action(0.4, 0.0, 'R01', 0.25, yaw, 1.0, 0.10, large=True).toImage()
+                im_run = self.plush.render_action(0.4, 0.0, 'R01', 0.25, yaw, 1.0, 0.85, large=True).toImage()
+                im_hold = self.plush.render_action(0.4, 0.0, 'R01', 0.50, yaw, 0.0, 0.0, large=True).toImage()
+                self.assertNotEqual(im_walk.bits().tobytes(), im_run.bits().tobytes())
+                for lbl, imc in (('walk', im_walk), ('hold', im_hold)):
+                    top = min(y for y in range(imc.height()) if any(imc.pixelColor(x, y).alpha() > 16 for x in range(20, 716)))
+                    self.assertGreaterEqual(top, 10, (lbl, yaw, top))
+            from run_motion import Gait
+            g = Gait(1, 0.0, False)
+            g.yaw, g.drive, g.speed, g.phase = 1.0, 1.0, 0.10, 0.25
+            p0 = self.plush.render_run(g, large=False, offset_x=0.0).toImage().bits().tobytes()
+            p1 = self.plush.render_run(g, large=False, offset_x=0.8).toImage().bits().tobytes()
+            self.assertNotEqual(p0, p1)
         # Verify A01 idle (zero arm offset) keeps native resting round plush paws intact.
         a01 = self.plush.render_action(0.0, 0.0, 'A01', 0.0, large=True).toImage()
         raw = self.portrait.toImage()
@@ -200,6 +215,47 @@ class PangRenderTests(unittest.TestCase):
         r_paw = a01.pixelColor(515, 500)
         self.assertLessEqual(abs(l_paw.red() - raw.pixelColor(210, 500).red()), 4)
         self.assertLessEqual(abs(r_paw.red() - raw.pixelColor(515, 500).red()), 4)
+
+    def test_v47_armless_and_textured_9slice_arm_seamless_trigger(self):
+        # Confirm armless body & 512x256 plush capsule arm texture load properly.
+        self.assertNotEqual(self.plush.armless_pixels, 0)
+        self.assertNotEqual(self.plush.arm_pixels, 0)
+        self.assertEqual((self.plush.arm_w, self.plush.arm_h), (512, 256))
+
+        # Check smooth 24fps frame-to-frame transition over trigger window (no sudden pop).
+        def mean_abs_diff(im1, im2):
+            b1 = im1.bits().tobytes()
+            b2 = im2.bits().tobytes()
+            # Sample every 16th byte across the full RGBA frame for fast deterministic check.
+            step = 16
+            return sum(abs(b1[i] - b2[i]) for i in range(0, len(b1), step)) / (len(b1) / step)
+
+        for key, p0, p1, dur in (('E01', 0.25, 0.42, 6.5), ('A07', 0.00, 0.25, 2.25), ('I05', 0.00, 0.25, 3.5)):
+            n_frames = max(4, int(round((p1 - p0) * dur * 24)))
+            prev = None
+            for k in range(n_frames + 1):
+                prog = p0 + (p1 - p0) * (k / n_frames)
+                cur = self.plush.render_action(0.4, 0.0, key, progress=prog, large=False).toImage()
+                if prev is not None:
+                    self.assertLess(mean_abs_diff(prev, cur), 6.0, (key, k, prog))
+                prev = cur
+
+        # Confirm resting right-paw area switches cleanly to armless chest during E01? No, E01 moves LEFT paw;
+        # A07 moves both paws outward so the old resting-paw lower-shadow zone matches the armless chest tone.
+        a07_peak = self.plush.render_action(0.4, 0.0, 'A07', progress=0.42, large=True).toImage()
+        armless = self.plush.armless_source
+        # Below the lifted left paw (original left paw shadow zone near canvas 210, 560).
+        diff_shadow = abs(a07_peak.pixelColor(210, 560).red() - armless.pixelColor(210, 560).red())
+        self.assertLess(diff_shadow, 22, (a07_peak.pixelColor(210, 560).getRgb(), armless.pixelColor(210, 560).getRgb()))
+
+        # Confirm legacy C ABI entrypoints render_plush and render_plush_action_v2 remain callable.
+        import ctypes as c
+        buf = self.plush._small
+        ptr = self.plush._small_ptr
+        self.plush.draw(self.plush.pixels, ptr, 2, 0.4, 0.0, -1.0, 4)
+        self.plush.draw_action_v2(self.plush.pixels, self.plush.side_pixels, ptr, 2, 0.4, 0.0,
+                                  pang_motion.ACTION_IDS['A07'], 0.42, 0.0, 0.0, 0.0, 4)
+        self.assertGreater(buf.pixelColor(184, 200).alpha(), 200)
 
 
 @unittest.skipUnless(characters.PANG_ART.exists() and pang_motion.LIBRARY.exists()
@@ -229,6 +285,15 @@ class PangIntegrationTests(unittest.TestCase):
         self.assertTrue(a.actions.manual_play('E03'))
         self.assertEqual(metrics(p, mark(p))['action'], 'E03')
         self.assertTrue(a.plush_eating)
+        self.assertTrue(a.actions.manual_play('E04'))
+        self.assertEqual(metrics(p, mark(p))['action'], 'E04')
+        self.assertFalse(a.plush_eating)
+        # Verify upgraded Pang Dreamina sprites decode cleanly at 368x400.
+        for dk in ('A02', 'E02', 'E03', 'E04'):
+            self.assertTrue(a.actions.manual_play(dk))
+            pix = a.actions.frame_pixmap(f'P_{dk}', 12)
+            self.assertFalse(pix.isNull())
+            self.assertEqual((pix.width(), pix.height()), (368, 400))
         # Click response routing (normal / protest / furious) & head-pet A10.
         a.actions.cancel()
         self.assertFalse(a.plush_eating)

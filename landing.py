@@ -52,26 +52,36 @@ def drawing(path):
     return fn
 
 
-def draw_pose(folder, original, v):
-    # Only use the bundled library. User resource packages contain no code.
+def _draw_pose_ptr(folder, src_ptr, v):
     fn = drawing(folder/'landing.dylib')
-    if (original.width() != 736 or original.height() != 800 or
-            original.bytesPerLine() != 736 * 4 or original.format() != QImage.Format_RGBA8888):
-        raise ValueError('unexpected portrait size')
-    src = original
-    dst = QImage(src.size(), src.format())
+    dst = QImage(736, 800, QImage.Format_RGBA8888)
     dst.fill(Qt.transparent)
-    fn(c.addressof(c.c_char.from_buffer(src.bits())),
+    fn(src_ptr,
        c.addressof(c.c_char.from_buffer(dst.bits())),
        (c.c_double*11)(*v))
     return dst
 
 
-def recovery(folder, original, pose, index):
-    dst = draw_pose(folder, original, land(pose, index))
-    pix = dst.scaled(368,400,Qt.IgnoreAspectRatio,Qt.SmoothTransformation)
+def draw_pose(folder, original, v):
+    # Only use the bundled library. User resource packages contain no code.
+    if (original.width() != 736 or original.height() != 800 or
+            original.bytesPerLine() != 736 * 4 or original.format() != QImage.Format_RGBA8888):
+        raise ValueError('unexpected portrait size')
+    return _draw_pose_ptr(folder, c.addressof(c.c_char.from_buffer(original.bits())), v)
+
+
+def _scale_recovery(dst):
+    pix = dst.scaled(368, 400, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
     pix.setDevicePixelRatio(2)
     return pix
+
+
+def recovery(folder, original, pose, index):
+    return _scale_recovery(draw_pose(folder, original, land(pose, index)))
+
+
+def _recovery_ptr(folder, src_ptr, pose, index):
+    return _scale_recovery(_draw_pose_ptr(folder, src_ptr, land(pose, index)))
 
 
 class Recovery:
@@ -80,6 +90,11 @@ class Recovery:
         self.pose = pose
         self.folder = folder
         self.src = original.toImage().convertToFormat(QImage.Format_RGBA8888)
+        if (self.src.width() != 736 or self.src.height() != 800 or
+                self.src.bytesPerLine() != 736 * 4):
+            raise ValueError('unexpected portrait size')
+        # Pin immutable source buffer address once on the UI thread (draw_red_b only reads src).
+        self._src_ptr = c.addressof(c.c_char.from_buffer(self.src.bits()))
         self.pool = pool
         self.pending = {}
         self.until = 14 if pose[:7] == BASE[:7] else 23
@@ -88,7 +103,7 @@ class Recovery:
     def queue(self, first):
         for i in range(first, min(first+3, self.until)):
             if i not in self.pending:
-                self.pending[i] = self.pool.submit(recovery,self.folder,self.src.copy(),self.pose,i)
+                self.pending[i] = self.pool.submit(_recovery_ptr, self.folder, self._src_ptr, self.pose, i)
 
     def frame(self, i):
         self.queue(i)

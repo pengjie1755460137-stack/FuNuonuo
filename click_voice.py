@@ -43,6 +43,8 @@ class MacVoice:
             return path
         if getattr(sys, 'frozen', False):
             path = ROOT/'voices'/f'{key}.wav'
+        elif not SOURCE.is_dir() and key in NORMAL + PROTEST:
+            path = ROOT/'work/voices'/f'{key}.wav'
         else:
             path = source_file(key)
         self._paths[key] = path
@@ -82,13 +84,13 @@ class ClickVoice:
         if self.player:
             self.player.stop()
 
-    def click(self, now_ms):
+    def click(self, now_ms, *, silent=False):
         if self.last_ms is None or not 10 <= now_ms - self.last_ms <= 5000:
             self.count = 0
         self.last_ms = now_ms
         self.count += 1
         self.tier = tier = sum(self.count >= n for n in THRESHOLDS)
-        if not self.player:
+        if silent or not self.player:
             return
         key = PROTEST[tier - 1] if tier else random.choice(NORMAL)
         try:

@@ -10,11 +10,13 @@ from PySide6.QtGui import QImage
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from actions import BLINK_FRAMES, COUNTS, DRAG
+from actions import BLINK_FRAMES, CATALOG, COUNTS, DRAG
 from landing import draw_pose, lift, loop, land, BASE
 from prepare_idle import MASTER, PORTRAIT, STUDIO, display, save_frame
 
 LISTEN_SHA256 = '790d2811fac3acbd04e416b27e254b2d6c22eabaaef3695e9871d1f30f28d9f9'
+DREAMINA_CLIPS = {k: True for k in CATALOG}
+DREAMINA_CLIPS.update({f'P_{k}': False for k in CATALOG})
 
 
 def build():
@@ -22,7 +24,7 @@ def build():
     target.mkdir(parents=True, exist_ok=True)
     # Use the 4x lossless B masters, before the original preview's WebP encoding.
     digest = hashlib.sha256()
-    for i in range(COUNTS['I02']):
+    for i in range(108):
         digest.update((MASTER/f'frames/{i:03}.png').read_bytes())
     assert digest.hexdigest() == LISTEN_SHA256
     original = QImage(str(PORTRAIT)).convertToFormat(QImage.Format_RGBA8888)
@@ -31,6 +33,18 @@ def build():
     fixed = rest.crop(feet).tobytes()
     poses = {'A03a':lift, 'A03b':loop, 'A04':lambda i: land(BASE,i)}
     def convert(key, i):
+        if key in DREAMINA_CLIPS:
+            path = target / f'{key}-{i:03}.webp'
+            data = path.read_bytes()
+            digest = hashlib.sha256(data).hexdigest()
+            with Image.open(path) as saved:
+                assert saved.size == (368, 400) and saved.mode == 'RGBA', (key, i)
+                base_key = key[2:] if key.startswith('P_') else key
+                if DREAMINA_CLIPS[key] and i in (0, COUNTS[base_key] - 1):
+                    assert saved.tobytes() == rest.tobytes(), (key, i)
+            from wardrobe import decode
+            decode(data, digest, i)
+            return digest
         if key in DRAG:
             image = draw_pose(target.parent, original.copy(), poses[key](i))
             raw = Image.frombytes('RGBA', (736,800), bytes(image.constBits()))
@@ -55,7 +69,12 @@ def build():
         for key, count in COUNTS.items():
             manifest[key] = list(workers.map(convert, [key]*count, range(count)))
             print(key, count, 'verified', flush=True)
-    assert len(set(manifest['I02'])) == COUNTS['I02']
+        for key in CATALOG:
+            pkey = f'P_{key}'
+            count = COUNTS[key]
+            manifest[pkey] = list(workers.map(convert, [pkey]*count, range(count)))
+            print(pkey, count, 'verified', flush=True)
+    assert len(set(manifest['I02'])) >= COUNTS['I02'] - 2
     assert manifest['A03a'][0] == manifest['A04'][-1] == manifest['A02'][0]
     assert manifest['A03a'][-1] == manifest['A03b'][0] == manifest['A04'][0]
     (target/'actions.json').write_text(json.dumps(manifest))

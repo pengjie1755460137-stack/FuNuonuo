@@ -236,3 +236,28 @@ class WindowTests(unittest.TestCase):
         p.settings.check_wake()
         QTest.qWait(360)
         self.assertTrue(self.app.primaryScreen().availableGeometry().contains(p.geometry()))
+
+    def test_close_event_stops_timers_and_dock_empty_screens_safe(self):
+        from unittest.mock import patch
+        p = self.pet
+        p.open_panel(0)
+        self.assertTrue(p.panel.isVisible())
+        # Docked drag with empty screen list must not raise IndexError.
+        p.dock.dock('right', animate=False, peek=1.0)
+        p.offset = QPoint(10, 10)
+        p.press_point = p.mapToGlobal(p.rect().center())
+        p.dragged = True
+        with patch('funuonuo.available', return_value=[]), \
+                patch.object(QApplication, 'screenAt', return_value=None):
+            ev = QMouseEvent(QEvent.MouseMove, p.rect().center(), p.press_point + QPoint(-20, 0),
+                             Qt.NoButton, Qt.LeftButton, Qt.NoModifier)
+            p.mouseMoveEvent(ev)
+        p.offset = None
+        # Closing even while hidden cleans up timers, panel, and pointer watcher.
+        p.hide()
+        p.close()
+        self.assertFalse(p.panel.isVisible())
+        self.assertFalse(p.settings.heartbeat.isActive())
+        self.assertFalse(p.settings.recheck.isActive())
+        self.assertFalse(p.pointer.timer.isActive())
+        self.assertFalse(p.dock.timer.isActive())

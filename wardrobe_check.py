@@ -7,13 +7,13 @@ import zipfile
 from PySide6.QtCore import QEvent, QPoint, Qt, QTimer
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication
-from characters import NUONUO, ORIGINAL, PANG, PHOEBE, appearance, current
+from characters import NUONUO, ORIGINAL, PANG, appearance, current
 from wardrobe import BUILTIN
 
 
 def sample(library, path):
     m = library.info(BUILTIN)
-    indexes = range(0,120,2)
+    indexes = range(0, 120, 2)
     m.update(id='red-sample', version='1.0.0', name='初始红衣 · 导入示例', title='待机示例', fps=12,
              sha256=[m['sha256'][i] for i in indexes], kind='idle')
     m.pop('source', None)
@@ -44,74 +44,26 @@ def start(pet, folder):
         ui = pet.panel.resources
         yield 400
         report['default'] = len(a.frames) == 120 and a.timer.isActive()
+        report['no_phoebe_ui'] = not hasattr(pet.panel, 'character_buttons')
         pet.panel.grab().save(str(folder/'wardrobe.png'))
-        people = pet.panel.character_buttons
-        pet.motion_items['E01'].trigger()
-        yield 160
-        assert a.actions.active == 'E01'
-        start_pos = pet.pos()
-        people[PHOEBE].click()
-        yield 250
-        report['person'] = (a.character == current(a.library.root) == PHOEBE
-                            and pet.panel.static_page.isVisible() and pet.pos() == start_pos
-                            and pet.windowTitle() == '弗糯糯')
-        report['no_animation'] = not (a.actions.active or a.actions.run.gait or a.frames
-                                      or a.timer.isActive() or a.ready.isActive() or a.sample.isActive())
-        report['no_motion_menu'] = not pet.motion_menu.menuAction().isVisible()
-        pet.panel.grab().save(str(folder/'phoebe-settings.png'))
-        pet.grab().save(str(folder/'phoebe-desktop.png'))
+        looks = pet.panel.look_buttons
         point = pet.rect().center()
-        report['alpha'] = pet.pointer.hit(point) and not pet.pointer.hit(QPoint(2, 2))
+
         def send(kind, delta=QPoint()):
             button = Qt.NoButton if kind == QEvent.MouseMove else Qt.LeftButton
             held = Qt.NoButton if kind == QEvent.MouseButtonRelease else Qt.LeftButton
             event = QMouseEvent(kind, point+delta, pet.mapToGlobal(point+delta), button, held, Qt.NoModifier)
             QApplication.sendEvent(pet, event)
-        send(QEvent.MouseButtonPress)
-        send(QEvent.MouseButtonRelease)
-        report['silent'] = not pet.voice.count and pet.feedback.state == 'idle'
-        send(QEvent.MouseButtonPress)
-        send(QEvent.MouseMove, QPoint(-42,-24))
-        yield 175
-        report['move_only'] = (pet.pos() == start_pos-QPoint(42,24) and pet.feedback.state == 'idle'
-                               and not a.actions.run.gait and pet.picture is a.phoebe)
-        send(QEvent.MouseButtonRelease)
-        pet.hide()
-        pet.show()
-        yield 250
-        report['static_resume'] = pet.picture is a.phoebe and not a.timer.isActive()
-        # Reopen against the same isolated preferences, with no cached
-        # action thumbnails. This is the cold-switch regression path.
-        fresh = type(pet)(idle_folder=a.library.builtin, resource_root=a.library.root)
-        fresh.show()
-        fresh.open_panel(2)
-        yield 150
-        assert fresh.idle.character == PHOEBE and not fresh.panel.library.loaded
-        fresh.panel.character_buttons[NUONUO].click()
-        assert fresh.idle.job and not fresh.panel.library.loaded
-        for _ in range(200):
-            if fresh.idle.timer.isActive():
-                break
-            yield 30
-        report['cold_return'] = (fresh.idle.actions.playable() and fresh.panel.library.loaded
-                                 and all(not c.icon().isNull() for c in fresh.panel.library.clips.values()))
-        fresh.panel.grab().save(str(folder/'cold-return.png'))
-        fresh.panel.close()
-        fresh.hide()
-        fresh.deleteLater()
-        people[NUONUO].click()
-        yield from wait()
-        yield 320
+
         report['original_actions'] = (a.is_nuonuo and a.actions.playable() and ui.isVisible()
                                       and pet.motion_menu.menuAction().isVisible())
-        looks = pet.panel.look_buttons
         pet.motion_items['E02'].trigger()
         yield 180
         assert a.actions.active == 'E02'
         before = pet.pos()
         pet.sync_outfit_menu()
         top_texts = [act.text() for act in pet.menu.actions() if act.text()]
-        assert '装扮' in top_texts and '装扮与动作…' not in top_texts
+        assert '皮肤' in top_texts and '配饰' in top_texts and '皮肤与动作…' not in top_texts and '装扮' not in top_texts
         pet.outfit_items[PANG].trigger()
         yield 160
         assert a.is_pang and pet.outfit_items[PANG].isChecked()
@@ -122,10 +74,11 @@ def start(pet, folder):
         looks[PANG].click()
         yield 160
         report['pang'] = (a.is_nuonuo and a.is_pang and a.appearance == appearance(a.library.root) == PANG
+                          and current(a.library.root) == NUONUO
                           and pet.pos() == before and a.still is a.pang and a.plush_running()
                           and pet.panel.library.isVisible() and pet.panel.library.loaded_look == PANG
                           and not pet.panel.run_row.isHidden() and not pet.panel.section_button.isVisible()
-                          and set(people) == {NUONUO, PHOEBE} and pet.motion_menu.menuAction().isVisible())
+                          and pet.motion_menu.menuAction().isVisible())
         report['pang_alpha'] = pet.pointer.hit(point) and not pet.pointer.hit(QPoint(2, 2))
         pet.panel.grab().save(str(folder/'pang-settings.png'))
         pet.grab().save(str(folder/'pang-desktop.png'))
@@ -146,16 +99,39 @@ def start(pet, folder):
         send(QEvent.MouseButtonPress)
         send(QEvent.MouseMove, QPoint(-28, -8))
         yield 120
-        report['pang_move'] = (pet.pos() == before-QPoint(28,8) and a.still is a.pang
+        report['pang_move'] = (pet.pos() == before-QPoint(28, 8) and a.still is a.pang
                                and a.plush_running() and a.actions.run.gait is not None)
         send(QEvent.MouseButtonRelease)
         yield 400
         a.actions.cancel()
         report['pang_actions'] = (a.actions.manual_play('A02') and a.actions.active == 'A02'
                                   and a.actions.manual_play('E03') and a.actions.active == 'E03' and a.plush_eating
+                                  and a.actions.manual_play('E04') and a.actions.active == 'E04'
+                                  and a.actions.manual_play('E05') and a.actions.active == 'E05'
                                   and a.actions.manual_play('R02') and a.actions.run.gait is not None
                                   and a.actions.run.gait.whirlwind)
+        # Verify Pang E04 snowball frame playback and screen-hit overlay trigger live!
+        from actions import PANG_THUMB_FRAMES, SNOWBALL_LAUNCH_FRAME
+        before_snow = pet.snow.launch_count
+        assert a.actions.manual_play('E04') and a.actions.active == 'E04'
+        thumb = PANG_THUMB_FRAMES['E04']
+        a.actions.picture(a.actions.start + thumb)
+        pet.picture = a.actions.frame_pixmap('P_E04', thumb)
+        pet.grab().save(str(folder/'pang-snowball.png'))
+        a.actions.picture(a.actions.start + SNOWBALL_LAUNCH_FRAME)
+        report['pang_snowball'] = (pet.snow.launch_count == before_snow + 1 and pet.snow.active)
+        pet.snow.stop()
         a.actions.cancel()
+        # Verify Pang autonomous walking works live!
+        pet.move(620, before.y())
+        walk_start_x = pet.x()
+        session = a.actions.wander.plan(pet, style='short')
+        assert session is not None and a.actions.run.begin_wander(session)
+        yield 650
+        report['pang_wander'] = (a.actions.run.wandering and pet.x() != walk_start_x and pet.y() == before.y())
+        a.actions.cancel()
+        pet.move(before)
+        # Reopen against the same isolated preferences (Pang -> Original cold return).
         fresh = type(pet)(idle_folder=a.library.builtin, resource_root=a.library.root)
         fresh.show()
         fresh.open_panel(2)
@@ -163,6 +139,16 @@ def start(pet, folder):
         report['pang_reopen'] = (fresh.idle.still is fresh.idle.pang and fresh.idle.plush_running()
                                  and fresh.panel.look_buttons[PANG].isChecked()
                                  and fresh.panel.library.loaded_look == PANG and not fresh.idle.job)
+        fresh.panel.look_buttons[ORIGINAL].click()
+        assert fresh.idle.job and fresh.panel.library.loaded_look == PANG
+        for _ in range(200):
+            if fresh.idle.timer.isActive():
+                break
+            yield 30
+        report['cold_return'] = (fresh.idle.actions.playable() and fresh.panel.library.loaded
+                                 and fresh.panel.library.loaded_look == ORIGINAL
+                                 and all(not c.icon().isNull() for c in fresh.panel.library.clips.values()))
+        fresh.panel.grab().save(str(folder/'cold-return.png'))
         fresh.panel.close()
         fresh.hide()
         fresh.deleteLater()
@@ -197,11 +183,6 @@ def start(pet, folder):
         saved = (a.library.root/'selection.json').read_bytes()
         looks[PANG].click()
         assert a.still is a.pang and a.plush_running()
-        people[PHOEBE].click()
-        yield 200
-        assert a.character == PHOEBE and not a.frames and a.plush is None
-        people[NUONUO].click()
-        report['pang_remembered'] = a.still is a.pang and a.plush_running() and looks[PANG].isChecked()
         looks[ORIGINAL].click()
         yield from wait()
         yield 300
@@ -244,7 +225,7 @@ def start(pet, folder):
         else:
             QTimer.singleShot(delay, run)
             return
-        (folder/'report.json').write_text(json.dumps(report, indent=2))
+        (folder/'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2))
         temp.cleanup()
         pet.quit_action.trigger()
-    QTimer.singleShot(200, run)
+    QTimer.singleShot(400, run)

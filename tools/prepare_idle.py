@@ -61,7 +61,7 @@ def display(path):
 
 
 def save_frame(path, i, frame):
-    frame.save(path, lossless=True, method=2, exact=True)
+    frame.save(path, lossless=True, quality=100, method=5, exact=True)
     data = path.read_bytes()
     digest = hashlib.sha256(data).hexdigest()
     with Image.open(path) as saved:

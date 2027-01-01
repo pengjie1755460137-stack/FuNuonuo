@@ -1,5 +1,6 @@
 """FuNuonuo — local, animated desktop companion."""
 from pathlib import Path
+import os
 import sys
 import logging
 import time
@@ -11,6 +12,7 @@ from actions import (CATALOG, CATEGORIES, CLICK_FURIOUS, CLICK_NORMAL,
                      CLICK_PROTEST, IDLE_AUTO, IDLE_INTERVAL_DEFAULT,
                      IDLE_INTERVAL_MAX, IDLE_INTERVAL_MIN, IDLE_MODES,
                      IDLE_REST, MENU_INTERACTIVE)
+from accessories import CATALOG as ACCESSORY_CATALOG
 from window_controls import IdleIntervalControl
 import characters
 from wardrobe import BUILTIN
@@ -26,8 +28,9 @@ from edge_dock import EdgeDock, edge_x, inward_delta, pull_threshold, snap_edge
 from idle import CACHE, Idle
 from performance import Performance
 from interaction import Feedback, PointerFilter
+from snow_effect import SnowSplatOverlay
 
-VERSION = "0.0.46"
+VERSION = "0.1.0"
 PORTRAIT = Path(__file__).resolve().parent / "work/red/正面.png"
 
 
@@ -54,6 +57,7 @@ class Pet(QWidget):
         self.dock = EdgeDock(self)
         self.feedback = Feedback(self)
         self.pointer = PointerFilter(self)
+        self.snow = SnowSplatOverlay(self)
         self.probe = None
         self.offset = None
         self.dragged = False
@@ -62,10 +66,20 @@ class Pet(QWidget):
         self.panel = self.tray = self.login = self.log_dir = None
         self.menu.addAction("弗糯糯 v"+VERSION).setEnabled(False)
         self.panel_action = self.menu.addAction("设置…", self.open_panel)
-        self.outfit_menu = self.menu.addMenu("装扮")
+        self.outfit_menu = self.menu.addMenu("皮肤")
+        self.outfit_menu.aboutToShow.connect(self.sync_outfit_menu)
         self.outfit_group = QActionGroup(self)
         self.outfit_group.setExclusive(True)
         self.outfit_items = {}
+        self._outfit_sig = None
+        self.accessory_menu = self.menu.addMenu("配饰")
+        self.accessory_menu.aboutToShow.connect(self.sync_accessory_menu)
+        self.accessory_items = {}
+        for acc_key, info in ACCESSORY_CATALOG.items():
+            act = self.accessory_menu.addAction(
+                info['name'], lambda checked=False, k=acc_key: self._toggle_accessory(k))
+            act.setCheckable(True)
+            self.accessory_items[acc_key] = act
         self.motion_menu = self.menu.addMenu("手动动作")
         self.motion_items = {}
         self.idle_mode_group = QActionGroup(self)
@@ -109,6 +123,7 @@ class Pet(QWidget):
         self.menu.addSeparator()
         self.quit_action = self.menu.addAction("退出弗糯糯", self.close)
         self.sync_outfit_menu()
+        self.sync_accessory_menu()
 
     def open_panel(self, index=0):
         if self.panel is None:
@@ -124,7 +139,7 @@ class Pet(QWidget):
 
     def _select_outfit(self, appearance, pack_key=None):
         idle = self.idle
-        if not idle or idle.job or not idle.is_nuonuo:
+        if not idle or idle.job:
             return
         if appearance == characters.PANG:
             idle.select_appearance(characters.PANG)
@@ -136,66 +151,113 @@ class Pet(QWidget):
                 idle.select(pack_key)
         self.sync_outfit_menu()
 
+    def _toggle_accessory(self, acc_key):
+        idle = self.idle
+        if not idle or idle.job:
+            self.sync_accessory_menu()
+            return
+        idle.accessories.toggle(acc_key, animate=True)
+        self.sync_accessory_menu()
+
+    def sync_accessory_menu(self):
+        idle = self.idle
+        enabled = bool(idle and not idle.job)
+        self.accessory_menu.setEnabled(enabled)
+        for acc_key, act in self.accessory_items.items():
+            act.setEnabled(enabled)
+            act.setChecked(bool(idle and idle.accessories.has(acc_key)))
+
     def sync_outfit_menu(self):
         menu = self.outfit_menu
+        idle = self.idle
+        if not idle:
+            if self._outfit_sig != ('none',):
+                for act in list(self.outfit_group.actions()):
+                    self.outfit_group.removeAction(act)
+                menu.clear()
+                self.outfit_items = {}
+                menu.addAction("打开皮肤与动作…", lambda: self.open_panel(2))
+                self._outfit_sig = ('none',)
+            return
+        busy = bool(idle.job)
+        extra_keys = tuple(k for k in idle.library.choices() if k != BUILTIN)
+        # Check disk presence only — never trigger lazy idle.pang decoding at startup.
+        pang_ok = characters.PANG_ART.exists()
+        struct_sig = (extra_keys, pang_ok)
+        full_sig = (idle.appearance, idle.key, busy, extra_keys, pang_ok)
+        if self._outfit_sig == full_sig:
+            return
+        # Update checks/enabled states in place when the structure hasn't changed
+        # (especially while the submenu is open so actions are never torn down under cursor).
+        if self._outfit_sig is not None and self._outfit_sig[3:] == struct_sig and self.outfit_items:
+            self.outfit_group.setExclusive(False)
+            for item_key, act in self.outfit_items.items():
+                if item_key == 'original':
+                    act.setChecked(idle.uses_outfit and idle.key == BUILTIN)
+                    act.setEnabled(not busy)
+                elif item_key == characters.PANG:
+                    act.setChecked(idle.is_pang)
+                    act.setEnabled(pang_ok and not busy)
+                else:
+                    act.setChecked(idle.uses_outfit and idle.key == item_key)
+                    act.setEnabled(not busy)
+            self.outfit_group.setExclusive(True)
+            self._outfit_sig = full_sig
+            return
         for act in list(self.outfit_group.actions()):
             self.outfit_group.removeAction(act)
         menu.clear()
         self.outfit_items = {}
-        idle = self.idle
-        if not idle:
-            menu.addAction("打开装扮与动作…", lambda: self.open_panel(2))
-            return
-        busy = bool(idle.job)
-        if idle.is_nuonuo:
-            def add_choice(item_key, title, checked, enabled, appearance, pack_key=None):
-                act = menu.addAction(
-                    title, lambda checked=False, ap=appearance, pk=pack_key: self._select_outfit(ap, pk))
-                act.setCheckable(True)
-                act.setChecked(checked)
-                act.setEnabled(enabled and not busy)
-                self.outfit_group.addAction(act)
-                self.outfit_items[item_key] = act
-                return act
 
-            add_choice('original', characters.APPEARANCES[characters.ORIGINAL],
-                       idle.uses_outfit and idle.key == BUILTIN, True,
-                       characters.ORIGINAL, BUILTIN)
-            for key in idle.library.choices():
-                if key == BUILTIN:
-                    continue
-                try:
-                    name = idle.library.info(key)['name']
-                except Exception:
-                    name = key
-                add_choice(key, name, idle.uses_outfit and idle.key == key, True,
-                           characters.ORIGINAL, key)
-            # Check disk presence only — never trigger lazy idle.pang decoding at startup.
-            pang_ok = characters.PANG_ART.exists()
-            pang_act = add_choice(characters.PANG, characters.APPEARANCES[characters.PANG],
-                                  idle.is_pang, pang_ok, characters.PANG)
-            if not pang_ok:
-                pang_act.setToolTip('图片不可用')
-        else:
-            note = menu.addAction("当前人物暂无其他装扮")
-            note.setEnabled(False)
+        def add_choice(item_key, title, checked, enabled, appearance, pack_key=None):
+            act = menu.addAction(
+                title, lambda checked=False, ap=appearance, pk=pack_key: self._select_outfit(ap, pk))
+            act.setCheckable(True)
+            act.setChecked(checked)
+            act.setEnabled(enabled and not busy)
+            self.outfit_group.addAction(act)
+            self.outfit_items[item_key] = act
+            return act
+
+        add_choice('original', characters.APPEARANCES[characters.ORIGINAL],
+                   idle.uses_outfit and idle.key == BUILTIN, True,
+                   characters.ORIGINAL, BUILTIN)
+        for key in extra_keys:
+            try:
+                name = idle.library.info(key)['name']
+            except Exception:
+                name = key
+            add_choice(key, name, idle.uses_outfit and idle.key == key, True,
+                       characters.ORIGINAL, key)
+        pang_act = add_choice(characters.PANG, characters.APPEARANCES[characters.PANG],
+                              idle.is_pang, pang_ok, characters.PANG)
+        if not pang_ok:
+            pang_act.setToolTip('图片不可用')
         menu.addSeparator()
-        menu.addAction("打开装扮与动作…", lambda: self.open_panel(2))
+        menu.addAction("打开皮肤与动作…", lambda: self.open_panel(2))
+        self._outfit_sig = full_sig
 
     def sync_motion_menu(self):
-        self.sync_outfit_menu()
-        self.motion_menu.menuAction().setVisible(not self.idle or self.idle.is_nuonuo)
-        enabled = bool(self.idle and self.idle.actions.playable())
+        idle = self.idle
+        if idle:
+            head = (idle.appearance, idle.key, bool(idle.job))
+            if self._outfit_sig is None or self._outfit_sig[:3] != head:
+                self.sync_outfit_menu()
+            self.sync_accessory_menu()
+        self.motion_menu.menuAction().setVisible(True)
+        enabled = bool(idle and idle.actions.playable())
         self.motion_menu.setEnabled(enabled)
-        if self.idle and hasattr(self, 'idle_mode_items'):
-            current = self.idle.actions.idle_mode
+        if idle and hasattr(self, 'idle_mode_items'):
+            current = idle.actions.idle_mode
             if current in self.idle_mode_items:
                 self.idle_mode_items[current].setChecked(True)
-        if self.idle and hasattr(self, 'idle_interval_control'):
-            self.idle_interval_control.sync(self.idle.actions.idle_interval)
+        if idle and hasattr(self, 'idle_interval_control'):
+            self.idle_interval_control.sync(idle.actions.idle_interval)
             self.idle_interval_control.setEnabled(enabled)
 
     def sync_visibility(self):
+        self.sync_outfit_menu()
+        self.sync_accessory_menu()
         self.sync_motion_menu()
         self.dock.update_cursor(QCursor.pos())
         self.settings.pass_action.setEnabled(self.can_hide() or self.settings.through)
@@ -265,6 +327,7 @@ class Pet(QWidget):
         self.pointer.stop()
         self.offset = None
         self.dock.stop()
+        self.snow.stop()
         self.feedback.enter("idle")
         if self.idle:
             self.idle.stop()
@@ -291,7 +354,7 @@ class Pet(QWidget):
         if self.idle and self.idle.timer.isActive() and self.last_painted != self.idle.slot:
             self.painted += 1
             self.last_painted = self.idle.slot
-        if self.probe and self.idle.slot >= 0:
+        if self.probe and self.idle and self.idle.slot >= 0:
             self.probe.record(self.idle.slot)
 
     def cancel_gesture(self):
@@ -314,6 +377,8 @@ class Pet(QWidget):
     def mousePressEvent(self, event):
         self.pointer.rub.reset()
         point = event.globalPosition().toPoint()
+        if event.button() == Qt.RightButton and self.pointer.unlock_at(event.position()):
+            return
         if event.button() == Qt.RightButton and self.offset is not None:
             self.cancel_gesture()
             self.menu.popup(point)
@@ -353,6 +418,8 @@ class Pet(QWidget):
                 self.voice.reset()
                 self.dragged = True
             areas = available()
+            if not areas:
+                return
             area = (QApplication.screenAt(point).availableGeometry()
                     if QApplication.screenAt(point)
                     else (screen_for(self.pos(), self.size(), areas) or areas[0]))
@@ -421,15 +488,32 @@ class Pet(QWidget):
                             self.idle.actions.land()
                         self.feedback.enter("land")
                         self.settings.save()
-            elif ((not self.idle or self.idle.is_nuonuo)
-                  and (event.globalPosition().toPoint()-self.press_point).manhattanLength()
+            elif ((event.globalPosition().toPoint()-self.press_point).manhattanLength()
                   < QApplication.startDragDistance() and self.pointer.hit(event.position())):
-                self.voice.click(event.timestamp() or time.monotonic_ns() // 1_000_000)
+                now = event.timestamp() or time.monotonic_ns() // 1_000_000
+                self.voice.click(now)
                 self.feedback.enter("tap")
                 if self.idle:
                     self.idle.actions.click_response(self.voice.tier)
 
     def closeEvent(self, event):
+        self.voice.reset()
+        self.performance.poll.stop()
+        self.pointer.stop()
+        self.dock.stop()
+        self.snow.stop()
+        self.feedback.enter("idle")
+        self.settings.heartbeat.stop()
+        self.settings.recheck.stop()
+        if self.idle:
+            self.idle.stop()
+            self.idle.release.stop()
+        if self.panel is not None:
+            self.panel.close()
+        if self.updates is not None:
+            self.updates.stop.set()
+            self.updates.poll.stop()
+            self.updates.period.stop()
         self.settings.save()
         self.menu.hide()
         event.accept()
@@ -453,6 +537,10 @@ def main():
     checks.add("--verify-edge")
     edge_test = "--verify-edge" in sys.argv
     testing = bool(checks.intersection(sys.argv))
+    if testing:
+        # Route every verifier, including its update cache, away from live settings.
+        folder = Path(os.environ.get("FUNUONUO_VERIFY_ROOT") or folder / "verification")
+        folder.mkdir(parents=True, exist_ok=True)
     manager = "--verify-manager" in sys.argv
     if stress or endurance:
         import tempfile
@@ -499,7 +587,7 @@ def main():
         log.error("正面图加载失败")
         QMessageBox.critical(None, "弗糯糯无法启动", str(error))
         return 1
-    if (not testing or action_test) and app.platformName() == "cocoa":
+    if (not testing or action_test or wardrobe_test) and app.platformName() == "cocoa":
         try:
             pet.voice.player = MacVoice(volume=0 if testing else 0.65)
             QTimer.singleShot(350, pet.voice.player.warm)
@@ -523,19 +611,25 @@ def main():
                                             Path(sys.executable).parents[2])
             except (OSError, AttributeError):
                 log.warning("系统登录项不可用")
-    from update_center import Center
+    from update_center import Center, WORKER as UPDATE_WORKER
     pet.updates = Center(pet,folder,VERSION,schedule=not testing)
     app.aboutToQuit.connect(pet.updates.stop.set)
+    def shutdown_pools():
+        from idle import POOL as IDLE_POOL
+        from actions import POOL as ACTION_POOL
+        for pool in (IDLE_POOL, ACTION_POOL, UPDATE_WORKER):
+            pool.shutdown(wait=False, cancel_futures=True)
+    app.aboutToQuit.connect(shutdown_pools)
     app_icon = QIcon(pet.idle.original)
     app.setWindowIcon(app_icon)
     if "--verify-a01" in sys.argv or endurance:
         pet.idle.actions.auto = False
     if "--verify-a01" in sys.argv:
         from playback_check import Probe
-        pet.probe = Probe(pet)
+        pet.probe = Probe(pet, folder)
     if "--verify-input" in sys.argv:
         from input_check import start
-        start(pet)
+        start(pet, folder)
     tray = None
     if settings_path is not None and QSystemTrayIcon.isSystemTrayAvailable():
         tray = QSystemTrayIcon(app_icon, pet)

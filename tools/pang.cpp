@@ -66,6 +66,39 @@ inline V at(const Pixel* src, float x, float y) {
     return mix(mix(read(s[0]), read(s[1]), px - ix),
                mix(read(s[W]), read(s[W + 1]), px - ix), py - iy);
 }
+inline V atArm(const Pixel* tex, int tw, int th, float u, float v) {
+    if (u < 0.f || v < 0.f || u > float(tw - 1) || v > float(th - 1)) {
+        return V{0, 0, 0, 0};
+    }
+    int ix = int(u), iy = int(v);
+    float fx = u - float(ix), fy = v - float(iy);
+    int ix1 = min(tw - 1, ix + 1), iy1 = min(th - 1, iy + 1);
+    const Pixel* r0 = tex + iy * tw;
+    const Pixel* r1 = tex + iy1 * tw;
+    return mix(mix(read(r0[ix]), read(r0[ix1]), fx),
+               mix(read(r1[ix]), read(r1[ix1]), fx), fy);
+}
+inline V sampleCrossMean(const Pixel* src, float x, float y, float d) {
+    V sum = unpremul(at(src, x, y));
+    sum += unpremul(at(src, x - d, y));
+    sum += unpremul(at(src, x + d, y));
+    sum += unpremul(at(src, x, y - d));
+    sum += unpremul(at(src, x, y + d));
+    sum *= 0.2f;
+    sum.w = 255.f;
+    return sum;
+}
+inline V sampleArmCrossMean(const Pixel* tex, int tw, int th) {
+    float cx = tw * 0.5f, cy = th * 0.5f, d = th * 0.08f;
+    V sum = unpremul(atArm(tex, tw, th, cx, cy));
+    sum += unpremul(atArm(tex, tw, th, cx - d, cy));
+    sum += unpremul(atArm(tex, tw, th, cx + d, cy));
+    sum += unpremul(atArm(tex, tw, th, cx, cy - d));
+    sum += unpremul(atArm(tex, tw, th, cx, cy + d));
+    sum *= 0.2f;
+    sum.w = 255.f;
+    return sum;
+}
 // Color-key the neutral cool sage-grey bangs so bangs always stay in front of face effects.
 inline float hairMaskOf(V orig) {
     return S(96.f, 128.f, orig.y)
@@ -124,7 +157,7 @@ struct Pose {
     float runPhase = 0.f, runYaw = 0.f, runDrive = 0.f, runSpeed = 0.f;
 
     // Cached source fur colors
-    V skinLeft, skinRight, pawLeft, pawRight, footCol;
+    V skinLeft, skinRight, pawLeft, pawRight, pawLeftMean, pawRightMean, footCol;
 
     void initBase(const Pixel* src, float time, float blink) {
         float phase = 1.61f * time + .23f * sinf(.93f * time);
@@ -141,6 +174,8 @@ struct Pose {
         pawLeft.w = 255.f;
         pawRight = unpremul(at(src, REST_PAW_R.x, REST_PAW_R.y));
         pawRight.w = 255.f;
+        pawLeftMean = sampleCrossMean(src, REST_PAW_L.x + 6.f, REST_PAW_L.y - 12.f, 20.f);
+        pawRightMean = sampleCrossMean(src, REST_PAW_R.x + 6.f, REST_PAW_R.y - 12.f, 20.f);
         footCol = mix(unpremul(at(src, 400.f, 1292.f)), unpremul(at(src, 770.f, 1292.f)), .5f);
         footCol.w = 255.f;
 
@@ -246,7 +281,7 @@ struct Pose {
         hold = S(.04f, .76f, snack) * S(total - .06f, total - .82f, snack);
         bagAlpha = S(.06f, .48f, snack) * S(total - .10f, total - .68f, snack);
         bagScale = mix(.82f, 1.f, hold);
-        rightActive = (snack > .10f && snack < total - .10f) ? 1.f : 0.f;
+        rightActive = (snack > .03f && snack < total - .04f) ? 1.f : 0.f;
         leftActive = (snack > INTRO - .14f && snack < INTRO + bodyLen + .70f) ? 1.f : 0.f;
 
         float ct = snack - INTRO;
@@ -530,7 +565,7 @@ struct Pose {
         gazeX = 12.f * holdT;
         gazeY = -4.f * holdT;
         blushAmt = .28f * holdT;
-        leftActive = S(.08f, .20f, p) * S(.92f, .80f, p);
+        leftActive = S(.05f, .07f, p) * S(.95f, .93f, p);
         rightActive = 0.f;
         left = blend(restL, {348.f, 765.f}, holdT);
         leftElbow = -16.f * holdT;
@@ -703,7 +738,7 @@ struct Pose {
         squashY = 1.f - .025f * cozy;
         squashX = 1.f + .020f * cozy;
 
-        leftActive = rightActive = S(.06f, .18f, p) * S(.94f, .82f, p);
+        leftActive = rightActive = S(.04f, .06f, p) * S(.96f, .94f, p);
         left = blend(restL, {365.f + dx * .3f, 808.f}, cozy);
         right = blend(restR, {805.f + dx * .3f, 808.f}, cozy);
     }
@@ -768,7 +803,7 @@ struct Pose {
         sparkle = .65f * u;
         mouthMode = 2;
         mouthAmt = .48f * u;
-        leftActive = rightActive = u;
+        leftActive = rightActive = (u > .001f ? 1.f : 0.f);
         left = blend(restL, {218.f, 895.f}, u);
         right = blend(restR, {952.f, 895.f}, u);
     }
@@ -819,20 +854,22 @@ struct Pose {
         float d = runDrive;
 
         // Smoothly hide static feet as the animated feet / whirlwind wheel fade in.
+        const float walkW = whirlwind ? 0.f : (1.f - S(0.f, .50f, runSpeed));
+        const float paceK = mix(1.f, .42f, walkW);
         footHide = S(.02f, .22f, max(d, mag * .65f));
-        float bounce = whirlwind ? 4.f * cosf(2.f * w) * d : 16.f * fabsf(sinf(w)) * d;
-        jumpY = (whirlwind ? 26.f : 6.f) * d + bounce;
+        float bounce = whirlwind ? 4.f * cosf(2.f * w) * d : mix(16.f, 7.f, walkW) * fabsf(sinf(w)) * d;
+        jumpY = (whirlwind ? 26.f : mix(6.f, 1.5f, walkW)) * d + bounce;
         // Cohesive whole-body forward lean around the lower belly/wheel pivot (zero head-off-belly shear).
         swingPivotY = 1140.f;
-        swing = facing * (whirlwind ? .115f : .068f) * max(d, mag * .55f);
-        dx = facing * (whirlwind ? 14.f : 12.f) * d;
-        tilt = facing * (whirlwind ? .036f : .032f) * d;
-        hairSway = -facing * (18.f + (whirlwind ? 48.f : 28.f) * d) + (whirlwind ? 6.f * sinf(4.f * w) : 4.f * sinf(2.f * w));
+        swing = facing * (whirlwind ? .115f : .068f * paceK) * max(d, mag * .55f);
+        dx = facing * (whirlwind ? 14.f : 12.f * paceK) * d;
+        tilt = facing * (whirlwind ? .036f : .032f * paceK) * d;
+        hairSway = -facing * (18.f * paceK + (whirlwind ? 48.f : 28.f * paceK) * d) + (whirlwind ? 6.f * sinf(4.f * w) : 4.f * paceK * sinf(2.f * w));
 
         gazeX = facing * 22.f;
         gazeY = -2.f * d;
-        eyeOpen = (whirlwind ? .24f : .18f) * d;
-        sparkle = (whirlwind ? .65f : .35f) * d;
+        eyeOpen = (whirlwind ? .24f : .18f * paceK) * d;
+        sparkle = (whirlwind ? .65f : .35f * paceK) * d;
         blushAmt = .48f * d;
         if (whirlwind) {
             browAmt = .65f * d;
@@ -842,10 +879,10 @@ struct Pose {
             mouthAmt = .72f * d;
         } else {
             mouthMode = 4;
-            mouthAmt = .42f * d;
+            mouthAmt = mix(.42f, .08f, walkW) * d;
         }
 
-        // Coordinated elongated one-piece sprint arms.
+        // Coordinated elongated one-piece sprint arms (gentle swing when strolling).
         leftActive = rightActive = d;
         if (whirlwind) {
             float trailX = -facing * 115.f * d;
@@ -855,11 +892,11 @@ struct Pose {
             leftElbow = facing * 14.f * d;
             rightElbow = facing * 14.f * d;
         } else {
-            float armSwing = sinf(w) * 86.f * d;
-            left = {restL.x + armSwing, 852.f - 24.f * d - fabsf(armSwing) * .25f};
-            right = {restR.x - armSwing, 852.f - 24.f * d - fabsf(armSwing) * .25f};
-            leftElbow = -18.f * d;
-            rightElbow = 18.f * d;
+            float armSwing = sinf(w) * mix(86.f, 44.f, walkW) * d;
+            left = {restL.x + armSwing, 852.f - mix(24.f, 10.f, walkW) * d - fabsf(armSwing) * .25f};
+            right = {restR.x - armSwing, 852.f - mix(24.f, 10.f, walkW) * d - fabsf(armSwing) * .25f};
+            leftElbow = -18.f * paceK * d;
+            rightElbow = 18.f * paceK * d;
         }
     }
 };
@@ -1158,6 +1195,24 @@ inline void computeArmEndpoints(const Pose& p, bool left, Point& root, Point& ti
     tip = {root.x + delta.x, root.y + delta.y};
 }
 
+// Displacement-driven seamless trigger transition:
+// armAlpha reaches 1.0 slightly BEFORE eraseW fades out the resting paw mound,
+// eliminating both double-layer silhouettes and translucent chest gaps.
+inline void computeArmTransition(const Pose& p, bool left, float& armAlpha, float& eraseW) {
+    float active = left ? p.leftActive : p.rightActive;
+    if (active <= .001f) {
+        armAlpha = 0.f;
+        eraseW = 0.f;
+        return;
+    }
+    Point root, tip;
+    computeArmEndpoints(p, left, root, tip);
+    float len0 = sqrtf(sq(tip.x - root.x) + sq(tip.y - root.y));
+    float gate = S(0.f, .02f, active);
+    armAlpha = S(.5f, 8.f, len0) * gate;
+    eraseW = S(2.5f, 12.f, len0) * gate;
+}
+
 struct Canvas {
     Pixel* dst;
     int w, h;
@@ -1180,13 +1235,14 @@ struct Canvas {
         }
     }
 
-    void body(const Pixel* src, const Pose& p) {
+    void body(const Pixel* src, const Pixel* armlessSrc, const Pose& p, float eraseL, float eraseR) {
         const bool hasEyes = (p.eyeL + p.eyeR + p.joyL + p.joyR + p.eyeOpen + p.sparkle + fabsf(p.gazeX) + fabsf(p.gazeY)) > .001f;
         const bool hasMouth = (p.open + p.puff + p.mouthAmt) > .005f;
         const bool hasBrows = p.browAmt > .01f;
         const bool hasBlush = p.blushAmt > .01f;
         const bool hasVein = p.veinAmt > .01f;
         const bool doHairSway = (fabsf(p.hairSway) > .5f || p.hair > .01f);
+        const bool doArmless = (armlessSrc != nullptr && (eraseL > .005f || eraseR > .005f));
 
         for (int j = 0; j < h; ++j) {
             const float wy = oy + j * step;
@@ -1196,6 +1252,28 @@ struct Canvas {
                 BodySample wp = sampleBodyWarp(p, wx, wy, doHairSway);
                 float y = wp.y, sx = wp.sx, sy = wp.sy, belly = wp.belly, r = wp.r;
                 V c = at(src, sx, sy);
+
+                // Smoothly swap in the aligned armless plush chest patch only under lifted paw(s),
+                // protecting foreground cool sage-grey bangs so hair stays crisp and motionless.
+                if (doArmless && sy > 735.f && sy < 1035.f) {
+                    float swapW = 0.f;
+                    if (eraseL > .005f) {
+                        float dl = sqrtf(sq((sx - 296.f) / 148.f) + sq((sy - 882.f) / 126.f));
+                        swapW = max(swapW, S(1.06f, .72f, dl) * eraseL);
+                    }
+                    if (eraseR > .005f) {
+                        float dr = sqrtf(sq((sx - 864.f) / 142.f) + sq((sy - 882.f) / 124.f));
+                        swapW = max(swapW, S(1.06f, .72f, dr) * eraseR);
+                    }
+                    if (swapW > .005f) {
+                        if (sy < 808.f) {
+                            swapW *= (1.f - hairMaskOf(unpremul(c)));
+                        }
+                        if (swapW > .005f) {
+                            c = mix(c, at(armlessSrc, sx, sy), swapW);
+                        }
+                    }
+                }
 
                 // Smoothly fade out static feet during running (R01/R02) while preserving the round belly contour!
                 if (p.footHide > .005f && sy > 1180.f) {
@@ -1402,7 +1480,161 @@ struct Canvas {
         });
     }
 
-    // Seamless one-piece uniform round-ball width plush arm SDF:
+    // True 3D plush 9-Slice Bezier-skinned capsule arm (replaces procedural SDF plushArm when textured asset is available).
+    void plushArmTex(const Pixel* armTex, int armW, int armH, const Pose& p, bool left, float armAlpha) {
+        if (armAlpha <= .005f) return;
+        Point root, tip;
+        computeArmEndpoints(p, left, root, tip);
+        float vx0 = tip.x - root.x, vy0 = tip.y - root.y;
+        float len0 = sqrtf(vx0 * vx0 + vy0 * vy0);
+        float invLen = 1.f / max(1.f, len0);
+        float dirX = vx0 * invLen, dirY = vy0 * invLen;
+        float elbow = (left ? p.leftElbow : p.rightElbow) * armAlpha;
+        Point mid = blend(root, tip, .5f);
+        Point ctrl = {mid.x + (-dirY) * elbow, mid.y + dirX * elbow};
+
+        // Match constant resting round plush paw radius.
+        const float rWorld = left ? 91.f : 87.f;
+        const float pad = rWorld * 1.48f;
+        float minX = min({root.x, ctrl.x, tip.x}) - pad;
+        float maxX = max({root.x, ctrl.x, tip.x}) + pad;
+        float minY = min({root.y, ctrl.y, tip.y}) - pad;
+        float maxY = max({root.y, ctrl.y, tip.y}) + pad;
+
+        // Precompute Bezier polyline spine, cumulative arc length, and smooth unit vertex tangents outside pixel loop.
+        constexpr int MAX_N = 8;
+        const int N = (fabsf(elbow) < 1.f || len0 < 10.f) ? 1 : MAX_N;
+        Point Q[MAX_N + 1], VT[MAX_N + 1];
+        float SArc[MAX_N + 1];
+        SArc[0] = 0.f;
+        if (N == 1) {
+            Q[0] = root;
+            Q[1] = tip;
+            SArc[1] = len0;
+            Point tDef = (len0 > .5f) ? Point{dirX, dirY} : Point{1.f, 0.f};
+            VT[0] = VT[1] = tDef;
+        } else {
+            for (int k = 0; k <= N; ++k) {
+                float u = float(k) / float(N), iu = 1.f - u;
+                Q[k] = {iu * iu * root.x + 2.f * iu * u * ctrl.x + u * u * tip.x,
+                        iu * iu * root.y + 2.f * iu * u * ctrl.y + u * u * tip.y};
+                if (k > 0) {
+                    SArc[k] = SArc[k - 1] + sqrtf(sq(Q[k].x - Q[k - 1].x) + sq(Q[k].y - Q[k - 1].y));
+                }
+                float tx = 2.f * iu * (ctrl.x - root.x) + 2.f * u * (tip.x - ctrl.x);
+                float ty = 2.f * iu * (ctrl.y - root.y) + 2.f * u * (tip.y - ctrl.y);
+                float tl = sqrtf(tx * tx + ty * ty);
+                VT[k] = (tl > 1e-4f) ? Point{tx / tl, ty / tl} : Point{dirX, dirY};
+            }
+        }
+        const float LTotal = SArc[N];
+        const float armCy = float(armH) * 0.5f;
+        const float armR = float(armH) * (80.f / 256.f);
+        const float armX0 = float(armW) * (148.f / 512.f);
+        const float armX1 = float(armW) * (364.f / 512.f);
+        const float scaleTex = armR / rWorld;
+        const float LTex = armX1 - armX0;
+        const float LNeed = LTotal * scaleTex;
+        const float effScale = min(1.f, LTex / max(1.f, LNeed));
+        const bool singleSample = (LNeed >= LTex);
+        const float maxDist2 = sq(rWorld * 1.42f);
+
+        // Soft per-side lighting color gain calibrated from resting paw mean vs arm center mean.
+        V pawMean = left ? p.pawLeftMean : p.pawRightMean;
+        V armMean = sampleArmCrossMean(armTex, armW, armH);
+        V gain = {
+            clamp(pawMean.x / max(1.f, armMean.x), .86f, 1.14f),
+            clamp(pawMean.y / max(1.f, armMean.y), .86f, 1.14f),
+            clamp(pawMean.z / max(1.f, armMean.z), .86f, 1.14f),
+            1.f
+        };
+
+        const float boxCx = .5f * (minX + maxX);
+        const float boxCy = .5f * (minY + maxY);
+        box(boxCx, boxCy, .5f * (maxX - minX), .5f * (maxY - minY),
+            [&](V base, float mx, float my) {
+                float px = mx + boxCx, py = my + boxCy;
+                float bestD2 = 1e20f, bestSegT = 0.f;
+                int bestSeg = 0;
+                Point bestC = Q[0];
+                for (int k = 0; k < N; ++k) {
+                    float sx = Q[k + 1].x - Q[k].x, sy = Q[k + 1].y - Q[k].y;
+                    float segLen2 = sx * sx + sy * sy;
+                    float t = (segLen2 > 1e-4f) ? sat(((px - Q[k].x) * sx + (py - Q[k].y) * sy) / segLen2) : 0.f;
+                    float cx = Q[k].x + sx * t, cy = Q[k].y + sy * t;
+                    float d2 = sq(px - cx) + sq(py - cy);
+                    if (d2 < bestD2) {
+                        bestD2 = d2;
+                        bestSeg = k;
+                        bestSegT = t;
+                        bestC = {cx, cy};
+                    }
+                }
+                if (bestD2 > maxDist2) return base;
+
+                float dx = px - bestC.x, dy = py - bestC.y;
+                // Cast soft warm peach-brown shadow strictly onto body pixels underneath the arm (upper-right light).
+                if (base.w > 1.f) {
+                    float sd2 = sq((dx + 10.f) / rWorld) + sq((dy - 16.f) / rWorld);
+                    float shadow = S(1.48f, .86f, sd2) * S(-.18f, .78f, dy / rWorld) * armAlpha;
+                    base += V{-14.f, -18.f, -20.f, 0.f} * shadow * (base.w / 255.f);
+                }
+
+                float sArc = mix(SArc[bestSeg], SArc[bestSeg + 1], bestSegT);
+                Point T = blend(VT[bestSeg], VT[bestSeg + 1], bestSegT);
+                float tLen = sqrtf(T.x * T.x + T.y * T.y);
+                if (tLen > 1e-4f) { T.x /= tLen; T.y /= tLen; }
+                float dTang = dx * T.x + dy * T.y;
+                float dPerp = -dx * T.y + dy * T.x;
+
+                float vTex = armCy + dPerp * scaleTex;
+                float u1 = armX0 + sArc * scaleTex * effScale + dTang * scaleTex;
+                V cArm;
+                if (singleSample) {
+                    cArm = atArm(armTex, armW, armH, u1, vTex);
+                } else {
+                    float u2 = armX1 - (LTotal - sArc) * scaleTex * effScale + dTang * scaleTex;
+                    float baseW = S(-0.35f * rWorld, 0.35f * rWorld, (sArc - 0.5f * LTotal) + dTang);
+                    float distNorm = sqrtf(bestD2) / rWorld;
+                    float capLock = S(.55f, .82f, distNorm) * S(.02f, .25f, fabsf(dTang) / rWorld);
+                    float w = mix(baseW, (dTang >= 0.f ? 1.f : 0.f), capLock);
+                    if (w <= .002f) {
+                        cArm = atArm(armTex, armW, armH, u1, vTex);
+                    } else if (w >= .998f) {
+                        cArm = atArm(armTex, armW, armH, u2, vTex);
+                    } else {
+                        V c1 = atArm(armTex, armW, armH, u1, vTex);
+                        V c2 = atArm(armTex, armW, armH, u2, vTex);
+                        cArm = mix(c1, c2, w);
+                    }
+                }
+                if (cArm.w <= 1.f) return base;
+
+                // Apply calibrated L/R lighting gain and world-space upper-right studio spherical shading in straight RGB.
+                V rgbCol = unpremul(cArm);
+                rgbCol.x *= gain.x;
+                rgbCol.y *= gain.y;
+                rgbCol.z *= gain.z;
+                float rn = min(1.f, sqrtf(bestD2) / rWorld);
+                float z = sqrtf(max(0.f, 1.f - rn * rn));
+                float ndotl = clamp((dx / rWorld) * .48f - (dy / rWorld) * .62f + z * .62f, -1.f, 1.f);
+                if (ndotl > .62f) {
+                    float hi = (ndotl - .62f) / .38f;
+                    rgbCol += V{11.f, 10.f, 9.f, 0.f} * hi;
+                } else {
+                    float sh = sat((.62f - ndotl) / 1.15f);
+                    rgbCol -= V{28.f, 35.f, 38.f, 0.f} * sh;
+                }
+                rgbCol.x = clamp(rgbCol.x, 0.f, 255.f);
+                rgbCol.y = clamp(rgbCol.y, 0.f, 255.f);
+                rgbCol.z = clamp(rgbCol.z, 0.f, 255.f);
+                float effA = (cArm.w / 255.f) * armAlpha;
+                V premulArm = {rgbCol.x * effA, rgbCol.y * effA, rgbCol.z * effA, 255.f * effA};
+                return premulArm + base * (1.f - effA);
+            });
+    }
+
+    // Seamless one-piece uniform round-ball width plush arm SDF (fallback when texture assets are omitted):
     // At rest (len0 <= 5), renders nothing so the original round plush lump remains untouched.
     // When moving, extends at the EXACT same plump round-ball width from root to tip (zero pinch, zero stripes).
     void plushArm(const Pixel* src, const Pose& p, bool left) {
@@ -1627,14 +1859,17 @@ struct Canvas {
         const bool whirlwind = (p.runMode == 2);
         const float d = p.runDrive;
         const float omega = 2.f * PI * p.runPhase;
-        const float bounce = whirlwind ? 6.f * cosf(2.f * omega) * d : 22.f * fabsf(sinf(omega)) * d;
-        const float jumpY = (whirlwind ? 22.f : 6.f) * d + bounce;
-        const float pitch = (whirlwind ? 0.055f : 0.032f) * d * (flipX ? -1.f : 1.f);
+        const float walkW = whirlwind ? 0.f : (1.f - S(0.f, .50f, p.runSpeed));
+        const float bounce = whirlwind ? 6.f * cosf(2.f * omega) * d : mix(22.f, 9.f, walkW) * fabsf(sinf(omega)) * d;
+        const float jumpY = (whirlwind ? 22.f : mix(6.f, 1.f, walkW)) * d + bounce;
+        // Straighten pang_side's forward running lean into an upright stroll during slow walk & side hold.
+        const float basePitch = whirlwind ? (0.055f * d) : mix(0.032f * d, -0.078f * max(d, 0.55f), walkW);
+        const float pitch = basePitch * (flipX ? -1.f : 1.f);
         const float cs = cosf(-pitch), sn = sinf(-pitch);
         const float pivotX = flipX ? (1176.f - 660.f) : 660.f;
         const float pivotY = 1090.f;
-        const float hideAmt = whirlwind ? S(.02f, .20f, max(d, fabsf(p.runYaw) * .7f)) : S(.08f, .30f, d);
-        const float flutterAmp = (whirlwind ? 18.f : 10.f) * d;
+        const float hideAmt = S(.02f, .20f, max(d, fabsf(p.runYaw) * .7f));
+        const float flutterAmp = (whirlwind ? 18.f : mix(10.f, 3.5f, walkW)) * d;
 
         for (int j = 0; j < h; ++j) {
             const float wy = oy + j * step;
@@ -1661,14 +1896,15 @@ struct Canvas {
 
                 V c = at(sideSrc, sx, sy);
 
-                // Cleanly hide static feet below the rounded side-profile belly arc during R02 (and R01 trot).
-                if (hideAmt > .005f && sy > 1060.f) {
+                // Cleanly hide static feet below the rounded side-profile belly arc during R02 (and R01 walk/trot).
+                if (hideAmt > .005f && sy > 1020.f) {
                     float u = clamp((sx - 665.f) / 295.f, -1.35f, 1.35f);
                     float bellyRim = (whirlwind ? 1172.f : 1192.f) - 46.f * u * u;
-                    // Back foot sits slightly further left (x=360..480, y=1090..1221) — mask cleanly behind belly arc.
-                    float backFoot = S(470.f, 410.f, sx) * S(1070.f, 1110.f, sy);
+                    // Back foot protrudes below the rounded hip (sx=390..465, sy=1025..1095).
+                    float bellyLeft = 416.f + (sy - 1020.f) * 0.72f;
+                    float backFoot = S(bellyLeft + 10.f, bellyLeft - 14.f, sx) * S(1022.f, 1055.f, sy);
                     float frontCut = S(bellyRim - 14.f, bellyRim + 14.f, sy);
-                    float hide = max(frontCut, backFoot * 0.96f) * hideAmt;
+                    float hide = max(frontCut, backFoot) * hideAmt;
                     if (sy > bellyRim - 12.f && sy < bellyRim + 12.f && sx > 440.f && sx < 940.f && whirlwind) {
                         float rim = S(10.f, 2.f, fabsf(sy - bellyRim)) * hideAmt;
                         c = mix(c, light(rgb(154, 124, 112), -18.f), rim * .28f);
@@ -1683,23 +1919,24 @@ struct Canvas {
         }
     }
 
-    // Animated stubby plush feet for side-profile trot (R01).
+    // Animated stubby plush feet for side-profile walk/trot (R01).
     void runFeetSide(const Pose& p) {
         if (p.runMode != 1) return;
         const bool flipX = (p.runYaw < 0.f);
         const float dir = flipX ? -1.f : 1.f;
         const float w = 2.f * PI * p.runPhase;
         const float d = p.runDrive;
+        const float walkW = 1.f - S(0.f, .50f, p.runSpeed);
         const float cxBase = flipX ? (1176.f - 665.f) : 665.f;
-        const float jumpY = 6.f * d + 22.f * fabsf(sinf(w)) * d;
+        const float jumpY = mix(6.f, 1.f, walkW) * d + mix(22.f, 9.f, walkW) * fabsf(sinf(w)) * d;
         for (int pass = 0; pass < 2; ++pass) {
             bool far = (pass == 0);
             float ph = w + (far ? PI : 0.f);
-            float strideX = 128.f * sinf(ph) * d * dir;
-            float liftY = max(0.f, cosf(ph)) * 38.f * d;
+            float strideX = mix(128.f, 68.f, walkW) * sinf(ph) * d * dir;
+            float liftY = max(0.f, cosf(ph)) * mix(38.f, 18.f, walkW) * d;
             float fx = cxBase + (far ? -26.f * dir : 26.f * dir) + strideX;
             float fy = 1184.f - jumpY - liftY;
-            float angle = -cosf(ph) * .36f * d * dir;
+            float angle = -cosf(ph) * mix(.36f, .18f, walkW) * d * dir;
             float cs = cosf(angle), sn = sinf(angle);
             box(fx, fy, 128.f, 96.f, [&](V base, float dx, float dy) {
                 float u = (dx * cs + dy * sn) / 106.f;
@@ -1789,7 +2026,9 @@ struct Canvas {
         });
     }
 
-    void paintPose(const Pixel* src, const Pixel* sideSrc, const Pose& p) {
+    void paintPose(const Pixel* src, const Pixel* sideSrc,
+                   const Pixel* armlessSrc, const Pixel* armTex, int armW, int armH,
+                   const Pose& p) {
         if (p.runMode > 0 && sideSrc != nullptr && fabsf(p.runYaw) >= .25f) {
             memset(dst, 0, size_t(w) * size_t(h) * sizeof(Pixel));
             if (p.runMode == 1) runFeetSide(p);
@@ -1798,12 +2037,26 @@ struct Canvas {
             if (p.runMode == 2) whirlwindWheelSide(p, true);
             return;
         }
+        const bool useTexArm = (armlessSrc != nullptr && armTex != nullptr && armW >= 64 && armH >= 32);
+        float armAlphaL = 0.f, eraseL = 0.f, armAlphaR = 0.f, eraseR = 0.f;
+        if (useTexArm) {
+            computeArmTransition(p, true, armAlphaL, eraseL);
+            computeArmTransition(p, false, armAlphaR, eraseR);
+        }
+        auto drawArm = [&](bool left) {
+            if (useTexArm) {
+                plushArmTex(armTex, armW, armH, p, left, left ? armAlphaL : armAlphaR);
+            } else {
+                plushArm(src, p, left);
+            }
+        };
+
         if (p.runMode > 0) {
             memset(dst, 0, size_t(w) * size_t(h) * sizeof(Pixel));
             if (p.runMode == 1) runFeet(p);
             else whirlwindWheel(p, false);
         }
-        body(src, p);
+        body(src, useTexArm ? armlessSrc : nullptr, p, eraseL, eraseR);
         if (p.runMode == 2) {
             whirlwindWheel(p, true);
         }
@@ -1813,24 +2066,24 @@ struct Canvas {
                 packetBack(p);
                 if (p.emerge < .92f) {
                     crisp(p.chip, p.chipAngle, p.chipSize, p.bitten);
-                    plushArm(src, p, true);
+                    drawArm(true);
                 }
                 packetFront(p);
                 if (p.emerge >= .92f) {
                     crisp(p.chip, p.chipAngle, p.chipSize, p.bitten);
-                    plushArm(src, p, true);
+                    drawArm(true);
                 }
-                plushArm(src, p, false);
+                drawArm(false);
                 crumbs(p);
             }
             return;
         }
 
         if (p.leftActive > .005f) {
-            plushArm(src, p, true);
+            drawArm(true);
         }
         if (p.rightActive > .005f) {
-            plushArm(src, p, false);
+            drawArm(false);
         }
         if (p.daifukuAlpha > .01f) {
             Point rootL, tipL;
@@ -1854,10 +2107,12 @@ extern "C" void render_plush(const Pixel* source, Pixel* output, int scale,
                              double seconds, double blink, double snack, int chips) {
     Pose p(source, float(seconds), float(blink), float(snack), chips);
     Canvas frame(output, scale);
-    frame.paintPose(source, nullptr, p);
+    frame.paintPose(source, nullptr, nullptr, nullptr, 0, 0, p);
 }
 
-extern "C" void render_plush_action_v2(const Pixel* source, const Pixel* sideSource,
+extern "C" void render_plush_action_v3(const Pixel* source, const Pixel* sideSource,
+                                       const Pixel* armlessSource, const Pixel* armTex,
+                                       int armW, int armH,
                                        Pixel* output, int scale,
                                        double seconds, double blink,
                                        int actionId, double progress,
@@ -1865,13 +2120,79 @@ extern "C" void render_plush_action_v2(const Pixel* source, const Pixel* sideSou
     Pose p(source, float(seconds), float(blink), actionId, float(progress),
            float(yaw), float(drive), float(speed), chips);
     Canvas frame(output, scale);
-    frame.paintPose(source, sideSource, p);
+    frame.paintPose(source, sideSource, armlessSource, armTex, armW, armH, p);
+}
+
+extern "C" void render_plush_action_v2(const Pixel* source, const Pixel* sideSource,
+                                       Pixel* output, int scale,
+                                       double seconds, double blink,
+                                       int actionId, double progress,
+                                       double yaw, double drive, double speed, int chips) {
+    render_plush_action_v3(source, sideSource, nullptr, nullptr, 0, 0,
+                           output, scale, seconds, blink,
+                           actionId, progress, yaw, drive, speed, chips);
 }
 
 extern "C" void render_plush_action(const Pixel* source, Pixel* output, int scale,
                                     double seconds, double blink,
                                     int actionId, double progress,
                                     double yaw, double drive, double speed, int chips) {
-    render_plush_action_v2(source, nullptr, output, scale, seconds, blink,
+    render_plush_action_v3(source, nullptr, nullptr, nullptr, 0, 0,
+                           output, scale, seconds, blink,
                            actionId, progress, yaw, drive, speed, chips);
+}
+
+// Idle-only sampling in the 368 x 400 display coordinate system.
+// Keep the upper lash, fringe and cheek outside the moving embroidery.
+extern "C" void idle_gaze(const Pixel* src, Pixel* dst, int width, int plush, float dx, float dy) {
+    const int k = width / 368;
+    for (float cx : {plush ? 128.f : 148.f, plush ? 235.f : 218.f}) {
+        float cy = plush ? 179.f : 156.f;
+        float radius = plush ? 22.f : 14.f;
+        for (int j = int(cy-20)*k; j < int(cy+28)*k; ++j) {
+            float y = (j+.5f)/k - cy;
+            float vertical = S(-15.f,-6.f,y)*S(28.f,18.f,y);
+            if (!vertical) continue;
+            for (int i = int(cx-radius-10)*k; i < int(cx+radius+10)*k; ++i) {
+                float x = (i+.5f)/k - cx;
+                float w = vertical * S(radius+9.f,radius-1.f,fabsf(x));
+                if (!w) continue;
+                dst[j*width+i] = pack(atArm(src,width,400*k,
+                    i-k*w*dx*(plush ? 5.8f : 4.f), j-k*w*dy*3.4f));
+            }
+        }
+    }
+}
+
+// Inverse projection of a shallow rounded face. The nose travels farther
+// than the fringe and silhouette; fade the neck rotation before the torso.
+extern "C" void idle_turn(const Pixel* src, Pixel* dst, int width, int plush,
+                          float dx, float dy, float yaw, float pitch) {
+    const int k = width / 368;
+    const float rx = plush ? 153.f : 108.f, ry = plush ? 135.f : 101.f;
+    const float eyeY = plush ? 179.f : 156.f;
+    const float radius = plush ? 22.f : 14.f;
+    const float turn = yaw * (plush ? 11.f : 8.5f);
+    const float nod = pitch * (plush ? 6.f : 4.5f);
+    for (int j=0; j<(plush ? 270 : 224)*k; ++j) {
+        float y = (j+.5f)/k;
+        float neck = plush ? S(270.f,204.f,y) : S(224.f,175.f,y);
+        float v = (y-eyeY+24.f)/ry;
+        for (int i=0; i<width; ++i) {
+            float x = (i+.5f)/k;
+            float u = (x-184.f)/rx;
+            float depth = neck*S(1.24f,.03f,u*u+v*v);
+            float sx = x - turn*depth - neck*yaw*(eyeY-y)*.025f;
+            float sy = y - nod*depth + neck*yaw*(184.f-x)*.017f;
+            float ey = sy-eyeY;
+            if (ey > -16.f && ey < 32.f) {
+                float cx = plush ? (sx < 182 ? 128.f : 235.f) : (sx < 182 ? 148.f : 218.f);
+                float ex = fabsf(sx-cx);
+                float w = S(-16.f,-5.f,ey)*S(32.f,17.f,ey)*S(radius+13.f,radius-2.f,ex);
+                sx -= w*dx*(plush ? 7.8f : 5.5f);
+                sy -= w*dy*4.6f;
+            }
+            dst[j*width+i] = pack(atArm(src,width,400*k,sx*k-.5f,sy*k-.5f));
+        }
+    }
 }

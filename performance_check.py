@@ -44,6 +44,7 @@ def start(pet, folder, endurance):
                 break
 
     def stress():
+        idle.actions.auto = False
         yield from wait()
         pet.open_panel(4)
         ui = pet.panel

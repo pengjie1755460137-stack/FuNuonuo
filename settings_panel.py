@@ -1,11 +1,12 @@
 """Management window shared by the pet and the menu bar."""
 from PySide6.QtCore import Qt, QUrl, QTimer, QSize
-from PySide6.QtGui import QDesktopServices, QIcon
-from characters import APPEARANCES, NAMES, NUONUO, ORIGINAL, PANG, PHOEBE
+from PySide6.QtGui import QDesktopServices, QIcon, QPixmap
+from characters import APPEARANCES, ORIGINAL, PANG
 from PySide6.QtWidgets import (QApplication, QWidget, QHBoxLayout, QVBoxLayout,
     QLabel, QPushButton, QStackedWidget, QFrame, QButtonGroup)
 from window_controls import Switch, Percent
 from glass import backdrop, install
+from wander import WALK_DISTS, WALK_FREQS
 
 REPO = 'https://github.com/pengjie1755460137-stack/FuNuonuo'
 STYLE = """
@@ -117,7 +118,7 @@ class Panel(QWidget):
         self.tabs = QButtonGroup(self)
         self.tabs.idClicked.connect(self.pages.setCurrentIndex)
         self.pages.currentChanged.connect(lambda i: self.tabs.button(i).setChecked(True))
-        for i, title in enumerate(('常规设置', '窗口设置', '装扮与动作', '更新与版本', '运行与性能', '关于项目')):
+        for i, title in enumerate(('常规设置', '窗口设置', '皮肤与动作', '更新与版本', '运行与性能', '关于项目')):
             tab = QPushButton(title)
             tab.setObjectName('nav')
             tab.setCheckable(True)
@@ -138,6 +139,8 @@ class Panel(QWidget):
         nav.addWidget(label('v' + QApplication.applicationVersion(), 'muted'), 0, Qt.AlignCenter)
         pet.settings.changed.connect(self.sync)
         pet.settings.notice.changed.connect(self.sync)
+        if pet.idle:
+            pet.idle.changed.connect(self.sync)
         self.sync()
 
     def showEvent(self, event):
@@ -176,6 +179,54 @@ class Panel(QWidget):
         self.run_styles.idClicked.connect(self.pet.settings.set_whirlwind)
         self.run_row = row('拖动移动方式', '左右拖动角色时的跑姿，切换后下次拖动生效', styles)
         box.addWidget(self.run_row)
+        self.auto_walk = Switch('自主走动')
+        self.auto_walk.clicked.connect(self.pet.settings.set_auto_walk)
+        walk_card = QFrame()
+        walk_card.setObjectName('row')
+        walk_outer = QVBoxLayout(walk_card)
+        walk_outer.setContentsMargins(15, 9, 15, 10)
+        walk_outer.setSpacing(8)
+        walk_top = QHBoxLayout()
+        walk_top.setContentsMargins(0, 0, 0, 0)
+        walk_info = QVBoxLayout()
+        walk_info.addWidget(label('自主走动'))
+        walk_info.addWidget(label('待机间隙自动在桌面散步，原版与胖糯糯等皮肤同步支持（锁定位置时暂停）', 'muted'))
+        walk_top.addLayout(walk_info, 1)
+        self.auto_walk.setAccessibleName('自主走动')
+        walk_top.addWidget(self.auto_walk)
+        walk_outer.addLayout(walk_top)
+        self.walk_options = QWidget()
+        walk_opts = QHBoxLayout(self.walk_options)
+        walk_opts.setContentsMargins(0, 2, 0, 0)
+        walk_opts.setSpacing(6)
+        walk_opts.addWidget(label('走动频率', 'muted'))
+        self.walk_freq_group = QButtonGroup(self)
+        self.walk_freq_buttons = {}
+        for key, title in WALK_FREQS:
+            btn = QPushButton(title)
+            btn.setObjectName('edgeChip')
+            btn.setCheckable(True)
+            btn.setAccessibleName('走动频率：' + title)
+            btn.clicked.connect(lambda checked=False, k=key: self.pet.settings.set_walk_freq(k))
+            self.walk_freq_group.addButton(btn)
+            self.walk_freq_buttons[key] = btn
+            walk_opts.addWidget(btn)
+        walk_opts.addSpacing(18)
+        walk_opts.addWidget(label('走动距离', 'muted'))
+        self.walk_dist_group = QButtonGroup(self)
+        self.walk_dist_buttons = {}
+        for key, title in WALK_DISTS:
+            btn = QPushButton(title)
+            btn.setObjectName('edgeChip')
+            btn.setCheckable(True)
+            btn.setAccessibleName('走动距离：' + title)
+            btn.clicked.connect(lambda checked=False, k=key: self.pet.settings.set_walk_dist(k))
+            self.walk_dist_group.addButton(btn)
+            self.walk_dist_buttons[key] = btn
+            walk_opts.addWidget(btn)
+        walk_opts.addStretch(1)
+        walk_outer.addWidget(self.walk_options)
+        box.addWidget(walk_card)
         self.warning = label('', 'alert')
         box.addWidget(self.warning)
 
@@ -220,7 +271,7 @@ class Panel(QWidget):
         edge_line.addWidget(self.edge_dock)
         box.addWidget(row('贴边嵌入', '拖到屏幕左右边缘松手时自动嵌入，靠近时探头', edge_ctrl))
         self.through.clicked.connect(s.set_through)
-        box.addWidget(row('鼠标穿透', '本次运行有效，可从菜单栏关闭', self.through))
+        box.addWidget(row('鼠标穿透', '右键点桌宠解除，也可从菜单栏关闭', self.through))
         actions = QHBoxLayout()
         actions.addWidget(button('回到主屏', self.pet.find_pet))
         actions.addWidget(button('移到下一屏', s.next_screen))
@@ -242,6 +293,9 @@ class Panel(QWidget):
         s = self.pet.settings
         s.set_through(False)
         s.set_locked(False)
+        s.set_auto_walk(True)
+        s.set_walk_freq('normal')
+        s.set_walk_dist('medium')
         s.set_edge_dock(True)
         s.set_opacity(100)
         s.set_remember(True)
@@ -259,45 +313,23 @@ class Panel(QWidget):
             self.sections.addWidget(self.library)
             self.sections.addWidget(self.resources)
             self.section_title = label('动作库','heading')
-            self.section_button = button('装扮管理', self.switch_section)
+            self.section_button = button('皮肤管理', self.switch_section)
             header = QHBoxLayout()
             header.addWidget(self.section_title)
             header.addStretch()
             header.addWidget(self.section_button)
             box.addLayout(header)
-            # People are independent of the outfit resource picker. Keep
-            # this row accessible from both the library and wardrobe.
-            line = QHBoxLayout()
-            line.setSpacing(10)
-            line.addWidget(label('人物'))
-            self.people = QButtonGroup(self)
-            self.character_buttons = {}
-            for key in NAMES:
-                choice = QPushButton(NAMES[key])
-                choice.setObjectName('person')
-                choice.setAccessibleName('切换人物到'+NAMES[key])
-                choice.setIconSize(QSize(38, 42))
-                choice.setFixedHeight(52)
-                choice.setCheckable(True)
-                choice.clicked.connect(lambda checked=False, k=key: self.pet.idle.select_character(k))
-                self.people.addButton(choice)
-                self.character_buttons[key] = choice
-                line.addWidget(choice, 1)
-            self.character_buttons[NUONUO].setIcon(QIcon(self.pet.idle.original))
-            self.avatar_look = ORIGINAL
-            box.addLayout(line)
-
             self.look_row = QWidget()
             looks = QHBoxLayout(self.look_row)
             looks.setContentsMargins(0, 0, 0, 0)
             looks.setSpacing(10)
-            looks.addWidget(label('形象'))
+            looks.addWidget(label('皮肤'))
             self.look_group = QButtonGroup(self)
             self.look_buttons = {}
             for key, name in APPEARANCES.items():
                 choice = QPushButton(name)
                 choice.setObjectName('filter')
-                choice.setAccessibleName('切换弗糯糯形象到'+name)
+                choice.setAccessibleName('切换弗糯糯皮肤到'+name)
                 choice.setIconSize(QSize(24, 26))
                 choice.setCheckable(True)
                 choice.clicked.connect(lambda checked=False, k=key: self.pet.idle.select_appearance(k))
@@ -307,24 +339,31 @@ class Panel(QWidget):
             looks.addStretch()
             self.look_buttons[ORIGINAL].setIcon(QIcon(self.pet.idle.original))
             box.addWidget(self.look_row)
-            self.static_page = QFrame()
-            self.static_page.setObjectName('row')
-            content = QVBoxLayout(self.static_page)
-            content.setSpacing(10)
-            content.addStretch()
-            self.static_portrait = QLabel()
-            content.addWidget(self.static_portrait, 0, Qt.AlignCenter)
-            self.static_title = label('', 'brand')
-            self.static_hint = label('', 'muted')
-            content.addWidget(self.static_title, 0, Qt.AlignCenter)
-            content.addWidget(self.static_hint, 0, Qt.AlignCenter)
+            self.accessory_row = QWidget()
+            accs = QHBoxLayout(self.accessory_row)
+            accs.setContentsMargins(0, 0, 0, 0)
+            accs.setSpacing(10)
+            accs.addWidget(label('配饰'))
+            from accessories import CATALOG as ACCESSORY_CATALOG
+            self.accessory_buttons = {}
+            for acc_key, info in ACCESSORY_CATALOG.items():
+                btn = QPushButton(info['name'])
+                btn.setObjectName('filter')
+                btn.setAccessibleName('配饰：' + info['name'])
+                btn.setIconSize(QSize(22, 22))
+                btn.setCheckable(True)
+                btn.clicked.connect(lambda checked=False, k=acc_key: self.pet.idle.accessories.set_equipped(k, checked, animate=True))
+                self.accessory_buttons[acc_key] = btn
+                accs.addWidget(btn)
+            accs.addStretch()
+            self._acc_icons_look = None
+            box.addWidget(self.accessory_row)
             self.portraits = {}
             self.character_note = label('', 'alert')
-            content.addWidget(self.character_note, 0, Qt.AlignCenter)
-            content.addStretch()
-            self.sections.addWidget(self.static_page)
+            self.character_note.setVisible(False)
+            box.addWidget(self.character_note)
             self.outfit_section = 0
-            box.addWidget(self.sections,1)
+            box.addWidget(self.sections, 1)
         else:
             box.addWidget(label('未配置动作资源。', 'muted'))
 
@@ -340,45 +379,37 @@ class Panel(QWidget):
     def sync_character(self):
         idle = self.pet.idle
         # Settings may be opened at launch, during the first outfit read.
-        # Keep JPEG and thumbnail initialization out of that interval.
+        # Keep portrait and thumbnail initialization out of that interval.
         busy = bool(idle.job)
-        if not busy and not self.portraits:
-            for key, pic, choice in ((PHOEBE, idle.phoebe, self.character_buttons[PHOEBE]),
-                                     (PANG, idle.pang, self.look_buttons[PANG])):
-                if pic.isNull():
-                    choice.setToolTip('图片不可用')
-                    continue
+        if not busy and PANG not in self.portraits:
+            pic = idle.pang
+            choice = self.look_buttons[PANG]
+            if pic.isNull():
+                choice.setToolTip('图片不可用')
+            else:
                 choice.setIcon(QIcon(pic))
-                preview = pic.scaledToHeight(440, Qt.SmoothTransformation)
-                preview.setDevicePixelRatio(2)
-                self.portraits[key] = preview
-            if PHOEBE in self.portraits:
-                self.static_portrait.setPixmap(self.portraits[PHOEBE])
-        self.character_buttons[idle.character].setChecked(True)
+                self.portraits[PANG] = True
         self.look_buttons[idle.appearance].setChecked(True)
-        if not busy and self.avatar_look != idle.appearance:
-            self.character_buttons[NUONUO].setIcon(self.look_buttons[idle.appearance].icon())
-            self.avatar_look = idle.appearance
-        self.look_row.setVisible(idle.is_nuonuo)
-        for key, choice in {**self.character_buttons, **self.look_buttons}.items():
-            choice.setEnabled(not busy and (key in (NUONUO, ORIGINAL) or key in self.portraits))
-        self.run_row.setVisible(idle.is_nuonuo)
+        self.look_row.setVisible(True)
+        for key, choice in self.look_buttons.items():
+            choice.setEnabled(not busy and (key == ORIGINAL or key in self.portraits))
+        if not busy and getattr(self, '_acc_icons_look', None) != idle.appearance:
+            for acc_key, btn in self.accessory_buttons.items():
+                icon_pix = idle.accessories.icon_pixmap(acc_key, idle.appearance)
+                if icon_pix is not None and not icon_pix.isNull():
+                    btn.setIcon(QIcon(icon_pix))
+            self._acc_icons_look = idle.appearance
+        for acc_key, btn in self.accessory_buttons.items():
+            btn.setChecked(idle.accessories.has(acc_key))
+            btn.setEnabled(not busy)
+        self.run_row.setVisible(True)
         self.section_button.setVisible(idle.uses_outfit)
-        if idle.is_nuonuo:
-            n = self.outfit_section if idle.uses_outfit else 0
-            self.section_title.setText(('动作库','装扮管理')[n])
-            self.section_button.setText(('装扮管理','返回动作库')[n])
-            self.sections.setCurrentIndex(n)
-            self.character_note.setText(idle.message)
-            self.character_note.setVisible(bool(idle.message))
-        else:
-            self.section_title.setText('装扮与动作')
-            self.static_portrait.setPixmap(self.portraits[PHOEBE])
-            self.static_title.setText(NAMES[PHOEBE])
-            self.static_hint.setText('静态形象 · 暂无动作和语音')
-            self.sections.setCurrentWidget(self.static_page)
-            self.character_note.setText(idle.message)
-            self.character_note.setVisible(bool(idle.message))
+        n = self.outfit_section if idle.uses_outfit else 0
+        self.section_title.setText(('动作库', '皮肤管理')[n])
+        self.section_button.setText(('皮肤管理', '返回动作库')[n])
+        self.sections.setCurrentIndex(n)
+        self.character_note.setText(idle.message)
+        self.character_note.setVisible(bool(idle.message))
 
     def update_page(self, box):
         if self.pet.updates:
@@ -495,6 +526,7 @@ class Panel(QWidget):
             self.hint.setText(hint if perf.saved else '保存失败，当前模式仅本次有效。')
         self.status.setText('已暂停' if not p.isVisible() else
                             '贴边嵌入' if p.dock.docked else
+                            '自主散步' if p.idle and p.idle.actions.run.wandering else
                             '拖动 · 侧身跟跑' if p.idle and p.idle.actions.run.gait else
                             f"胖糯糯 · {self._pang_status_label()} · {perf.idle_rate(p.idle.active_fps())} fps" if p.idle and p.idle.plush_running() else
                             f"{p.idle.actions.active or p.idle.meta['action']} · 待机 {perf.idle_rate(p.idle.meta['fps'])} fps" if p.idle and p.idle.frames and p.idle.enabled else '静态显示')
@@ -512,6 +544,12 @@ class Panel(QWidget):
         self.next_button.setEnabled(len(QApplication.screens()) > 1)
         self.pin.setChecked(p.settings.top)
         self.remember.setChecked(p.settings.remember)
+        self.auto_walk.setChecked(p.settings.auto_walk)
+        self.walk_options.setEnabled(p.settings.auto_walk)
+        if p.settings.walk_freq in self.walk_freq_buttons:
+            self.walk_freq_buttons[p.settings.walk_freq].setChecked(True)
+        if p.settings.walk_dist in self.walk_dist_buttons:
+            self.walk_dist_buttons[p.settings.walk_dist].setChecked(True)
         self.run_styles.button(int(p.settings.whirlwind)).setChecked(True)
         for warning in (self.warning, self.window_warning):
             warning.setText('设置保存失败，本次修改仅在退出前有效。' if p.settings.notice.isVisible() else '')

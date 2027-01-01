@@ -6,7 +6,8 @@ import random
 import sys
 import time
 
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtCore import QPointF
+from PySide6.QtGui import QImage, QPainter, QPixmap
 
 FPS = 24
 INTERVAL = 5.0
@@ -97,6 +98,16 @@ def action_renderer_v2():
     return fn
 
 
+@cache
+def action_renderer_v3():
+    fn = c.CDLL(str(LIBRARY)).render_plush_action_v3
+    fn.argtypes = (c.c_void_p, c.c_void_p, c.c_void_p, c.c_void_p, c.c_int, c.c_int,
+                   c.c_void_p, c.c_int, c.c_double, c.c_double,
+                   c.c_int, c.c_double, c.c_double, c.c_double, c.c_double, c.c_int)
+    fn.restype = None
+    return fn
+
+
 def smooth(x):
     u = max(0., min(x, 1.))
     return u*u*(3-2*u)
@@ -162,10 +173,11 @@ class Timeline:
 
 
 class Plush:
-    def __init__(self, portrait, side_portrait=None):
+    def __init__(self, portrait, side_portrait=None, armless_portrait=None, arm_texture=None):
         self.draw = renderer()
         self.draw_action = action_renderer()
         self.draw_action_v2 = action_renderer_v2()
+        self.draw_action_v3 = action_renderer_v3()
         self.timeline = Timeline()
         self._epoch = time.monotonic()
         self._blink_at = self.timeline.blink_at
@@ -187,8 +199,41 @@ class Plush:
             if (sim.width(), sim.height(), sim.bytesPerLine()) == (736, 800, 2944):
                 self.side_source = sim
                 self.side_pixels = c.addressof(c.c_char.from_buffer(self.side_source.bits()))
+        self.armless_source = None
+        self.armless_pixels = 0
+        if armless_portrait is None:
+            try:
+                import characters
+                armless_portrait = characters.pang_armless_portrait()
+            except Exception:
+                armless_portrait = None
+        if armless_portrait is not None and not armless_portrait.isNull():
+            aim = armless_portrait.toImage().convertToFormat(QImage.Format_RGBA8888_Premultiplied)
+            if (aim.width(), aim.height(), aim.bytesPerLine()) == (736, 800, 2944):
+                self.armless_source = aim
+                self.armless_pixels = c.addressof(c.c_char.from_buffer(self.armless_source.bits()))
+        self.arm_source = None
+        self.arm_pixels = 0
+        self.arm_w = 0
+        self.arm_h = 0
+        if arm_texture is None:
+            try:
+                import characters
+                arm_texture = characters.pang_arm_texture()
+            except Exception:
+                arm_texture = None
+        if arm_texture is not None and not arm_texture.isNull():
+            arm_img = arm_texture.toImage() if hasattr(arm_texture, 'toImage') else arm_texture
+            arm_img = arm_img.convertToFormat(QImage.Format_RGBA8888_Premultiplied)
+            if arm_img.width() >= 64 and arm_img.height() >= 32 and arm_img.bytesPerLine() == arm_img.width() * 4:
+                self.arm_source = arm_img
+                self.arm_pixels = c.addressof(c.c_char.from_buffer(self.arm_source.bits()))
+                self.arm_w = arm_img.width()
+                self.arm_h = arm_img.height()
         self._small = QImage(368, 400, self.source.format())
         self._large = QImage(736, 800, self.source.format())
+        self._small_shift = QImage(368, 400, self.source.format())
+        self._large_shift = QImage(736, 800, self.source.format())
         self._small_ptr = c.addressof(c.c_char.from_buffer(self._small.bits()))
         self._large_ptr = c.addressof(c.c_char.from_buffer(self._large.bits()))
 
@@ -214,27 +259,46 @@ class Plush:
         scale = 1 if large else 2
         image = self._large if large else self._small
         ptr = self._large_ptr if large else self._small_ptr
-        self.draw(self.pixels, ptr, scale, time, blink, snack, int(chips))
+        act_id = ACTION_IDS['E03'] if snack >= 0.0 else ACTION_IDS['A01']
+        self.draw_action_v3(self.pixels, self.side_pixels, self.armless_pixels, self.arm_pixels,
+                            self.arm_w, self.arm_h, ptr, scale, float(time), float(blink),
+                            int(act_id), float(snack), 0.0, 0.0, 0.0, int(chips))
         return QPixmap.fromImage(image)
 
-    def render_action(self, seconds, blink, key, progress=0.0, yaw=0.0, drive=0.0,
-                      speed=0.0, large=False, chips=4):
+    def render_action_image(self, seconds, blink, key, progress=0.0, yaw=0.0, drive=0.0,
+                            speed=0.0, large=False, chips=4):
         scale = 1 if large else 2
         image = self._large if large else self._small
         ptr = self._large_ptr if large else self._small_ptr
         act_id = ACTION_IDS.get(key, 0)
-        self.draw_action_v2(self.pixels, self.side_pixels, ptr, scale, float(seconds), float(blink),
+        self.draw_action_v3(self.pixels, self.side_pixels, self.armless_pixels, self.arm_pixels,
+                            self.arm_w, self.arm_h, ptr, scale, float(seconds), float(blink),
                             int(act_id), float(progress), float(yaw), float(drive),
                             float(speed), int(chips))
-        return QPixmap.fromImage(image)
+        return image
 
-    def render_run(self, gait, large=False):
+    def render_action(self, seconds, blink, key, progress=0.0, yaw=0.0, drive=0.0,
+                      speed=0.0, large=False, chips=4):
+        return QPixmap.fromImage(self.render_action_image(
+            seconds, blink, key, progress=progress, yaw=yaw, drive=drive,
+            speed=speed, large=large, chips=chips))
+
+    def render_run(self, gait, large=False, offset_x=0.0):
         key = 'R02' if gait.whirlwind else 'R01'
         now = self.continuous_time()
         drive = smooth(gait.drive)
-        return self.render_action(now, 0.0, key, progress=gait.phase,
-                                  yaw=gait.yaw, drive=drive, speed=gait.speed,
-                                  large=large)
+        src_img = self.render_action_image(now, 0.0, key, progress=gait.phase,
+                                           yaw=gait.yaw, drive=drive, speed=gait.speed,
+                                           large=large)
+        if abs(offset_x) < 1e-3:
+            return QPixmap.fromImage(src_img)
+        buf = self._large_shift if large else self._small_shift
+        buf.fill(0)
+        p = QPainter(buf)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.drawImage(QPointF(offset_x, 0.0), src_img)
+        p.end()
+        return QPixmap.fromImage(buf)
 
     def thumbnail(self, key):
         pix = self._thumbs.get(key)

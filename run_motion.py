@@ -4,12 +4,13 @@ import json
 import logging
 import time
 
+from PySide6.QtCore import QRectF
 from PySide6.QtGui import QPixmap
 
 from edge_dock import snap_edge
 from preferences import available, screen_for
-from run_rig import Rig, cadence, clear_wheel_cache, ease, foot, img, mix, sat, stance, stride, wheel_foot
-from wardrobe import decode, file_bytes
+from run_rig import Rig, cadence, clear_wheel_cache, ease, foot, img, mix, painter, sat, stance, stride, wheel_foot
+from wardrobe import BUILTIN, decode, file_bytes
 
 
 PAUSE = .120
@@ -89,6 +90,16 @@ class Gait:
     def release(self):
         self.held = False
         self.distance = 0.
+
+    def turn_around(self, now):
+        """Request a planted in-place reversal without sliding the window backwards."""
+        if not self.held:
+            return
+        self.direction *= -1
+        if not self.turn_to:
+            self.turn_to = self.direction
+        self.distance = self.reverse = 0.
+        self.moved = now
 
     def step(self, now):
         dt = max(0., now-self.last)
@@ -180,11 +191,13 @@ class DragRun:
         self.idle = idle
         self.gait = None
         self.demo_start = None
+        self.wander_session = None
         self.rigs = {}
         self.pivots = {}
         self.turns = {}
         self.turn_hashes = None
         self._scratch = None
+        self._next_tick = 0.0
         self.failed = False
 
     def move(self, dx, height):
@@ -199,11 +212,11 @@ class DragRun:
             self.tick()
 
     def rate(self):
-        sprint = self.gait.velocity > FAST or self.gait.turn_to or self.gait.whirlwind
+        sprint = self.gait.velocity > FAST or self.gait.turn_to or self.gait.whirlwind or self.wandering
         return self.idle.pet.performance.target(60 if sprint else 48)
 
     def prepare(self, actions):
-        if getattr(self.idle, 'is_pang', False):
+        if getattr(self.idle, 'uses_rig', False):
             return bool(self.idle.plush and not self.idle.plush_failed)
         if self.failed or self.rigs:
             return bool(self.rigs)
@@ -221,6 +234,10 @@ class DragRun:
             logging.getLogger('pet').warning('侧跑资源不可用，沿用提起与落地')
         return bool(self.rigs)
 
+    @property
+    def wandering(self):
+        return bool(self.gait and self.wander_session is not None)
+
     def begin(self, dx, manual_key=None):
         a = self.idle
         actions = a.actions
@@ -234,6 +251,8 @@ class DragRun:
             self.demo_start = now
         style = RUN_MODES.get(manual_key, a.pet.settings.whirlwind)
         self.gait = Gait(1 if dx > 0 else -1, now, style)
+        self.wander_session = None
+        self._next_tick = 0.0
         a.pet.feedback.enter('idle')
         a.pet.picture = self.frame(actions._rest_picture(), a.pet.height())
         a.pet.update()
@@ -241,8 +260,42 @@ class DragRun:
         a.changed.emit()
         return True
 
+    def begin_wander(self, session):
+        a = self.idle
+        actions = a.actions
+        # Called from inside Idle.tick() while the single-shot timer is firing
+        # (so a.timer.isActive() is False during tick). Sync across all FuNuonuo looks!
+        if session is None or a.job:
+            return False
+        if getattr(a, 'uses_rig', False):
+            ready = bool(a.plush and not a.plush_failed and a.pet.isVisible() and not a.ready.isActive())
+        elif getattr(a, 'uses_outfit', False) and getattr(a, 'key', None) == BUILTIN:
+            ready = actions.available() and self.prepare(actions)
+        else:
+            ready = bool(getattr(a, 'uses_outfit', False) and a.enabled and not a.failed
+                         and a.frames and a.pet.isVisible() and not a.ready.isActive())
+        if not ready:
+            return False
+        actions.cancel()
+        now = time.monotonic()
+        session.last_now = now
+        session.pos_x = float(a.pet.x())
+        self.gait = Gait(session.first_direction, now, whirlwind=False)
+        self.demo_start = None
+        self.wander_session = session
+        a.pet.feedback.enter('idle')
+        a.pet.picture = self.frame(actions._rest_picture(), a.pet.height())
+        a.pet.update()
+        fps = max(1, a.pet.performance.target(60))
+        self._next_tick = now + 1.0 / fps
+        a.timer.start(max(1, round(1000 / fps)))
+        a.changed.emit()
+        return True
+
     def cancel(self):
         self.demo_start = None
+        self.wander_session = None
+        self._next_tick = 0.0
         if self.gait:
             self.gait = None
             self.idle.release.start(15000)
@@ -272,28 +325,75 @@ class DragRun:
 
     def frame(self, front, height):
         g = self.gait
-        if getattr(self.idle, 'is_pang', False):
-            plush = getattr(self.idle, 'plush', None)
-            if plush and not getattr(self.idle, 'plush_failed', False):
-                return plush.render_run(g, large=height > 220)
+        a = self.idle
+        acc = getattr(a, 'accessories', None)
+        if getattr(a, 'uses_rig', False):
+            plush = getattr(a, 'plush', None)
+            if plush and not getattr(a, 'plush_failed', False):
+                large = height > 220
+                h_buf = 800 if large else 400
+                offset_x = 0.0
+                if self.wander_session is not None and g.drive > 0.:
+                    offset_x = self.wander_session.sub_x * ease(g.drive) * (h_buf / max(1, height))
+                pix = plush.render_run(g, large=large, offset_x=offset_x)
+                if acc is not None:
+                    off_368 = offset_x * (368.0 / max(1, pix.width())) if abs(offset_x) > 1e-4 else 0.0
+                    pix = acc.apply_pang_run(pix, g, off_368)
+                return pix
             return front
+        if getattr(a, 'uses_outfit', False) and getattr(a, 'key', None) != BUILTIN:
+            frames = getattr(a, 'frames', None)
+            base = frames[max(0, a.slot) % len(frames)] if frames else front
+            if acc is not None:
+                base = acc.apply_rest(base)
+            h = min(800, max(400, height * 2))
+            w = round(h * .92)
+            if self._scratch is None or self._scratch.width() != w or self._scratch.height() != h:
+                self._scratch = img(w, h)
+            self._scratch.setDevicePixelRatio(1.0)
+            self._scratch.fill(0)
+            dr = ease(g.drive)
+            bob = abs(sin(2 * pi * g.phase)) * 6.0 * dr * (h / 400.0)
+            waddle = sin(2 * pi * g.phase) * 2.5 * dr
+            offset_x = 0.0
+            if self.wander_session is not None and g.drive > 0.:
+                offset_x = self.wander_session.sub_x * dr * (h / max(1, height))
+            p = painter(self._scratch)
+            p.translate(w * 0.5 + offset_x, h * 0.5 - bob)
+            if g.yaw < 0:
+                p.scale(-1.0, 1.0)
+            p.rotate(waddle)
+            p.drawPixmap(QRectF(-w * 0.5, -h * 0.5, w, h), base, QRectF(base.rect()))
+            p.end()
+            pixmap = QPixmap.fromImage(self._scratch)
+            pixmap.setDevicePixelRatio(2)
+            return pixmap
         if g.turn_to and g.state in ('turn', 'settle'):
+            index = round(5*(1+g.turn_to*g.yaw)) + (11 if g.turn_to > 0 else 0)
             pose = self.turning_frame(g)
             if pose is not None:
-                return pose
+                return acc.apply_tracked(pose, None, 'turn', index) if acc is not None else pose
         if abs(g.yaw) < .86:
             index = round(abs(g.yaw)*5.1)
             if not index:
                 return front
             ids = PIVOT[1 if g.yaw > 0 else -1]
-            return self.pivots[ids[index-1]]
+            frame_i = ids[index-1]
+            pose = self.pivots[frame_i]
+            return acc.apply_tracked(pose, None, 'I02', frame_i) if acc is not None else pose
         rig = self.rigs[1 if g.yaw > 0 else -1]
         h = min(800, max(400, height*2))
         w = round(h * .92)
         if self._scratch is None or self._scratch.width() != w or self._scratch.height() != h:
             self._scratch = img(w, h)
+        offset_x = 0.
+        if self.wander_session is not None and g.drive > 0.:
+            offset_x = self.wander_session.sub_x * ease(g.drive) * (h / max(1, height))
+        glasses_side = acc.red_side_rig_image() if acc is not None else None
+        baton_rig = acc.red_side_rig_baton_image() if acc is not None else None
         image = rig.render_into(self._scratch, g.phase, g.speed, ease(g.drive),
-                                g.dip, g.trail, g.near_behind, g.reach, g.whirlwind)
+                                g.dip, g.trail, g.near_behind, g.reach, g.whirlwind, offset_x,
+                                glasses_side=glasses_side, baton=baton_rig)
         pixmap = QPixmap.fromImage(image)
         pixmap.setDevicePixelRatio(2)
         return pixmap
@@ -317,6 +417,7 @@ class DragRun:
         g = self.gait
         previous = g.state
         now = time.monotonic()
+        pending_x = None
         if self.demo_start is not None and g.held:
             # Feed virtual travel into the same turn, brake and gait logic.
             # A demo never captures the mouse or changes the saved window.
@@ -328,18 +429,38 @@ class DragRun:
                 sign = 1 if elapsed < DEMO_TURN else -1
                 dt = min(PAUSE, max(0., now-g.last))
                 g.move(sign*rate*dt, 1512, now)
+        elif self.wander_session is not None:
+            pending_x = self.wander_session.step(now, idle.pet, g, defer_move=True)
         elif self.at_wall():
             dt = min(PAUSE, max(0., now - g.last))
             floor_rate = 4800. if g.whirlwind else stride(.52) * cadence(.52)
             g.move(g.direction * max(g.velocity, floor_rate) * dt, 1512, now)
         g.step(now)
         if g.state == 'idle':
+            finished_wander = bool(self.wander_session and self.wander_session.completed)
+            if pending_x is not None and pending_x != idle.pet.x():
+                idle.pet.move(pending_x, idle.pet.y())
             idle.begin()
+            if finished_wander:
+                idle.actions.finish_wander()
             return
         if g.state != 'hold' or previous != 'hold':
             idle.pet.picture = self.frame(idle.actions._rest_picture(), idle.pet.height())
             idle.slot += 1
+            if pending_x is not None and pending_x != idle.pet.x():
+                idle.pet.move(pending_x, idle.pet.y())
             idle.pet.update()
+        elif pending_x is not None and pending_x != idle.pet.x():
+            idle.pet.move(pending_x, idle.pet.y())
         fps = self.rate()
-        cost = (time.monotonic() - g.last)*1000
-        idle.timer.start(100 if g.state == 'hold' else max(1, round(1000/fps-cost)))
+        if g.state == 'hold':
+            self._next_tick = 0.0
+            idle.timer.start(100)
+        else:
+            interval = 1.0 / max(1, fps)
+            now_after = time.monotonic()
+            if self._next_tick <= 0.0 or abs(now_after - self._next_tick) > interval * 2.0:
+                self._next_tick = now_after + interval
+            else:
+                self._next_tick += interval
+            idle.timer.start(max(1, round((self._next_tick - now_after) * 1000.0)))

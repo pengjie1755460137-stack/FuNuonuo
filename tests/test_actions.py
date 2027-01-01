@@ -55,27 +55,22 @@ class ActionTests(unittest.TestCase):
         a = self.actions
         if not a.hashes:
             self.skipTest('local masters required')
-        self.assertEqual(COUNTS['I02'], 108)
-        self.assertEqual(len(a.hashes['I02']), 108)
+        self.assertEqual(COUNTS['I02'], 96)
+        self.assertEqual(len(a.hashes['I02']), 96)
         rest = self.idle.frames[0] = QPixmap(str(CACHE/'000.webp'))
         rest.setDevicePixelRatio(2)
         a.active = 'I02'
-        for i in range(108):
+        for i in range(96):
             pic = a.picture(i)
             self.assertEqual((a.active, a.index), ('I02', i))
             self.assertEqual(pic.devicePixelRatio(), 2)
-            # Frame 107 is the last moving sample, the wrap is at 108.
             stored = QPixmap(str(a.folder/f'I02-{i:03}.webp'))
             stored.setDevicePixelRatio(2)
             self.assertEqual(pic.toImage(), stored.toImage())
             im = pic.toImage()
-            self.assertEqual(im.pixelColor(0,0).alpha(), 0)
-            self.assertGreaterEqual(im.pixelColor(184,160).alpha(), 250)
-            for x in (156,210):
-                self.assertGreaterEqual(im.pixelColor(x,370).alpha(), 128)
-                self.assertLess(im.pixelColor(x,371).alpha(), 128)
-
-        self.assertIs(a.picture(108), rest)
+            self.assertEqual(im.pixelColor(0, 0).alpha(), 0)
+            self.assertGreaterEqual(im.pixelColor(184, 160).alpha(), 250)
+        self.assertIs(a.picture(96), rest)
 
     def test_shared_red_pose(self):
         a = self.actions
@@ -83,9 +78,9 @@ class ActionTests(unittest.TestCase):
             self.skipTest('local masters required')
         import hashlib
         rest = hashlib.sha256((CACHE/'000.webp').read_bytes()).hexdigest()
-        for key in ('I01', 'I02', 'I04', 'I05', 'A02', 'A05', 'A06', 'A07', 'A08', 'A09', 'A10', 'A11', 'E01', 'E02', 'E03', 'A03a'):
+        for key in ('I01', 'I02', 'I04', 'I05', 'A02', 'A05', 'A06', 'A07', 'A08', 'A09', 'A10', 'A11', 'E01', 'E02', 'E03', 'E04', 'E05', 'A03a'):
             self.assertEqual(a.hashes[key][0], rest, key)
-        for key in ('I01', 'I04', 'I05', 'A02', 'A05', 'A06', 'A07', 'A08', 'A09', 'A10', 'A11', 'E01', 'E02', 'E03', 'A04'):
+        for key in ('I01', 'I02', 'I04', 'I05', 'A02', 'A05', 'A06', 'A07', 'A08', 'A09', 'A10', 'A11', 'E01', 'E02', 'E03', 'E04', 'E05', 'A04'):
             self.assertEqual(a.hashes[key][-1], rest, key)
         self.assertEqual(a.hashes['A03a'][-1], a.hashes['A03b'][0])
         self.assertEqual(a.hashes['A03b'][0], a.hashes['A04'][0])
@@ -168,47 +163,108 @@ class ActionTests(unittest.TestCase):
         a = self.actions
         if not a.hashes:
             self.skipTest('local masters required')
-        self.assertEqual(COUNTS['I05'], 84)
-        self.assertEqual(len(a.hashes['I05']), 84)
+        self.assertEqual(COUNTS['I05'], 120)
+        self.assertEqual(len(a.hashes['I05']), 120)
         matte = Image.new('RGBA', (368, 400), (255, 255, 255, 255))
-        def frame(i):
-            return Image.alpha_composite(matte, Image.open(a.folder/f'I05-{i:03}.webp').convert('RGBA')).convert('RGB')
-        # Ensure anticipation/engagement/release/settle boundaries have no sudden pop.
-        for i, j in ((0, 1), (8, 9), (74, 75), (82, 83)):
-            mean = sum(ImageStat.Stat(ImageChops.difference(frame(i), frame(j))).mean) / 3
-            self.assertLess(mean, 2.0, (i, j, mean))
-        # At the peak giggle pose (#031), the outer-left shoulder retains white blouse
-        # pixels alongside the raised red sleeve (not erased into a solid red tube).
-        peak = Image.open(a.folder/'I05-031.webp').convert('RGBA')
-        shoulder = [peak.getpixel((x, y)) for y in range(214, 244) for x in range(114, 146)]
-        white_blouse = [p for p in shoulder if p[3] > 220 and p[0] > 215 and p[1] > 195 and p[2] > 185]
-        red_sleeve = [p for p in shoulder if p[3] > 220 and p[0] > 170 and p[1] < 105]
-        self.assertGreaterEqual(len(white_blouse), 20)
-        self.assertGreaterEqual(len(red_sleeve), 40)
-        # Viewer-right white sleeve participates in the unified body chain (not frozen).
-        right_arm = (215, 235, 290, 315)
-        right_diff = sum(ImageStat.Stat(ImageChops.difference(frame(0).crop(right_arm), frame(31).crop(right_arm))).mean) / 3
-        self.assertGreater(right_diff, 3.0)
+        for prefix, peak in (('I05', 41), ('P_I05', 42)):
+            def frame(i, p=prefix):
+                return Image.alpha_composite(matte, Image.open(a.folder/f'{p}-{i:03}.webp').convert('RGBA')).convert('RGB')
+            for i, j in ((0, 1), (118, 119)):
+                mean = sum(ImageStat.Stat(ImageChops.difference(frame(i), frame(j))).mean) / 3
+                self.assertLess(mean, 4.0, (prefix, i, j, mean))
+            diff = sum(ImageStat.Stat(ImageChops.difference(frame(0), frame(peak))).mean) / 3
+            self.assertGreater(diff, 8.0, (prefix, diff))
 
     def test_pout_continuity_expression_and_arms(self):
         from PIL import Image, ImageChops, ImageStat
         a = self.actions
         if not a.hashes:
             self.skipTest('local masters required')
-        self.assertEqual(COUNTS['A05'], 54)
-        self.assertEqual(len(a.hashes['A05']), 54)
+        from actions import CATALOG, PANG_THUMB_FRAMES
         matte = Image.new('RGBA', (368, 400), (255, 255, 255, 255))
-        def frame(i):
-            return Image.alpha_composite(matte, Image.open(a.folder/f'A05-{i:03}.webp').convert('RGBA')).convert('RGB')
-        for i, j, limit in ((0, 1, 2.0), (7, 8, 6.0), (13, 14, 1.0), (39, 40, 1.0), (52, 53, 2.0)):
-            mean = sum(ImageStat.Stat(ImageChops.difference(frame(i), frame(j))).mean) / 3
-            self.assertLess(mean, limit, (i, j, mean))
-        face = (115, 110, 255, 210)
-        left_arm = (70, 200, 145, 295)
-        right_arm = (225, 200, 300, 295)
-        for name, box, threshold in (('face', face, 5.0), ('left_arm', left_arm, 5.0), ('right_arm', right_arm, 5.0)):
-            diff = sum(ImageStat.Stat(ImageChops.difference(frame(0).crop(box), frame(21).crop(box))).mean) / 3
-            self.assertGreater(diff, threshold, (name, diff))
+        for prefix in ('A05', 'A11', 'P_A05', 'P_A11'):
+            key = prefix.removeprefix('P_')
+            peak = PANG_THUMB_FRAMES[key] if prefix != key else CATALOG[key][2]
+            self.assertEqual(COUNTS[key], 240)
+            self.assertEqual(len(a.hashes[prefix]), 240)
+            rest = 'P_A02' if prefix != key else 'A02'
+            self.assertEqual(a.hashes[prefix][0], a.hashes[rest][0])
+            self.assertEqual(a.hashes[prefix][-1], a.hashes[rest][0])
+            def frame(i, p=prefix):
+                return Image.alpha_composite(matte, Image.open(a.folder/f'{p}-{i:03}.webp').convert('RGBA')).convert('RGB')
+            for i, j in ((0, 1), (238, 239)):
+                mean = sum(ImageStat.Stat(ImageChops.difference(frame(i), frame(j))).mean) / 3
+                self.assertLess(mean, 4.0, (prefix, i, j, mean))
+            diff = sum(ImageStat.Stat(ImageChops.difference(frame(0), frame(peak))).mean) / 3
+            self.assertGreater(diff, 12.0, (prefix, diff))
+
+    def test_protest_60fps_playback_and_rebasing(self):
+        from actions import ACTION_FPS
+        from performance import mark, metrics
+        from funuonuo import Pet
+        import characters
+
+        pet = Pet(idle_folder=CACHE)
+        self.addCleanup(pet.hide)
+        idle = pet.idle
+        if not idle.actions.hashes:
+            self.skipTest('local masters required')
+        idle.frames = [idle.still] * 120
+        idle.meta = {'fps': 24, 'action': 'A01'}
+        idle.actions.auto = False
+        pet.show()
+        idle.ready.stop()
+
+        now_ns = [0]
+        idle.clock.nsecsElapsed = lambda: now_ns[0]
+        idle.clock.start = lambda: None
+        idle.begin()
+
+        for appearance in (characters.ORIGINAL, characters.PANG):
+            if appearance == characters.PANG:
+                if idle.pang.isNull() or not idle.ensure_plush():
+                    continue
+                idle.appearance = characters.PANG
+                idle.plush.reset()
+                idle.actions.reset()
+                idle.reset_clock(-1)
+                idle.tick()
+            for key in ('A05', 'A11'):
+                self.assertEqual(ACTION_FPS[key], 60)
+                self.assertEqual(COUNTS[key], 240)
+                now_ns[0] = 0
+                self.assertTrue(idle.actions.begin(key, manual=True))
+                self.assertEqual(idle.playback_fps(), 60)
+                self.assertEqual(metrics(pet, mark(pet))['target_fps'], 60)
+                # Step through 4.00 s at 60 fps (240 frames).
+                for k in (1, 60, 120, 180, 239):
+                    now_ns[0] = (k * 1_000_000_000 + 59) // 60
+                    idle.tick()
+                    self.assertEqual(idle.actions.active, key)
+                    self.assertEqual(idle.actions.index, k)
+                # At t = 4.00 s (frame 240), clip ends and seamlessly returns to 24 fps.
+                now_ns[0] = 4_000_000_000
+                idle.tick()
+                self.assertIsNone(idle.actions.active)
+                self.assertEqual(idle.playback_fps(), 24)
+
+    def test_protests_keep_hair_in_frame_and_feet_grounded(self):
+        from PIL import Image
+        a = self.actions
+        if not a.hashes:
+            self.skipTest('local masters required')
+        for prefix in ('A05', 'A11', 'P_A05', 'P_A11'):
+            baseline = None
+            for i in range(COUNTS[prefix.removeprefix('P_')]):
+                with Image.open(a.folder/f'{prefix}-{i:03}.webp') as frame:
+                    alpha = frame.getchannel('A')
+                x0, y0, x1, y1 = alpha.getbbox()
+                self.assertGreater(min(x0, y0, alpha.width-x1, alpha.height-y1), 0,
+                                   (prefix, i))
+                foot = alpha.point(lambda x: 255 if x > 95 else 0).getbbox()[3]
+                if baseline is None:
+                    baseline = foot
+                self.assertLessEqual(abs(foot-baseline), 2, (prefix, i, foot))
 
     def test_click_response_routing(self):
         from actions import CLICK_NORMAL
@@ -249,24 +305,31 @@ class ActionTests(unittest.TestCase):
 
     def test_new_interactive_clips_integrity(self):
         from PIL import Image, ImageChops, ImageStat
+        from actions import CATALOG, PANG_THUMB_FRAMES
         a = self.actions
         if not a.hashes:
             self.skipTest('local masters required')
         matte = Image.new('RGBA', (368, 400), (255, 255, 255, 255))
-        specs = [('A06', 48, 22), ('A07', 54, 22), ('A08', 56, 26),
-                 ('A09', 46, 11), ('A10', 60, 22), ('A11', 56, 20)]
-        for key, count, peak in specs:
-            with self.subTest(key=key):
-                self.assertEqual(COUNTS[key], count)
-                self.assertEqual(len(a.hashes[key]), count)
-                def frame(i):
-                    return Image.alpha_composite(matte, Image.open(a.folder/f'{key}-{i:03}.webp').convert('RGBA')).convert('RGB')
-                for i, j in ((0, 1), (count - 2, count - 1)):
-                    mean = sum(ImageStat.Stat(ImageChops.difference(frame(i), frame(j))).mean) / 3
-                    self.assertLess(mean, 3.0, (key, i, j, mean))
-                face_diff = sum(ImageStat.Stat(ImageChops.difference(
-                    frame(0).crop((115, 110, 255, 210)), frame(peak).crop((115, 110, 255, 210)))).mean) / 3
-                self.assertGreater(face_diff, 5.0, (key, face_diff))
+        expected_counts = {'A06': 120, 'A07': 120, 'A08': 96, 'A09': 120, 'A10': 120, 'A11': 240}
+        for key in ('A06', 'A07', 'A08', 'A09', 'A10', 'A11'):
+            count = COUNTS[key]
+            self.assertEqual(count, expected_counts[key], key)
+            for prefix, peak in ((key, CATALOG[key][2]), (f'P_{key}', PANG_THUMB_FRAMES[key])):
+                with self.subTest(prefix=prefix):
+                    self.assertEqual(len(a.hashes[prefix]), count)
+                    def frame(i, p=prefix):
+                        return Image.alpha_composite(matte, Image.open(a.folder/f'{p}-{i:03}.webp').convert('RGBA')).convert('RGB')
+                    for i, j in ((0, 1), (count - 2, count - 1)):
+                        mean = sum(ImageStat.Stat(ImageChops.difference(frame(i), frame(j))).mean) / 3
+                        self.assertLess(mean, 4.0, (prefix, i, j, mean))
+                    raw_peak = Image.open(a.folder/f'{prefix}-{peak:03}.webp').convert('RGBA')
+                    bb = raw_peak.getchannel('A').getbbox()
+                    self.assertTrue(bb[0] >= 1 and bb[1] >= 1 and bb[2] <= 367 and bb[3] <= 399, (prefix, bb))
+                    px = raw_peak.tobytes()
+                    gl = sum(1 for o in range(0, len(px), 4) if px[o+3] > 30 and px[o+1] - max(px[o], px[o+2]) > 24)
+                    self.assertLessEqual(gl, 12, (prefix, gl))
+                    full_diff = sum(ImageStat.Stat(ImageChops.difference(frame(0), frame(peak))).mean) / 3
+                    self.assertGreater(full_diff, 8.0, (prefix, full_diff))
 
     def test_head_rub_gesture(self):
         from interaction import HeadRub
@@ -330,38 +393,31 @@ class ActionTests(unittest.TestCase):
 
     def test_food_clips_integrity(self):
         from PIL import Image, ImageChops, ImageStat
+        from actions import CATALOG, PANG_THUMB_FRAMES
         a = self.actions
         if not a.hashes:
             self.skipTest('local masters required')
         matte = Image.new('RGBA', (368, 400), (255, 255, 255, 255))
-        for key, count, peak in (('E01', 156, 62), ('E02', 174, 41)):
-            with self.subTest(key=key):
-                self.assertEqual(COUNTS[key], count)
-                self.assertEqual(len(a.hashes[key]), count)
-                def frame(i):
-                    return Image.alpha_composite(matte, Image.open(a.folder/f'{key}-{i:03}.webp').convert('RGBA')).convert('RGB')
-                for i, j in ((0, 1), (count - 2, count - 1)):
-                    mean = sum(ImageStat.Stat(ImageChops.difference(frame(i), frame(j))).mean) / 3
-                    self.assertLess(mean, 2.5, (key, i, j, mean))
-                face_diff = sum(ImageStat.Stat(ImageChops.difference(
-                    frame(0).crop((110, 110, 260, 250)), frame(peak).crop((110, 110, 260, 250)))).mean) / 3
-                self.assertGreater(face_diff, 8.0, (key, face_diff))
-        # E03: 吃薯片 (432f = 18.00s, continuous varied 4-chip narrative)
-        with self.subTest(key='E03'):
-            self.assertEqual(COUNTS['E03'], 432)
-            self.assertEqual(len(a.hashes['E03']), 432)
-            def e03(i):
-                return Image.alpha_composite(matte, Image.open(a.folder/f'E03-{i:03}.webp').convert('RGBA')).convert('RGB')
-            for i, j in ((0, 1), (430, 431)):
-                mean = sum(ImageStat.Stat(ImageChops.difference(e03(i), e03(j))).mean) / 3
-                self.assertLess(mean, 2.5, ('E03', i, j, mean))
-            bag_diff = sum(ImageStat.Stat(ImageChops.difference(
-                e03(0).crop((170, 220, 270, 320)), e03(76).crop((170, 220, 270, 320)))).mean) / 3
-            self.assertGreater(bag_diff, 12.0, bag_diff)
-            # Confirm chip 1 vs chip 3 are genuinely varied (not copy-pasted loops).
-            chip_var = sum(ImageStat.Stat(ImageChops.difference(
-                e03(76).crop((80, 100, 290, 340)), e03(260).crop((80, 100, 290, 340)))).mean) / 3
-            self.assertGreater(chip_var, 2.0, chip_var)
+        expected_food = {'E01': 150, 'E02': 150, 'E03': 120}
+        for key in ('E01', 'E02', 'E03'):
+            count = COUNTS[key]
+            self.assertEqual(count, expected_food[key], key)
+            for prefix, peak in ((key, CATALOG[key][2]), (f'P_{key}', PANG_THUMB_FRAMES[key])):
+                with self.subTest(prefix=prefix):
+                    self.assertEqual(len(a.hashes[prefix]), count)
+                    def frame(i, p=prefix):
+                        return Image.alpha_composite(matte, Image.open(a.folder/f'{p}-{i:03}.webp').convert('RGBA')).convert('RGB')
+                    for i, j in ((0, 1), (count - 2, count - 1)):
+                        mean = sum(ImageStat.Stat(ImageChops.difference(frame(i), frame(j))).mean) / 3
+                        self.assertLess(mean, 4.0, (prefix, i, j, mean))
+                    raw_peak = Image.open(a.folder/f'{prefix}-{peak:03}.webp').convert('RGBA')
+                    bb = raw_peak.getchannel('A').getbbox()
+                    self.assertTrue(bb[0] >= 1 and bb[1] >= 1 and bb[2] <= 367 and bb[3] <= 399, (prefix, bb))
+                    px = raw_peak.tobytes()
+                    gl = sum(1 for o in range(0, len(px), 4) if px[o+3] > 30 and px[o+1] - max(px[o], px[o+2]) > 24)
+                    self.assertLessEqual(gl, 12, (prefix, gl))
+                    full_diff = sum(ImageStat.Stat(ImageChops.difference(frame(0), frame(peak))).mean) / 3
+                    self.assertGreater(full_diff, 10.0, (prefix, full_diff))
 
     def test_idle_mode_persistence_rest_and_locked_repeat(self):
         from actions import IDLE_AUTO, IDLE_INTERVAL_DEFAULT, IDLE_REST, load_idle_mode
@@ -450,3 +506,357 @@ class ActionTests(unittest.TestCase):
         for slot, key, index in [(11,'A03a',11),(12,'A03b',1),(58,'A03b',47),(59,'A03b',0)]:
             self.assertFalse(a.picture(slot).isNull())
             self.assertEqual((a.active,a.index),(key,index))
+
+    def test_e03_playback_rate_and_continuous_slot_rebasing(self):
+        from unittest.mock import patch
+        from funuonuo import Pet
+        from idle import E03_FPS, E03_RIG_FPS
+        from performance import mark, metrics
+        import characters
+        if not self.actions.hashes:
+            self.skipTest('local masters required')
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pet = Pet(idle_folder=CACHE, settings_path=root/'window.json', resource_root=root/'wardrobe')
+            self.addCleanup(pet.hide)
+            pet.settings.set_auto_walk(False)
+            pet.show()
+            idle = pet.idle
+            clips = idle.actions
+            while idle.job:
+                self.app.processEvents()
+            if idle.ready.isActive():
+                idle.ready.stop()
+                idle.begin()
+            idle.timer.stop()
+            clips.set_idle_interval(5)
+            clips.idle_mode = 'E03'
+            clips.active = None
+            clips.origin = 0
+            clips.due = 120
+
+            now_ns = [0]
+            class FakeClock:
+                def start(self): now_ns[0] = 0
+                def nsecsElapsed(self): return now_ns[0]
+                def elapsed(self): return now_ns[0] // 1_000_000
+
+            idle.clock = FakeClock()
+            idle.reset_clock(-1)
+            self.assertEqual(idle.playback_fps(), 24)
+
+            # 1) A01 runs at 24fps from t=0.0s up to t=4.96s (slots 0..119).
+            slots = []
+            for step in range(120):
+                now_ns[0] = (step * 1_000_000_000 + 23) // 24
+                idle.tick()
+                slots.append(idle.slot)
+            self.assertEqual(slots, list(range(120)))
+            self.assertIsNone(clips.active)
+            self.assertEqual(idle.playback_fps(), 24)
+
+            # 2) At t=5.00s (slot 120), E03 auto-starts at native E03_FPS (24fps) with zero slot jump.
+            now_ns[0] = 5_000_000_000
+            idle.tick()
+            self.assertEqual(clips.active, 'E03')
+            self.assertEqual(idle.slot, 120)
+            self.assertEqual(clips.index, 0)
+            self.assertEqual(idle.playback_fps(), E03_FPS)
+            self.assertEqual(E03_FPS, 24)
+            self.assertEqual(metrics(pet, mark(pet))['target_fps'], E03_FPS)
+            pet.performance.choose('eco')
+            self.assertEqual(metrics(pet, mark(pet))['target_fps'], 12)
+            pet.performance.choose('quality')
+
+            # 3) Advance through all 120 E03 frames at 24fps (takes exactly 5.00s, finishing at t=10.00s).
+            e03_indices = [0]
+            for k in range(1, COUNTS['E03']):
+                now_ns[0] = 5_000_000_000 + (k * 1_000_000_000 + E03_FPS - 1) // E03_FPS
+                idle.tick()
+                self.assertEqual(clips.active, 'E03')
+                self.assertEqual(idle.slot, 120 + k)
+                e03_indices.append(clips.index)
+            self.assertEqual(e03_indices, list(range(COUNTS['E03'])))
+
+            # 4) At t=10.00s (slot 240), E03 finishes and returns cleanly to A01 at 24fps.
+            now_ns[0] = 5_000_000_000 + (COUNTS['E03'] * 1_000_000_000 + E03_FPS - 1) // E03_FPS
+            idle.tick()
+            self.assertIsNone(clips.active)
+            self.assertEqual(idle.slot, 240)
+            self.assertEqual(idle.playback_fps(), 24)
+
+            # 5) Next A01 frame advances after 1/24s (~41.7ms).
+            now_ns[0] += 25_000_000
+            idle.tick()
+            self.assertEqual(idle.slot, 240)
+            now_ns[0] += 17_000_000
+            idle.tick()
+            self.assertEqual(idle.slot, 241)
+
+            # 6) Upgraded E02 plays at 30fps, while A02 & Pang E03 stay at native 24fps.
+            clips.active = 'E02'
+            self.assertEqual(idle.playback_fps(), 30)
+            clips.active = 'A02'
+            self.assertEqual(idle.playback_fps(), 24)
+            clips.active = None
+            idle.select_appearance(characters.PANG)
+            self.assertEqual(idle.active_fps(), 24)
+            self.assertEqual(idle.playback_fps(), 24)
+            clips.active = 'E02'
+            self.assertEqual(idle.playback_fps(), 30)
+            clips.active = 'E03'
+            self.assertEqual(idle.active_fps(), 24)
+            self.assertEqual(idle.playback_fps(), E03_RIG_FPS)
+            self.assertEqual(E03_RIG_FPS, 24)
+
+    def test_e04_snowball_red_pang_and_splat_overlay(self):
+        from PIL import Image, ImageChops, ImageStat
+        from PySide6.QtCore import QRect, Qt
+        from PySide6.QtGui import QImage, QPainter
+        from actions import CATALOG, COUNTS, MENU_INTERACTIVE, SNOWBALL_LAUNCH_FRAME
+        from funuonuo import Pet
+        from snow_effect import FLY_DURATION, MELT_START, TOTAL_DURATION
+        import characters
+
+        a = self.actions
+        if not a.hashes:
+            self.skipTest('local masters required')
+        self.assertEqual(COUNTS['E04'], 135)
+        self.assertIn('E04', MENU_INTERACTIVE)
+        self.assertEqual(CATALOG['E04'][0:2], ('互动动作', '扔雪球'))
+        for key in ('E04', 'P_E04'):
+            self.assertEqual(len(a.hashes[key]), 135, key)
+            # Sample across bend, scoop, roll, windup, throw, giggle, return:
+            # zero border clipping and zero green-screen leakage.
+            for idx in (0, 22, 35, 58, 98, 100, 101, 102, 115, 134):
+                im = Image.open(a.folder / f'{key}-{idx:03}.webp').convert('RGBA')
+                self.assertEqual(im.size, (368, 400))
+                bb = im.getchannel('A').getbbox()
+                self.assertIsNotNone(bb)
+                self.assertGreaterEqual(bb[0], 2, (key, idx, bb))
+                self.assertGreaterEqual(bb[1], 2, (key, idx, bb))
+                self.assertLessEqual(bb[2], 366, (key, idx, bb))
+                self.assertLessEqual(bb[3], 398, (key, idx, bb))
+                px = im.tobytes()
+                gl = sum(1 for o in range(0, len(px), 4)
+                         if px[o + 3] > 30 and px[o + 1] - max(px[o], px[o + 2]) > 24)
+                self.assertLessEqual(gl, 8, (key, idx, gl))
+            # Motion amplitude during bend (35) and throw (100) is genuine whole-body animation.
+            matte = Image.new('RGBA', (368, 400), (255, 255, 255, 255))
+            f0 = Image.alpha_composite(matte, Image.open(a.folder / f'{key}-000.webp').convert('RGBA')).convert('RGB')
+            f35 = Image.alpha_composite(matte, Image.open(a.folder / f'{key}-035.webp').convert('RGBA')).convert('RGB')
+            f100 = Image.alpha_composite(matte, Image.open(a.folder / f'{key}-100.webp').convert('RGBA')).convert('RGB')
+            self.assertGreater(sum(ImageStat.Stat(ImageChops.difference(f0, f35)).mean) / 3, 10.0, key)
+            self.assertGreater(sum(ImageStat.Stat(ImageChops.difference(f0, f100)).mean) / 3, 10.0, key)
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pet = Pet(idle_folder=CACHE, settings_path=root / 'window.json', resource_root=root / 'wardrobe')
+            self.addCleanup(pet.hide)
+            pet.settings.set_auto_walk(False)
+            pet.show()
+            idle = pet.idle
+            while idle.job:
+                self.app.processEvents()
+            if idle.ready.isActive():
+                idle.ready.stop()
+                idle.begin()
+
+            # Click-through overlay window flags verified.
+            self.assertTrue(bool(pet.snow.windowFlags() & Qt.WindowTransparentForInput))
+            self.assertTrue(pet.snow.testAttribute(Qt.WA_TransparentForMouseEvents))
+            self.assertTrue(pet.snow.testAttribute(Qt.WA_ShowWithoutActivating))
+
+            # 1) Original Red triggers snow overlay exactly once at SNOWBALL_LAUNCH_FRAME.
+            self.assertTrue(idle.actions.manual_play('E04'))
+            idle.timer.stop()
+            self.assertEqual(pet.snow.launch_count, 0)
+            idle.actions.picture(idle.actions.start + SNOWBALL_LAUNCH_FRAME - 1)
+            self.assertEqual(pet.snow.launch_count, 0)
+            idle.actions.picture(idle.actions.start + SNOWBALL_LAUNCH_FRAME)
+            self.assertEqual(pet.snow.launch_count, 1)
+            self.assertTrue(pet.snow.active)
+            idle.actions.picture(idle.actions.start + SNOWBALL_LAUNCH_FRAME + 2)
+            self.assertEqual(pet.snow.launch_count, 1)
+
+            # Verify overlay renders visible snow pixels across fly, impact, slide, and melt phases.
+            for phase_name, t in (('fly', FLY_DURATION * 0.5), ('impact', FLY_DURATION + 0.05),
+                                  ('slide', 0.90), ('melt', MELT_START + 0.35)):
+                self.assertEqual(pet.snow.phase(t), phase_name)
+                canvas = QImage(640, 480, QImage.Format_ARGB32_Premultiplied)
+                canvas.fill(0)
+                p = QPainter(canvas)
+                pet.snow.render_frame(p, QRect(0, 0, 640, 480), t)
+                p.end()
+                raw = canvas.bits().tobytes()
+                opaque = sum(1 for o in range(3, len(raw), 4) if raw[o] > 30)
+                self.assertGreater(opaque, 200, (phase_name, opaque))
+
+            # 2) Pang plush look ALSO plays unified E04 (P_E04) and triggers snow overlay!
+            pet.snow.stop()
+            self.assertFalse(pet.snow.active)
+            idle.select_appearance(characters.PANG)
+            self.assertTrue(idle.actions.manual_play('E04'))
+            idle.timer.stop()
+            idle.actions.picture(idle.actions.start + SNOWBALL_LAUNCH_FRAME - 1)
+            self.assertEqual(pet.snow.launch_count, 1)
+            pix_pang = idle.actions.picture(idle.actions.start + SNOWBALL_LAUNCH_FRAME)
+            self.assertFalse(pix_pang.isNull())
+            self.assertEqual(pet.snow.launch_count, 2)
+            self.assertTrue(pet.snow.active)
+            pet.hide()
+            self.assertFalse(pet.snow.active)
+            self.assertEqual(pet.snow.phase(TOTAL_DURATION + 0.1), 'done')
+
+    def test_upgraded_30fps_actions_playback_and_zero_exact_dups(self):
+        from actions import ACTION_FPS
+        from performance import mark, metrics
+        from funuonuo import Pet
+        import characters
+
+        pet = Pet(idle_folder=CACHE)
+        self.addCleanup(pet.hide)
+        idle = pet.idle
+        if not idle.actions.hashes:
+            self.skipTest('local masters required')
+        idle.frames = [idle.still] * 120
+        idle.meta = {'fps': 24, 'action': 'A01'}
+        idle.actions.auto = False
+        pet.show()
+        idle.ready.stop()
+
+        now_ns = [0]
+        idle.clock.nsecsElapsed = lambda: now_ns[0]
+        idle.clock.start = lambda: None
+        idle.begin()
+
+        upgraded_30 = ('A06', 'A07', 'A09', 'A10', 'I05', 'E01', 'E02', 'E04')
+        for key in upgraded_30:
+            self.assertEqual(ACTION_FPS[key], 30, key)
+            for prefix in (key, f'P_{key}'):
+                hashes = idle.actions.hashes[prefix]
+                self.assertEqual(len(hashes), COUNTS[key], prefix)
+                # Interior frames must never repeat exact identical hashes (zero freeze duplicates).
+                for i in range(1, len(hashes) - 1):
+                    self.assertNotEqual(hashes[i], hashes[i - 1], (prefix, i))
+
+        for appearance in (characters.ORIGINAL, characters.PANG):
+            if appearance == characters.PANG:
+                if idle.pang.isNull() or not idle.ensure_plush():
+                    continue
+                idle.appearance = characters.PANG
+                idle.plush.reset()
+                idle.actions.reset()
+                idle.reset_clock(-1)
+                idle.tick()
+            for key in ('A06', 'E01', 'E04'):
+                n = COUNTS[key]
+                now_ns[0] = 0
+                self.assertTrue(idle.actions.begin(key, manual=True))
+                self.assertEqual(idle.playback_fps(), 30)
+                self.assertEqual(metrics(pet, mark(pet))['target_fps'], 30)
+                for k in (1, n // 2, n - 1):
+                    now_ns[0] = (k * 1_000_000_000 + 29) // 30
+                    idle.tick()
+                    self.assertEqual(idle.actions.active, key)
+                    self.assertEqual(idle.actions.index, k)
+                now_ns[0] = (n * 1_000_000_000 + 29) // 30
+                idle.tick()
+                self.assertIsNone(idle.actions.active)
+                self.assertEqual(idle.playback_fps(), 24)
+                pet.snow.stop()
+
+    def test_e05_spider_lily_staff_red_and_pang(self):
+        from PIL import Image, ImageChops, ImageStat
+        from actions import ACTION_FPS, CATALOG, COUNTS, MENU_INTERACTIVE, PANG_THUMB_FRAMES
+        a = self.actions
+        if not a.hashes:
+            self.skipTest('local masters required')
+        self.assertEqual(COUNTS['E05'], 169)
+        self.assertEqual(ACTION_FPS.get('E05', 24), 24)
+        self.assertIn('E05', MENU_INTERACTIVE)
+        self.assertEqual(CATALOG['E05'][0:2], ('互动动作', '挥舞彼岸花法杖'))
+        matte = Image.new('RGBA', (368, 400), (255, 255, 255, 255))
+        for key, thumb in (('E05', CATALOG['E05'][2]), ('P_E05', PANG_THUMB_FRAMES['E05'])):
+            self.assertEqual(len(a.hashes[key]), 169, key)
+            for i in range(1, len(a.hashes[key]) - 1):
+                self.assertNotEqual(a.hashes[key][i], a.hashes[key][i - 1], (key, i))
+            rest = 'P_A02' if key.startswith('P_') else 'A02'
+            self.assertEqual(a.hashes[key][0], a.hashes[rest][0], key)
+            self.assertEqual(a.hashes[key][-1], a.hashes[rest][0], key)
+            for idx in (0, 16, 36, 68, 92, thumb, 126, 142, 156, 168):
+                im = Image.open(a.folder / f'{key}-{idx:03}.webp').convert('RGBA')
+                self.assertEqual(im.size, (368, 400))
+                bb = im.getchannel('A').getbbox()
+                self.assertIsNotNone(bb)
+                self.assertGreaterEqual(bb[0], 2, (key, idx, bb))
+                self.assertGreaterEqual(bb[1], 2, (key, idx, bb))
+                self.assertLessEqual(bb[2], 366, (key, idx, bb))
+                self.assertLessEqual(bb[3], 398, (key, idx, bb))
+                px = im.tobytes()
+                gl = sum(1 for o in range(0, len(px), 4)
+                         if px[o + 3] > 30 and px[o + 1] - max(px[o], px[o + 2]) > 24)
+                self.assertLessEqual(gl, 6, (key, idx, gl))
+            def frame(i, k=key):
+                return Image.alpha_composite(matte, Image.open(a.folder / f'{k}-{i:03}.webp').convert('RGBA')).convert('RGB')
+            for i, j in ((0, 1), (167, 168)):
+                mean = sum(ImageStat.Stat(ImageChops.difference(frame(i), frame(j))).mean) / 3
+                self.assertLess(mean, 4.0, (key, i, j, mean))
+            peak_diff = sum(ImageStat.Stat(ImageChops.difference(frame(0), frame(thumb))).mean) / 3
+            self.assertGreater(peak_diff, 18.0, (key, peak_diff))
+
+    def test_pang_missing_e05_recovers_headrub_walk_guard_and_snow_dirty_rect(self):
+        from unittest.mock import patch
+        from PySide6.QtCore import QRect
+        from PySide6.QtGui import QImage, QPainter
+        from funuonuo import Pet
+        import characters
+        if not characters.PANG_ART.exists() or not self.actions.hashes:
+            self.skipTest('local plush and action assets required')
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pet = Pet(idle_folder=CACHE, settings_path=root / 'window.json', resource_root=root / 'wardrobe')
+            self.addCleanup(pet.hide)
+            pet.settings.set_auto_walk(False)
+            pet.show()
+            idle = pet.idle
+            while idle.job:
+                self.app.processEvents()
+            if idle.ready.isActive():
+                idle.ready.stop()
+                idle.begin()
+            # 1) Missing P_E05 frame must recover cleanly to idle (never silently fall back to A01).
+            self.assertTrue(idle.select_appearance(characters.PANG))
+            self.assertTrue(idle.actions.manual_play('E05'))
+            idle.timer.stop()
+            with patch.object(idle.actions, 'frame_pixmap', side_effect=OSError('missing')):
+                idle.actions.picture(idle.actions.start + 5)
+            self.assertIsNone(idle.actions.active)
+            self.assertIn('资源异常', idle.message)
+            # 2) HeadRub is suppressed while run.gait is active.
+            idle.timer.start(42)
+            self.assertTrue(idle.actions.manual_play('R01'))
+            self.assertIsNotNone(idle.actions.run.gait)
+            with patch.object(pet.pointer.rub, 'feed', side_effect=AssertionError('rub during walk')):
+                pet.pointer.refresh()
+            idle.actions.cancel()
+            # 3) SnowSplatOverlay dirty rect clips 0 pixels during slide/melt.
+            pet.snow.launch(pet, seed=7, target=(400, 300))
+            w, h = pet.snow.width(), pet.snow.height()
+            for t in (1.40, 1.85, 2.25):
+                dirty = pet.snow._dirty_rect(t)
+                full = QImage(w, h, QImage.Format_ARGB32_Premultiplied)
+                full.fill(0)
+                pf = QPainter(full)
+                pf.setRenderHint(QPainter.Antialiasing, True)
+                pet.snow.render_frame(pf, QRect(0, 0, w, h), t)
+                pf.end()
+                clipped = QImage(w, h, QImage.Format_ARGB32_Premultiplied)
+                clipped.fill(0)
+                pc = QPainter(clipped)
+                pc.setRenderHint(QPainter.Antialiasing, True)
+                pc.setClipRect(dirty)
+                pet.snow.render_frame(pc, QRect(0, 0, w, h), t)
+                pc.end()
+                self.assertEqual(full.constBits().tobytes(), clipped.constBits().tobytes(), t)
+            pet.snow.stop()

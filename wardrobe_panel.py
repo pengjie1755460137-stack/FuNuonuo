@@ -16,6 +16,8 @@ class WardrobePanel(QFrame):
         self.idle = idle
         self.lib = idle.library
         self.sync = sync
+        self._still_key = None
+        self._dirty = False
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(12)
@@ -84,11 +86,24 @@ class WardrobePanel(QFrame):
         self.refresh()
 
     def paint_sample(self, pix):
+        key = pix.cacheKey()
+        if key == self._still_key:
+            return
+        self._still_key = key
         small = pix.scaled(222, 250, Qt.KeepAspectRatio, Qt.SmoothTransformation)
         small.setDevicePixelRatio(2)
         self.image.setPixmap(small)
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self._dirty:
+            self.refresh()
+
     def refresh(self):
+        if not self.isVisible() and self._still_key is not None:
+            self._dirty = True
+            return
+        self._dirty = False
         a = self.idle
         m = a.meta
         if not a.previewing:
@@ -109,19 +124,20 @@ class WardrobePanel(QFrame):
         if not self.lib.root:
             self.controls[0].setEnabled(False)
             self.controls[-1].setEnabled(False)
-        try:
-            inner, extra, temp = self.lib.storage()
-            self.storage.setText(f'内置动画 {inner/1e6:.2f} MB     本地安装 {extra/1e6:.2f} MB     临时文件 {temp/1e6:.2f} MB\n'
-                                 f'动画帧缓存 {len(a.frames)*PIXELS/2**20:.1f} / 128 MiB')
-        except OSError:
-            self.storage.setText('无法读取本地资源目录')
+        if self.isVisible():
+            try:
+                inner, extra, temp = self.lib.storage()
+                self.storage.setText(f'内置动画 {inner/1e6:.2f} MB     本地安装 {extra/1e6:.2f} MB     临时文件 {temp/1e6:.2f} MB\n'
+                                     f'动画帧缓存 {len(a.frames)*PIXELS/2**20:.1f} / 128 MiB')
+            except OSError:
+                self.storage.setText('无法读取本地资源目录')
+        else:
+            self._dirty = True
         busy = dict(load='正在加载动作…', check='正在逐帧检查…', install='正在校验并安装…')
         self.note.setText(busy[a.job[0]] if a.job else a.message or
                           ('桌面待机已关闭。预览不会改变桌面设置。' if not a.enabled else
                            '使用内置红衣并开启动画后可使用动作库。' if not a.actions.available() else
                            '轻点挥手，待机时偶尔歪头或打瞌睡。'))
-        if hasattr(self.window(), 'status'):
-            self.sync()
 
     def choose_pack(self):
         menu = QMenu(self)

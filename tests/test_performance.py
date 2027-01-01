@@ -123,3 +123,26 @@ class PerformanceTests(TestCase):
             self.perf.choose('eco')
             self.assertEqual(self.perf.target(24), 12)
             self.pet.idle.plush_eating = False
+
+    def test_hidden_panel_and_outfit_menu_avoid_disk_scans_on_idle_changed(self):
+        p = self.pet
+        p.show()
+        if p.idle.job:
+            p.idle.job[1].result(timeout=10)
+            p.idle.finish()
+        p.idle.ready.stop()
+        p.idle.begin()
+        p.open_panel(0)
+        self.addCleanup(p.panel.close)
+        p.panel.close()
+        with patch.object(p.idle.library, 'storage', wraps=p.idle.library.storage) as st, \
+                patch.object(p.idle.library, 'choices', wraps=p.idle.library.choices) as ch:
+            for _ in range(5):
+                p.idle.changed.emit()
+            self.assertEqual(st.call_count, 0)
+            self.assertEqual(ch.call_count, 0)
+        # Showing WardrobePanel refreshes storage once and caches immutable built-in size.
+        p.open_panel(2)
+        p.panel.section_button.click()
+        self.assertIn('内置动画', p.panel.resources.storage.text())
+        self.assertIsNotNone(p.idle.library._inner_size)

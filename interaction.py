@@ -16,6 +16,45 @@ def smooth(t):
 
 TAP_MS = 820  # The last note fades out at 190 + 630 ms.
 SOLE = 371 / 400  # Contact line in the red outfit's idle and wave frames.
+_NOTE_CACHE = None
+
+
+def _note_assets():
+    global _NOTE_CACHE
+    if _NOTE_CACHE is None:
+        note = QPainterPath()
+        note.moveTo(2, 0)
+        note.lineTo(2, -14)
+        note.cubicTo(3, -10, 12, -10, 8, -4)
+        note.cubicTo(8, -7, 6, -7, 5, -7)
+        note.lineTo(5, 0)
+        note.cubicTo(5, 6, -6, 7, -5, 2)
+        note.cubicTo(-5, 0, -2, -2, 2, 0)
+        note.closeSubpath()
+        pen = QPen(QColor('#fff9ed'), 2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+        brush = QColor('#c52b44')
+        _NOTE_CACHE = (note, pen, brush)
+    return _NOTE_CACHE
+
+
+def _draw_notes(painter, ms, scale, specs, shift_x=0.0, rise=34.0):
+    note, pen, brush = _note_assets()
+    painter.save()
+    painter.scale(scale, scale)
+    painter.setPen(pen)
+    painter.setBrush(brush)
+    for i, (x, y, size) in enumerate(specs):
+        u = (ms - 95 * i) / 630
+        if not 0 < u < 1:
+            continue
+        painter.save()
+        painter.setOpacity(smooth(u * 6) * smooth((1 - u) * 3))
+        painter.translate(x + shift_x + 4 * sin(2 * pi * u), y - rise * u)
+        painter.rotate(-15 + 22 * u)
+        painter.scale(size, size)
+        painter.drawPath(note)
+        painter.restore()
+    painter.restore()
 
 
 def spring(phase, ms):
@@ -42,8 +81,6 @@ class Feedback(QObject):
         self.timer.timeout.connect(self.tick)
 
     def enter(self, state):
-        if state != 'idle' and self.pet.idle and not self.pet.idle.is_nuonuo:
-            return
         if state == "tap":
             # Keep the current pose, add a bounded impulse, leave A02's clock alone.
             x, v = spring(self.phase, self.clock.elapsed()) if self.state == 'tap' else (0., 0.)
@@ -102,32 +139,9 @@ class Feedback(QObject):
             painter.restore()
             if self.state != 'tap':
                 return
-            painter.save()
-            painter.scale(scale, scale)
             shift = -34 if (self.pet.dock.side or self.pet.dock.last_side) == 'right' else 34
-            for i, (x, y, size) in enumerate(((122, 62, .92), (76, 48, .72), (138, 92, .62))):
-                u = (ms - 95 * i) / 630
-                if not 0 < u < 1:
-                    continue
-                painter.save()
-                painter.setOpacity(smooth(u * 6) * smooth((1 - u) * 3))
-                painter.translate(x + shift + 4 * sin(2 * pi * u), y - 28 * u)
-                painter.rotate(-15 + 22 * u)
-                painter.scale(size, size)
-                note = QPainterPath()
-                note.moveTo(2, 0)
-                note.lineTo(2, -14)
-                note.cubicTo(3, -10, 12, -10, 8, -4)
-                note.cubicTo(8, -7, 6, -7, 5, -7)
-                note.lineTo(5, 0)
-                note.cubicTo(5, 6, -6, 7, -5, 2)
-                note.cubicTo(-5, 0, -2, -2, 2, 0)
-                note.closeSubpath()
-                painter.setPen(QPen(QColor('#fff9ed'), 2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-                painter.setBrush(QColor('#c52b44'))
-                painter.drawPath(note)
-                painter.restore()
-            painter.restore()
+            _draw_notes(painter, ms, scale, ((122, 62, .92), (76, 48, .72), (138, 92, .62)),
+                        shift_x=shift, rise=28.0)
             return
         if self.state == 'idle' or (self.pet.idle and self.pet.idle.actions.active in DRAG):
             if self.state == 'tap':
@@ -160,29 +174,7 @@ class Feedback(QObject):
         painter.restore()
         if self.state != 'tap':
             return
-        painter.scale(scale, scale)
-        for i, (x, y, size) in enumerate(((145, 68, 1.), (39, 56, .75), (158, 94, .65))):
-            u = (ms - 95*i)/630
-            if not 0 < u < 1:
-                continue
-            painter.save()
-            painter.setOpacity(smooth(u*6)*smooth((1-u)*3))
-            painter.translate(x + 4*sin(2*pi*u), y-34*u)
-            painter.rotate(-15 + 22*u)
-            painter.scale(size, size)
-            note = QPainterPath()
-            note.moveTo(2, 0)
-            note.lineTo(2,-14)
-            note.cubicTo(3,-10,12,-10,8,-4)
-            note.cubicTo(8,-7,6,-7,5,-7)
-            note.lineTo(5, 0)
-            note.cubicTo(5, 6,-6, 7,-5, 2)
-            note.cubicTo(-5, 0,-2,-2,2,0)
-            note.closeSubpath()
-            painter.setPen(QPen(QColor('#fff9ed'), 2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-            painter.setBrush(QColor('#c52b44'))
-            painter.drawPath(note)
-            painter.restore()
+        _draw_notes(painter, ms, scale, ((145, 68, 1.), (39, 56, .75), (158, 94, .65)), rise=34.0)
 
 
 class HeadRub:
@@ -247,6 +239,9 @@ class PointerFilter(QObject):
         self._last_state = None
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
+        self.right_watch = None
+        self.unlock_timer = QTimer(self)
+        self.unlock_timer.timeout.connect(self.poll_unlock)
         if sys.platform == 'darwin' and QApplication.platformName() == 'cocoa':
             from mac_mouse import MacMouse
             self.mac = MacMouse()
@@ -294,17 +289,44 @@ class PointerFilter(QObject):
         # Keep capture while dragging, even when the pointer leaves the artwork.
         self.apply(p.offset is None and not p.menu.isVisible() and not self.hit(point))
 
+    def unlock_at(self, point):
+        if self.pet.settings.through and self.pet.isVisible() and self.hit(point):
+            self.pet.settings.set_through(False)
+            return True
+        return False
+
+    def poll_unlock(self):
+        if not self.right_watch:
+            return
+        xy = self.right_watch.take()
+        if xy is not None:
+            self.unlock_at(QPointF(*xy))
+
+    def stop_unlock(self):
+        self.unlock_timer.stop()
+        if self.right_watch:
+            self.right_watch.stop()
+            self.right_watch = None
+
     def refresh(self):
         if self.pet.settings.through:
             self.timer.stop()
+            self._last_state = None
             self.apply(True)
+            if self.mac and not self.right_watch:
+                from mac_mouse import RightPress
+                self.right_watch = RightPress(self.pet)
+                self.unlock_timer.start(40)
             return
+        if self.right_watch:
+            self.stop_unlock()
         p = self.pet
         gpos = QCursor.pos()
         p.dock.update_cursor(gpos)
         point = p.mapFromGlobal(gpos)
         quiet = (p.offset is None and not p.menu.isVisible() and not p.dock.active
-                 and p.feedback.state == 'idle')
+                 and p.feedback.state == 'idle'
+                 and not (p.idle and p.idle.actions.run.gait))
         state = (gpos.x(), gpos.y(), p.x(), p.y(), p.picture.cacheKey())
         if quiet and state == self._last_state:
             pass
@@ -329,6 +351,7 @@ class PointerFilter(QObject):
             self.timer.start(delay)
 
     def stop(self):
+        self.stop_unlock()
         self.timer.stop()
         self.rub.reset()
         self._hit_cache = (None, None)

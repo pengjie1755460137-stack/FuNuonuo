@@ -58,6 +58,13 @@ def load_settings(path, extras=None):
                         extras["opacity"] = opacity
                     extras["locked"] = data.get("locked") is True
                     extras["whirlwind"] = data.get("whirlwind") is True
+                    extras["auto_walk"] = data.get("auto_walk", True) is True
+                    from wander import (WALK_DIST_DEFAULT, WALK_DIST_KEYS,
+                                        WALK_FREQ_DEFAULT, WALK_FREQ_KEYS)
+                    walk_freq = data.get("walk_freq", WALK_FREQ_DEFAULT)
+                    extras["walk_freq"] = walk_freq if walk_freq in WALK_FREQ_KEYS else WALK_FREQ_DEFAULT
+                    walk_dist = data.get("walk_dist", WALK_DIST_DEFAULT)
+                    extras["walk_dist"] = walk_dist if walk_dist in WALK_DIST_KEYS else WALK_DIST_DEFAULT
                     extras["edge_dock"] = data.get("edge_dock", True) is True
                     dock = data.get("dock")
                     extras["dock"] = dock if (remember and dock in ("left", "right")) else None
@@ -89,6 +96,10 @@ class WindowSettings(QObject):
         self.scale, self.top, self.saved, self.remember = load_settings(path, extras)
         self.locked = extras.get("locked", False)
         self.whirlwind = extras.get("whirlwind", False)
+        from wander import WALK_DIST_DEFAULT, WALK_DISTS, WALK_FREQ_DEFAULT, WALK_FREQS
+        self.auto_walk = extras.get("auto_walk", True)
+        self.walk_freq = extras.get("walk_freq", WALK_FREQ_DEFAULT)
+        self.walk_dist = extras.get("walk_dist", WALK_DIST_DEFAULT)
         self.edge_dock = extras.get("edge_dock", True)
         self.saved_dock = extras.get("dock")
         self.opacity = extras.get("opacity", 100)
@@ -109,6 +120,36 @@ class WindowSettings(QObject):
         self.sizes.addSeparator()
         self.custom = self.sizes.addAction("自定义…", lambda: pet.open_panel(1))
         self.sync_scale()
+        self.walk_menu = pet.menu.addMenu("自主走动")
+        self.walk_action = self.walk_menu.addAction("开启自主走动")
+        self.walk_action.setCheckable(True)
+        self.walk_action.setChecked(self.auto_walk)
+        self.walk_action.triggered.connect(self.set_auto_walk)
+        self.walk_menu.addSeparator()
+        self.walk_freq_menu = self.walk_menu.addMenu("走动频率")
+        self.walk_freq_group = QActionGroup(self)
+        self.walk_freq_group.setExclusive(True)
+        self.walk_freq_actions = {}
+        for key, title in WALK_FREQS:
+            act = self.walk_freq_menu.addAction(title + ("（默认）" if key == WALK_FREQ_DEFAULT else ""))
+            act.setCheckable(True)
+            act.setChecked(key == self.walk_freq)
+            act.triggered.connect(lambda _, value=key: self.set_walk_freq(value))
+            self.walk_freq_group.addAction(act)
+            self.walk_freq_actions[key] = act
+        self.walk_dist_menu = self.walk_menu.addMenu("走动距离")
+        self.walk_dist_group = QActionGroup(self)
+        self.walk_dist_group.setExclusive(True)
+        self.walk_dist_actions = {}
+        for key, title in WALK_DISTS:
+            act = self.walk_dist_menu.addAction(title + ("（默认）" if key == WALK_DIST_DEFAULT else ""))
+            act.setCheckable(True)
+            act.setChecked(key == self.walk_dist)
+            act.triggered.connect(lambda _, value=key: self.set_walk_dist(value))
+            self.walk_dist_group.addAction(act)
+            self.walk_dist_actions[key] = act
+        self._sync_walk_menus()
+        self._sync_wander(reschedule=True)
         self.lock_action = pet.menu.addAction("锁定位置")
         self.lock_action.setCheckable(True)
         self.lock_action.setChecked(self.locked)
@@ -163,8 +204,49 @@ class WindowSettings(QObject):
         self.whirlwind = bool(enabled)
         self.save()
 
+    def _sync_walk_menus(self):
+        self.walk_action.setChecked(self.auto_walk)
+        self.walk_freq_menu.setEnabled(self.auto_walk)
+        self.walk_dist_menu.setEnabled(self.auto_walk)
+        if self.walk_freq in self.walk_freq_actions:
+            self.walk_freq_actions[self.walk_freq].setChecked(True)
+        if self.walk_dist in self.walk_dist_actions:
+            self.walk_dist_actions[self.walk_dist].setChecked(True)
+
+    def _sync_wander(self, reschedule=False):
+        if self.pet.idle:
+            self.pet.idle.actions.wander.configure(
+                freq=self.walk_freq, dist=self.walk_dist, reschedule=reschedule)
+
+    def set_auto_walk(self, enabled):
+        self.auto_walk = bool(enabled)
+        self._sync_walk_menus()
+        if not self.auto_walk and self.pet.idle and self.pet.idle.actions.run.wandering:
+            self.pet.idle.actions.cancel()
+        self.save()
+
+    def set_walk_freq(self, freq):
+        from wander import WALK_FREQ_KEYS
+        if freq not in WALK_FREQ_KEYS:
+            return
+        self.walk_freq = freq
+        self._sync_walk_menus()
+        self._sync_wander(reschedule=True)
+        self.save()
+
+    def set_walk_dist(self, dist):
+        from wander import WALK_DIST_KEYS
+        if dist not in WALK_DIST_KEYS:
+            return
+        self.walk_dist = dist
+        self._sync_walk_menus()
+        self._sync_wander(reschedule=False)
+        self.save()
+
     def set_edge_dock(self, enabled):
         self.edge_dock = bool(enabled)
+        if not self.edge_dock and hasattr(self.pet, 'dock') and self.pet.dock.docked:
+            self.pet.dock.undock_to_screen(animate=True)
         self.save()
 
     def save(self):
@@ -175,6 +257,7 @@ class WindowSettings(QObject):
         dock = self.pet.dock.side if (self.remember and hasattr(self.pet, "dock")) else None
         data = dict(scale=self.scale, top=self.top, x=p.x(), y=p.y(), remember=self.remember,
                     opacity=self.opacity, locked=self.locked, whirlwind=self.whirlwind,
+                    auto_walk=self.auto_walk, walk_freq=self.walk_freq, walk_dist=self.walk_dist,
                     edge_dock=self.edge_dock, dock=dock)
         payload = json.dumps(data, indent=2).encode()
         try:
@@ -191,7 +274,7 @@ class WindowSettings(QObject):
     def recover(self):
         p = self.pet
         areas = available()
-        if p.panel:
+        if p.panel and p.panel.isVisible():
             p.panel.sync()
         if not areas or not p.isVisible():
             return
@@ -232,10 +315,7 @@ class WindowSettings(QObject):
         if p.isVisible():
             if self.through:
                 p.cancel_gesture()
-                p.pointer.timer.stop()
-                p.pointer.apply(True)
-            else:
-                p.pointer.refresh()
+            p.pointer.refresh()
         self.changed.emit()
 
     def next_screen(self):
@@ -269,6 +349,8 @@ class WindowSettings(QObject):
     def resize_to(self, scale, preview=False):
         scale = max(50, min(200, scale))
         p = self.pet
+        if p.idle and p.idle.actions.run.wandering:
+            p.idle.actions.cancel()
         areas = available()
         if not areas:
             return

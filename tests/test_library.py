@@ -42,7 +42,7 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(tuple(act.text() for act in p.motion_menu.actions()), CATEGORIES)
         self.assertEqual(CATEGORIES, ('待机', '点击回应', '互动动作'))
         self.assertEqual(set(CATALOG), set(self.ui.clips))
-        self.assertEqual(len(CATALOG), 15)
+        self.assertEqual(len(CATALOG), 17)
         # Idle submenu is a checkable radio mode selector (not one-shot triggers).
         idle_menu = p.motion_menu.actions()[0].menu()
         self.assertEqual([a.text() for a in idle_menu.actions() if a.text()],
@@ -75,7 +75,7 @@ class LibraryTests(unittest.TestCase):
             self.assertFalse(p.panel.isVisible())
 
     def test_filter_and_management(self):
-        expected_counts = (15, 6, 7, 4)
+        expected_counts = (17, 6, 7, 6)
         for i, count in enumerate(expected_counts):
             self.ui.filters.button(i).click()
             visible = {k for k, b in self.ui.clips.items() if not b.isHidden()}

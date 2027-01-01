@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout,
     QListWidget, QMessageBox, QProgressBar, QTextBrowser, QVBoxLayout)
 from window_controls import Switch
 from settings_panel import label, button, row
-from updates import SITE, number
+from updates import SITE, current_variant, number
 from snapshots import restore_settings
 
 STYLE = """
@@ -134,7 +134,9 @@ class UpdatePanel(QFrame):
 
     def history_dialog(self):
         c = self.c
-        d,box = self.dialog('公开版本 · macOS Apple Silicon',550,490)
+        compat = current_variant() == 'compat'
+        title = '公开版本 · macOS 12–15 兼容版' if compat else '公开版本 · macOS Apple Silicon'
+        d,box = self.dialog(title,550,490)
         items = c.visible()
         listing = QListWidget()
         detail = QTextBrowser()
@@ -149,6 +151,9 @@ class UpdatePanel(QFrame):
         listing.currentRowChanged.connect(describe)
         if items:
             listing.setCurrentRow(0)
+        else:
+            detail.setPlainText('当前为兼容通道（macOS 12–15），尚未加载公开版本，请先点击「检查更新」联网获取兼容版清单。'
+                                if compat else '暂无匹配的公开版本，请点击「检查更新」获取最新清单。')
         box.addWidget(listing)
         box.addWidget(detail)
         box.addWidget(label('选择后返回更新页，确认下载才会获取安装包。','muted'))
@@ -236,7 +241,8 @@ class UpdatePanel(QFrame):
         msg = QMessageBox(self)
         msg.setTextFormat(Qt.PlainText)
         msg.setWindowTitle('下载确认')
-        msg.setText(f'{r.tag}  ·  {r.size/1e6:.2f} MB  ·  Mac ARM64\n'+warning+r.notes[:260])
+        arch_label = 'Mac ARM64 · 兼容版 (macOS 12–15)' if r.filename.endswith('-compat-arm64.zip') else 'Mac ARM64 · 正式版 (macOS 26+)'
+        msg.setText(f'{r.tag}  ·  {r.size/1e6:.2f} MB  ·  {arch_label}\n'+warning+r.notes[:260])
         msg.setDetailedText(r.notes+'\nSHA-256  '+r.digest)
         yes = msg.addButton('确认下载', QMessageBox.AcceptRole)
         skip = later = None
@@ -291,7 +297,7 @@ class UpdatePanel(QFrame):
         app,values = ready
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(app.parent)))
         msg = ('已打开访达。请先退出当前桌宠，再将解压的「弗糯糯」移到固定位置，确认后打开。'
-               '\n应用为本地签名，未经 Apple 公证。已安装的装扮资源保留在原位置。')
+               '\n应用为本地签名，未经 Apple 公证。已安装的皮肤资源保留在原位置。')
         if values is None:
             QMessageBox.information(self,'已校验，等待手动安装',msg)
         elif QMessageBox.question(self,'恢复备份设置并退出？',msg+

@@ -331,6 +331,57 @@ def joint(p, x, y, angle, layer):
     place(p, layer)
     p.restore()
 
+def _body_kinematics(phase, u, drive, dip, trail, reach, whirlwind):
+    """Unified torso-neck-head kinematics: upright & rigid during stroll/hold, athletic at sprint."""
+    t = phase % 1
+    w = 2 * pi * t
+    # Let the legs speed up without making the head vibrate at sprint pace.
+    damping = .38 if whirlwind else 1 - .54 * ease((reach - 1) / .70)
+    amp = (11 + 20 * u) * drive * damping
+    # One centre-of-mass trough on each weight acceptance.
+    vertical = amp * cos(2 * w - 1.63) - u * 7 * drive + dip * 34
+    lift = (32 + 12 * u) * drive if whirlwind else 0.
+    vertical -= lift
+    pelvis = F(733 + sin(w - .7) * (11 + 8 * u) * drive, 1063 + vertical)
+
+    # Blend upright strolling posture (walk_w=1) smoothly into forward sprint/whirlwind (walk_w=0).
+    walk_w = 0. if whirlwind else 1. - ease(u / .55)
+    orig_pitch = mix(-7., -4.8 + 8.4 * u + 1.1 * sin(2 * w + .12), drive) + trail * 3.2
+    walk_pitch = mix(3.8, 4.0 - 3.6 * u + .7 * sin(2 * w + .12), drive) + trail * 1.8
+    pitch = mix(orig_pitch, walk_pitch, walk_w)
+    if whirlwind:
+        pitch += 5.5 * drive
+
+    twist = cos(w + .50) * drive
+    lean = F(mix(-2.4, -1.2, walk_w) * pitch, 0)
+    root = F(0, vertical)
+    torso_tx = lean.x() + mix(8., 4.5, walk_w) * twist
+    torso_ang = pitch * .62
+
+    # Rotate the torso's anatomical neck socket (713, 745) around the waist pivot (730, 932)
+    # so the head shares the exact same translation and never drifts out-of-phase in slow motion.
+    rad = m.radians(torso_ang)
+    dx0, dy0 = 713. - 730., 745. - 932.
+    nx_rot = 730. + dx0 * cos(rad) - dy0 * sin(rad)
+    ny_rot = 932. + dx0 * sin(rad) + dy0 * cos(rad)
+
+    head_dx = 32. * walk_w
+    head_dy = -4. * walk_w
+    head_shift = F(torso_tx + (nx_rot - 713.) + head_dx,
+                   vertical + (ny_rot - 745.) + head_dy + lift * .12)
+    nod_amp = mix(.65 + .78 * u, .35 + .35 * u, walk_w)
+    head_angle = torso_ang + nod_amp * sin(2 * w - 1.25) * drive * damping
+    return dict(
+        t=t, w=w, damping=damping, vertical=vertical, pelvis=pelvis,
+        walk_w=walk_w, pitch=pitch, twist=twist, lean=lean, root=root,
+        torso_tx=torso_tx, torso_ang=torso_ang,
+        neck_world=F(torso_tx + nx_rot, vertical + ny_rot),
+        head_pivot=F(713. + head_shift.x(), 745. + head_shift.y()),
+        head_shift=head_shift, head_angle=head_angle,
+        arm_dx=-14. * walk_w,
+    )
+
+
 class Rig:
     def __init__(self, folder, right):
         self.right = right
@@ -356,7 +407,8 @@ class Rig:
         place(p, self.boot)
         p.restore()
 
-    def spin_wheel(self, p, phase, u, pelvis, drive, high_res=False):
+    @staticmethod
+    def spin_wheel(p, phase, u, pelvis, drive, high_res=False):
         # Fast matched-scale sprite composition of the exact same layered
         # circular motion-blur wheel. Modulo 2*pi preserves frame(0)==frame(1).
         a0 = (6 * pi * phase) % (2 * pi)
@@ -446,7 +498,7 @@ class Rig:
             p.fillPath(outline, st['far_leg_tint'])
             p.restore()
 
-    def front_arm(self, p, swing, u, drive):
+    def front_arm(self, p, swing, u, drive, baton=None):
         # Upper arm, bent elbow, fabric and wrist. Positive swing is backward.
         st = _static_assets()
         shoulder = F(810, 801)
@@ -487,36 +539,36 @@ class Rig:
         p.translate(elbow)
         p.rotate(fore+46)
         p.translate(-953, -881)
-        joint(p, 1025, 947, (-5+4*swing)*(1-swing)*.5, self.palm)
+        wrist_ang = (-5+4*swing)*(1-swing)*.5
+        if baton is not None and not baton.isNull():
+            # Rigidly parent Phrolova's conductor baton to the exact fist socket BEHIND palm & sleeve!
+            bh = 545.0
+            bw = bh * baton.width() / max(1, baton.height())
+            total_arm_rot = fore + 46.0 + wrist_ang
+            target_world = 42.0 + 0.16 * (total_arm_rot - 60.0)
+            p.save()
+            turn(p, 1025, 947, wrist_ang)
+            p.translate(1044.0, 962.0)
+            p.rotate(target_world - total_arm_rot)
+            p.drawImage(QRectF(-bw * 0.415, -bh * 0.770, bw, bh), baton)
+            p.restore()
+        joint(p, 1025, 947, wrist_ang, self.palm)
         place(p, self.sleeve)
         p.restore()
 
-    def draw(self, p, phase, u, rect, drive, dip, trail, near_behind, reach, whirlwind):
+    def draw(self, p, phase, u, rect, drive, dip, trail, near_behind, reach, whirlwind, offset_x=0.,
+             glasses_side=None, baton=None):
         p.save()
-        p.translate(rect.center().x(), rect.top())
+        p.translate(rect.center().x() + offset_x, rect.top())
         s = rect.height()/1512
         p.scale(-s if self.right else s, s)
         p.translate(-730-34*drive, -8)  # Same contact line as A01.
-        t = phase%1
-        w = 2*pi*t
-        # Let the legs speed up without making the head vibrate at sprint pace.
-        damping = .38 if whirlwind else 1-.54*ease((reach-1)/.70)
-        amp = (11+20*u)*drive*damping
-        # One centre-of-mass trough on each weight acceptance.
-        vertical = amp*cos(2*w-1.63)-u*7*drive+dip*34
-        lift = (32+12*u)*drive if whirlwind else 0.
-        vertical -= lift
-        pelvis = F(733+sin(w-.7)*(11+8*u)*drive, 1063+vertical)
-        chest = F(726+(6+6*u)*sin(w+.8)*drive, 862+vertical)
-        pitch = mix(-7, -4.8+8.4*u+1.1*sin(2*w+.12), drive)+trail*3.2
-        if whirlwind:
-            pitch += 5.5*drive
-        twist = cos(w+.50)*drive
-        lean = F(-2.4*pitch, 0)
-        root = F(0, vertical)
-        headShift = F(chest.x()-726+lean.x()*1.5+sin(2*w-.35)*4*drive,
-                  amp*.78*cos(2*w-2.2)-u*7*drive+dip*30-lift*.68)
-        headAngle = pitch*.61+(.65+.78*u)*sin(2*w-1.25)*drive*damping
+        k = _body_kinematics(phase, u, drive, dip, trail, reach, whirlwind)
+        t, w, pelvis = k['t'], k['w'], k['pelvis']
+        walk_w, pitch, twist = k['walk_w'], k['pitch'], k['twist']
+        lean, root = k['lean'], k['root']
+        torso_tx, torso_ang = k['torso_tx'], k['torso_ang']
+        headShift, headAngle = k['head_shift'], k['head_angle']
         # Back locks share a fixed root with the crown and follow a few frames later.
         p.save()
         p.translate(headShift)
@@ -524,7 +576,7 @@ class Rig:
         hairAngle = 3.2-8*u+(1.35+2.3*u)*sin(2*w-2.65)+1.5*sin(w-.45)
         if whirlwind:
             hairAngle -= 4.5*drive
-        turn(p, 1078, 615, mix(6, hairAngle, drive)-trail*6)
+        turn(p, 1078, 615, mix(mix(6., 4., walk_w), hairAngle, drive)-trail*6)
         place(p, self.back)
         p.restore()
         if whirlwind and drive > 0:
@@ -542,8 +594,8 @@ class Rig:
         # Swing behind body before restoring the shoulder and the skirt.
         swing = cos(w+.34)
         p.save()
-        p.translate(lean+root+F(-11*twist, 0))
-        turn(p, 724, 857, pitch)
+        p.translate(lean+root+F(-mix(11., 5., walk_w)*twist, 0))
+        turn(p, 724, 857, mix(pitch, torso_ang, walk_w))
         far = mix(-71-39*u, -33+36*u, .5+.5*swing)
         joint(p, 610, 828, mix(-62, far, drive), self.far)
         # Round off the far shoulder at its socket as the elbow recedes.
@@ -569,34 +621,46 @@ class Rig:
         turn(p, 730, 1019, mix(9, hem, drive)-trail*3)
         place(p, self.skirt)
         p.restore()
-        p.translate(lean+F(8*twist, 0))
-        turn(p, 730, 932, pitch*.62)
+        p.translate(torso_tx, 0)
+        turn(p, 730, 932, torso_ang)
         p.setPen(st['torso_pen'])
         p.setBrush(st['torso_grad'])
         p.drawPath(st['torso_path'])
         place(p, self.shirt)
         joint(p, 637, 964, (1.6*sin(2*w-2.37)+1.4*sin(w-.25))*drive+trail*4, self.bow)
-        self.front_arm(p, swing, u, drive)
+        p.save()
+        p.translate(k['arm_dx'], 0)
+        self.front_arm(p, swing, u, drive, baton=baton)
+        p.restore()
         p.restore()
         p.save()
         p.translate(headShift)
         turn(p, 713, 745, headAngle)
         place(p, self.head)
+        if glasses_side is not None and not glasses_side.isNull():
+            gw = 422.0
+            gh = gw * glasses_side.height() / max(1, glasses_side.width()) * 1.06
+            p.save()
+            p.translate(538.0, 584.0)
+            p.rotate(-3.5)
+            p.drawImage(QRectF(-gw * 0.5, -gh * 0.5, gw, gh), glasses_side)
+            p.restore()
         p.restore()
         p.restore()
 
     def render_into(self, target, phase, u, drive=1., dip=0., trail=0., near_behind=True,
-                    reach=1., whirlwind=False):
+                    reach=1., whirlwind=False, offset_x=0., glasses_side=None, baton=None):
         target.setDevicePixelRatio(1.0)
         target.fill(0)
         p = painter(target)
         self.draw(p, phase, u, QRectF(0, 0, target.width(), target.height()),
-                  drive, dip, trail, near_behind, reach, whirlwind)
+                  drive, dip, trail, near_behind, reach, whirlwind, offset_x,
+                  glasses_side=glasses_side, baton=baton)
         p.end()
         return target
 
     def frame(self, phase, u, h=400, drive=1., dip=0., trail=0., near_behind=True,
-              reach=1., whirlwind=False):
+              reach=1., whirlwind=False, offset_x=0., glasses_side=None, baton=None):
         w = round(h*.92)
         return self.render_into(img(w, h), phase, u, drive, dip, trail, near_behind,
-                                reach, whirlwind)
+                                reach, whirlwind, offset_x, glasses_side=glasses_side, baton=baton)

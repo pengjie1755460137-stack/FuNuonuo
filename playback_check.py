@@ -1,17 +1,15 @@
 """Opt-in packaged smoke test. Captures only the pet widget."""
-from pathlib import Path
 import json
 
-from PySide6.QtCore import QPoint, Qt, QTimer, QEvent, QStandardPaths
+from PySide6.QtCore import QPoint, Qt, QTimer, QEvent
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication
 
 
 class Probe:
-    def __init__(self, pet):
+    def __init__(self, pet, folder):
         self.pet = pet
-        self.out = Path(QStandardPaths.writableLocation(
-            QStandardPaths.AppLocalDataLocation)) / 'A01-check'
+        self.out = folder / 'A01-check'
         self.out.mkdir(parents=True, exist_ok=True)
         self.slots = set()
         self.capturing = False

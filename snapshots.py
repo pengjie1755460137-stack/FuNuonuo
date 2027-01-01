@@ -14,8 +14,11 @@ from updates import require, sha, number, UpdateError
 
 APP = '弗糯糯.app'
 PROFILE = ('window.json','window-v2.json','wardrobe/selection.json','wardrobe/character.json',
-           'wardrobe/appearance.json','wardrobe/idle_mode.json','updates/options.json','performance.json')
+           'wardrobe/appearance.json','wardrobe/idle_mode.json','wardrobe/accessories.json',
+           'updates/options.json','performance.json')
 BUNDLE_ID = 'local.funuonuo.pet'
+MAX_EXTRACT_SIZE = 2 * 1024**3
+MAX_EXTRACT_FILES = 30000
 
 
 def atomic_json(path, data):
@@ -54,7 +57,7 @@ def extract(package, tag, digest, dest):
     with zipfile.ZipFile(package, metadata_encoding='utf-8') as z:
         files = z.infolist()
         size = sum(i.file_size for i in files)
-        require(0 < size < 1024**3 and len(files) < 20000, '安装包大小异常')
+        require(0 < size < MAX_EXTRACT_SIZE and len(files) < MAX_EXTRACT_FILES, '安装包大小异常')
         require(shutil.disk_usage(dest).free > size+16_000_000, '解压空间不足')
         links = set()
         names = set()
@@ -136,7 +139,13 @@ class Backups:
         require(self.bundle and self.bundle.is_dir(), '请使用独立 Mac 应用创建备份')
         validate_bundle(self.bundle, self.tag)
         self.home.mkdir(parents=True, exist_ok=True)
-        require(shutil.disk_usage(self.home).free > 300_000_000, '备份空间不足')
+        # The old slot stays in place until both the ZIP and its verified
+        # extraction exist. Count regular files once per path, never follow links.
+        size = sum(p.stat().st_size for p in self.bundle.rglob('*')
+                   if not p.is_symlink() and p.is_file())
+        needed = 2 * size + 32 * 1024**2
+        require(shutil.disk_usage(self.home).free >= needed,
+                f'备份空间不足，请至少留出 {(needed + 1024**2 - 1) // 1024**2} MiB')
         with tempfile.TemporaryDirectory(dir=self.home) as tmp:
             folder = Path(tmp)/'backup'
             folder.mkdir()

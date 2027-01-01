@@ -43,3 +43,25 @@ def activate_app():
         app = _shared_app(cls)
         if app:
             _activate_app(app, True)
+
+
+class RightPress:
+    def __init__(self, widget):
+        from pathlib import Path
+        import sys
+        root = Path(__file__).resolve().parent
+        if not getattr(sys, 'frozen', False):
+            root /= 'work'
+        self.lib = c.CDLL(str(root/'glass.dylib'))
+        self.lib.watchRightPress.argtypes = [ptr, c.c_int]
+        self.lib.takeRightPress.argtypes = [ptr, c.POINTER(c.c_double), c.POINTER(c.c_double)]
+        self.widget = widget
+        self.registered = bool(self.lib.watchRightPress(int(widget.winId()), 1))
+
+    def take(self):
+        x, y = c.c_double(), c.c_double()
+        if self.lib.takeRightPress(int(self.widget.winId()), c.byref(x), c.byref(y)):
+            return x.value, y.value
+
+    def stop(self):
+        self.lib.watchRightPress(int(self.widget.winId()), 0)
